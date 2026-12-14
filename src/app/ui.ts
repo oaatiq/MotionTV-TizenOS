@@ -598,7 +598,7 @@ export class ResultsScreen implements Screen {
 // ---- Device inventory and log ----
 
 export class InfoScreen implements Screen {
-  private menu = new Menu(14);
+  private menu = new Menu(13);
 
   constructor(private title: string, private rows: () => Row[], private back: () => void, private subtitle: string) {}
 
