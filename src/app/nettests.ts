@@ -43,7 +43,7 @@ export interface Outcome {
 export interface RunContext {
   runId: string;
   /** Plays the reference stream for the AVPlay check; resolves with what happened. */
-  playReference: (url: string) => Promise<{ succeeded: boolean; codec: string | null; pictureMs: number | null; detail: string } | null>;
+  playReference: (url: string) => Promise<{ succeeded: boolean; codec: string | null; firstReportMs: number | null; detail: string } | null>;
   launch: { readyMs: number | null };
   keys: { registered: string[]; missing: string[]; error: string | null };
 }
@@ -416,7 +416,7 @@ function phase0(): CaseDef[] {
           return {
             result: r === null ? 'FAIL' : r.succeeded ? 'PASS' : 'FAIL',
             outcome: r === null ? 'no-outcome' : r.succeeded ? 'played' : 'failed',
-            detail: r === null ? 'neither a picture nor an error within 20 s' : r.succeeded ? 'played' + (r.codec ? ' ' + r.codec : '') + ', picture ' + r.pictureMs + ' ms after the tune' : r.detail,
+            detail: r === null ? 'neither playback nor an error within 20 s' : r.succeeded ? 'played' + (r.codec ? ' ' + r.codec : '') + ', first playback report ' + r.firstReportMs + ' ms after the tune' : r.detail,
             method: 'avplay', target: safeTarget(url), httpStatus: null, reachedServer: 'unknown', durationMs: now() - started, data: r
           } as Outcome;
         });

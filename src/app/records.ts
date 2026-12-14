@@ -50,12 +50,12 @@ export interface TuneRecord {
   streamType: string;
   codec: string | null;
   attempt: number;
-  /** Selection to first picture, for the first channel after entering Watch. */
+  /** Selection to AVPlay's first playback report, for the first channel after entering Watch. */
   startupMs: number | null;
-  /** Selection to first picture, for a change of channel. */
+  /** Selection to AVPlay's first playback report, for a change of channel. */
   channelSwitchMs: number | null;
-  /** From the player being handed the channel to first picture: what Android MotionTV's "Picture in" measures. */
-  pictureFromTuneMs: number | null;
+  /** From the player being handed the channel to the first playback report: comparable with Android's "Picture in". */
+  firstReportFromTuneMs: number | null;
   playbackSucceeded: boolean | null;
   errorCode: string | null;
   result: Result;

@@ -127,17 +127,17 @@ def main():
             failed = [t for t in tunes if t.get("playbackSucceeded") is False]
             starts = [t["startupMs"] for t in ok if t.get("startupMs") is not None]
             switches = [t["channelSwitchMs"] for t in ok if t.get("channelSwitchMs") is not None]
-            pictures = [t["pictureFromTuneMs"] for t in ok if t.get("pictureFromTuneMs") is not None]
+            pictures = [t["firstReportFromTuneMs"] for t in ok if t.get("firstReportFromTuneMs") is not None]
             print("Tunes: %d played, %d failed, %d left before a picture (not counted)." % (len(ok), len(failed), len(tunes) - len(ok) - len(failed)))
-            print("Startup (selection to picture): median %s ms, P95 %s ms, n=%d." % (fmt(median(starts)), fmt(percentile(starts, 95)), len(starts)))
-            print("Switch (selection to picture): median %s ms, P95 %s ms, n=%d." % (fmt(median(switches)), fmt(percentile(switches, 95)), len(switches)))
-            print("Picture from tune (as Android's \"Picture in\"): median %s ms, n=%d." % (fmt(median(pictures)), len(pictures)))
+            print("Startup (selection to first playback report): median %s ms, P95 %s ms, n=%d." % (fmt(median(starts)), fmt(percentile(starts, 95)), len(starts)))
+            print("Switch (selection to first playback report): median %s ms, P95 %s ms, n=%d." % (fmt(median(switches)), fmt(percentile(switches, 95)), len(switches)))
+            print("Tune to first playback report (comparable with Android's \"Picture in\"): median %s ms, n=%d." % (fmt(median(pictures)), len(pictures)))
             codes = {}
             for t in failed:
                 codes[t.get("errorCode")] = codes.get(t.get("errorCode"), 0) + 1
             if codes:
                 print("Failure codes: " + ", ".join("%s × %d" % (k, n) for k, n in sorted(codes.items(), key=lambda x: -x[1])))
-            print("\nPicture times are a proxy (AVPlay has no first-frame event); see docs/TEST-PROTOCOL.md.\n")
+            print("\nThese times end at AVPlay's first playback report, not a confirmed visible frame; see docs/TEST-PROTOCOL.md.\n")
     return 0
 
 

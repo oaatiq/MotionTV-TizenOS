@@ -300,7 +300,8 @@ export class SetupScreen implements Screen {
       refresh();
     } });
     rows.push({ kind: 'field', label: 'AVPlay start buffer', value: s.bufferSeconds === null ? "the TV's default" : s.bufferSeconds + ' s', ok: function () {
-      var order: (number | null)[] = [null, 2, 4, 8];
+      // The plan's comparison: the TV's default, then 1, 2 and 5 seconds.
+      var order: (number | null)[] = [null, 1, 2, 5];
       var at = 0;
       for (var n = 0; n < order.length; n++) if (order[n] === settings().bufferSeconds) at = n;
       update({ bufferSeconds: order[(at + 1) % order.length] });
@@ -571,10 +572,10 @@ export class ResultsScreen implements Screen {
     var tunes = records.allResults().filter(function (x) { return x.kind === 'tune'; });
     var played = tunes.filter(function (x) { return x.playbackSucceeded === true; });
     var failed = tunes.filter(function (x) { return x.playbackSucceeded === false; });
-    var lastTimes = played.slice(-20).map(function (x) { return x.pictureFromTuneMs; }).filter(function (x) { return typeof x === 'number'; });
+    var lastTimes = played.slice(-20).map(function (x) { return x.firstReportFromTuneMs; }).filter(function (x) { return typeof x === 'number'; });
     rows.push({ kind: 'header', label: 'Channels tuned (Watch and the AVPlay check)' });
     rows.push({ kind: 'info', label: 'Played / failed', value: played.length + ' / ' + failed.length });
-    rows.push({ kind: 'info', label: 'Typical picture time, last ' + lastTimes.length, value: lastTimes.length >= 3 ? median(lastTimes) + ' ms from tune (as Android\'s "Picture in")' : 'needs 3 channels played' });
+    rows.push({ kind: 'info', label: 'Typical time to first playback report, last ' + lastTimes.length, value: lastTimes.length >= 3 ? median(lastTimes) + ' ms from tune (as Android\'s "Picture in")' : 'needs 3 channels played' });
     this.menu.set(rows);
   }
 

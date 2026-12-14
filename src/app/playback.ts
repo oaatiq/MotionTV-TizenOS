@@ -1,12 +1,13 @@
 // One channel at a time through AVPlay, timed. Every tune makes one record in the test plan's format:
-// whether it played, how long from the person's choice to the first picture, how long from the
-// player being handed the channel (Android MotionTV's "Picture in"), the codecs AVPlay reports, and
-// AVPlay's own error code when it failed. A tune left before its picture is recorded as left and
-// not counted, as on Android.
+// whether it played, how long from the person's choice to AVPlay's first playback report, how long
+// from the player being handed the channel (comparable with Android MotionTV's "Picture in"), the
+// codecs AVPlay reports, and AVPlay's own error code when it failed. A tune left before playback was
+// reported is recorded as left and not counted, as on Android.
 //
-// The first picture is a proxy: AVPlay has no first-frame event. It is taken as the first
-// oncurrentplaytime callback after play(), and confirmed when the play time moves on. How far that is
-// from the light leaving the screen is for a slow-motion video of the TV to say (TEST-PROTOCOL.md).
+// Every time here ends at the first oncurrentplaytime callback after play(), confirmed when the play
+// time moves on. Samsung documents that callback as the current playback time, not as a visible frame:
+// until a filmed calibration (TEST-PROTOCOL.md) these are "time to first playback report", not
+// "time to first picture".
 
 import { AvPlayer, PlayerSignal, codecName } from '../platform/avplay';
 import { now, wallTime } from '../platform/clock';
@@ -20,15 +21,15 @@ export var START_TIMEOUT_MS = 15000;
 var CONFIRM_WITHIN_MS = 3000;
 
 export var MEASUREMENT =
-  'first picture = first AVPlay oncurrentplaytime callback after play() (AVPlay has no first-frame event); ' +
-  'uncertainty: the callback interval plus the display pipeline; verify with a slow-motion video of the screen';
+  'times end at the first AVPlay oncurrentplaytime callback after play(): a playback report, not a confirmed ' +
+  'visible frame (AVPlay documents no first-frame event); calibrate against a filmed screen before calling it picture time';
 
 export type Status = 'idle' | 'connecting' | 'playing' | 'failed';
 
 export interface PlaybackView {
   channel: Channel | null;
   status: Status;
-  /** For a person: "Connecting…", "Playing · H264_AAC · picture in 1.4 s", "Not playing: …". */
+  /** For a person: "Connecting…", "Playing · H264_AAC · playing after 1.4 s", "Not playing: …". */
   message: string;
   errorCode: string | null;
 }
@@ -46,6 +47,7 @@ interface Tune {
   firstPlaytime: number | null;
   advancedAt: number | null;
   preparedAt: number | null;
+  playCalledAt: number | null;
   closeMs: number | null;
   buffering: number;
   rebuffers: number;
@@ -119,7 +121,7 @@ export class Playback {
     var tune: Tune = {
       id: 0, channel: channel, reason: reason, testId: testId, selectedAt: selectedAt, tuneAt: now(),
       attempt: this.attempts[channel.key], signals: [], firstPlaytimeAt: null, firstPlaytime: null, advancedAt: null,
-      preparedAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0, rebufferStartedAt: null,
+      preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0, rebufferStartedAt: null,
       codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, outcome: null,
       address: req.address, notSent: notSent
     };
@@ -153,7 +155,7 @@ export class Playback {
   }
 
   /** Resolves with the current tune's record once it has one (played or failed), or null after [ms]. */
-  outcome(ms: number): Promise<{ succeeded: boolean; codec: string | null; pictureMs: number | null; detail: string } | null> {
+  outcome(ms: number): Promise<{ succeeded: boolean; codec: string | null; firstReportMs: number | null; detail: string } | null> {
     var self = this;
     return new Promise(function (resolve) {
       var timer = setTimeout(function () { resolve(null); }, ms);
@@ -162,7 +164,7 @@ export class Playback {
         resolve(t ? {
           succeeded: t.outcome === 'played',
           codec: t.codec,
-          pictureMs: t.firstPlaytimeAt !== null ? Math.round(t.firstPlaytimeAt - t.tuneAt) : null,
+          firstReportMs: t.firstPlaytimeAt !== null ? Math.round(t.firstPlaytimeAt - t.tuneAt) : null,
           detail: t.outcome === 'played' ? 'played' : (t.errorCode || t.outcome || 'unknown') + (t.errorDetail ? ' (' + t.errorDetail + ')' : '')
         } : null);
       });
@@ -181,6 +183,9 @@ export class Playback {
         break;
       case 'prepared':
         tune.preparedAt = s.at;
+        break;
+      case 'play-called':
+        tune.playCalledAt = s.at;
         break;
       case 'stream-info':
         tune.streams = s.data;
@@ -289,7 +294,7 @@ export class Playback {
       attempt: tune.attempt,
       startupMs: first ? fromSelection : null,
       channelSwitchMs: first ? null : fromSelection,
-      pictureFromTuneMs: picture !== null ? Math.round(picture - tune.tuneAt) : null,
+      firstReportFromTuneMs: picture !== null ? Math.round(picture - tune.tuneAt) : null,
       playbackSucceeded: outcome === 'played' ? true : outcome === 'failed' ? false : null,
       errorCode: errorCode,
       result: result,
@@ -300,6 +305,7 @@ export class Playback {
         selectionToTuneMs: Math.round(tune.tuneAt - tune.selectedAt),
         closePreviousMs: tune.closeMs,
         preparedMs: tune.preparedAt !== null ? Math.round(tune.preparedAt - tune.tuneAt) : null,
+        playCalledMs: tune.playCalledAt !== null ? Math.round(tune.playCalledAt - tune.tuneAt) : null,
         firstPlaytimeMs: picture !== null ? Math.round(picture - tune.tuneAt) : null,
         playtimeAdvancedMs: tune.advancedAt !== null ? Math.round(tune.advancedAt - tune.tuneAt) : null,
         bufferingEvents: tune.buffering,
@@ -311,8 +317,8 @@ export class Playback {
     };
     records.addTune(record);
     if (outcome === 'played') {
-      var secs = record.pictureFromTuneMs !== null ? (record.pictureFromTuneMs / 1000).toFixed(1) : '?';
-      this.message = 'Playing' + (tune.codec ? ' · ' + tune.codec : '') + ' · picture in ' + secs + ' s';
+      var secs = record.firstReportFromTuneMs !== null ? (record.firstReportFromTuneMs / 1000).toFixed(1) : '?';
+      this.message = 'Playing' + (tune.codec ? ' · ' + tune.codec : '') + ' · playing after ' + secs + ' s';
       this.onChange();
     }
     var waiters = this.waiters;

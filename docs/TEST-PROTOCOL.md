@@ -152,20 +152,54 @@ kept, because they are needed to interpret the results.
 
 ## 7. Measurements and their uncertainty
 
-- **Startup:** from pressing OK (or entering *Watch*) to the first picture of the first channel.
-- **Switch:** from the channel key (or OK in the list) to the first picture of the new channel.
-  After several quick presses, the time is measured from the last one, as on Android.
-- **Picture from tune:** from handing the channel to AVPlay to the first picture. This is what
-  Android MotionTV shows as "Picture in", so it is the figure to compare with Android.
-- **The first picture:** AVPlay reports no first-frame event. The app takes the first
-  `oncurrentplaytime` after `play()`, confirmed once the play time advances. This can be early or
-  late by roughly a frame interval up to a few hundred milliseconds, and nobody has measured by how
-  much on these TVs. To calibrate it (phase 2), film the screen and the remote at high frame rate
-  and compare.
-- **Failure rate:** failed tunes divided by all tunes. A channel left before its picture appeared
+Every time the app records ends at **AVPlay's first playback report**: the first `oncurrentplaytime`
+callback after `play()`, confirmed once the play time advances. Samsung documents that callback as
+the current playback time, not as a visible frame, and AVPlay documents no first-frame event. Until
+the calibration below is done, these are "time to first playback report", not "time to first
+picture".
+
+- **Startup (`startupMs`):** from pressing OK (or entering *Watch*) to the first playback report of
+  the first channel.
+- **Switch (`channelSwitchMs`):** from the channel key (or OK in the list) to the first playback
+  report of the new channel. After several quick presses, the time is measured from the last one,
+  as on Android.
+- **Tune to first report (`firstReportFromTuneMs`):** from handing the channel to AVPlay to the first
+  playback report. This is the figure to compare with Android MotionTV's "Picture in".
+- **Steps of each tune (`timing`):** selection to tune, closing the previous channel,
+  `prepareAsync()` completed (`preparedMs`), `play()` called (`playCalledMs`), first playback report
+  (`firstPlaytimeMs`), and play time advancing (`playtimeAdvancedMs`). All are on the monotonic
+  clock, measured from the tune.
+- **Failure rate:** failed tunes divided by all tunes. A channel left before playback was reported
   is neither a success nor a failure, and is not counted.
 
+**Calibration (phase 2), the only measure of what the viewer sees.** Film the remote and the screen
+together at high frame rate, and count the frames from the key press to the first visible frame of
+the new channel. Compare that with the recorded time for the same tune, on both TVs and for both HLS
+and `.ts` streams.
+
+**Start buffer.** Setup → *AVPlay start buffer* cycles through the TV's default, 1 s, 2 s and 5 s
+(`setBufferingParam`, for play and for resume). Samsung doesn't promise that a smaller buffer gives
+a faster start, and the TV may not accept every value. Compare each setting's start times and its
+stalls together (`bufferingEvents`), never the start time alone.
+
 Phase 1 doesn't require any playback timing. The *Watch* records are there for the phase 2 review.
+
+## 7a. What Samsung's documentation establishes, and what it doesn't
+
+This summarises an external review of Samsung's AVPlay, AVPlayStore and Adaptive Streaming pages,
+which this work could not open itself. Only the TVs can confirm playback.
+
+| Point | Status |
+|---|---|
+| AVPlay plays HLS (`.m3u8`) and MPEG-DASH (`.mpd`) | Documented |
+| MPEG-TS container, H.264, HEVC, AAC | Documented, within each model's limits; DTS is not supported on recent models |
+| A raw Xtream `.ts` live stream over HTTP (endless, no length, possibly odd timestamps or headers) | **Not established**: tested in phase 2 |
+| AVPlay fetches media itself, not through the page's XHR or fetch | Documented. Browser CORS is not what limits playback, but TLS, redirects, headers, authentication and formats still can. M3U and Xtream requests from the app still need the phase 1 CORS tests |
+| `setBufferingParam` sets the start and resume buffers | Documented. A shorter start or switch is **not** guaranteed |
+| `oncurrentplaytime` marks the first visible frame | **Not established** (see section 7) |
+| Recovery after errors | The app's job: AVPlay only reports buffering and errors |
+| More than one player at once (`webapis.avplaystore.getPlayer()`), for prebuffering | Documented, up to four instances, subject to memory. **Not used:** the probe keeps one player. A two-player trial would come only if measured switching is too slow, and it must never tune on focus alone or open provider connections the viewer didn't ask for |
+| Each API above on each target Tizen version | To check per model: the inventory records the AVPlay version |
 
 ## 8. Gate G1 decision
 
