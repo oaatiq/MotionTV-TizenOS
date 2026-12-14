@@ -79,7 +79,14 @@ only a channel that had played being retried.
   with dots, then a quiet try every 32 s or so.
 - The zapping cue and its timings are in CHANNEL-START.md.
 
+**Then the next channel in advance (same day, the owner's decision).** While the viewer zaps, a
+second AVPlay player loads the next channel the same way. Where the provider allows a second
+connection, CH+ and CH− now show the next channel's first report 0.5 to 0.6 s after the key, against
+about 3.1 s. The rules, and the change to the protocol, are in TEST-PROTOCOL.md section 7a; the
+measurements are in CHANNEL-START.md. 15 more unit tests: 112 in all.
+
 **Not verified on the TV:**
+- the preload on 2018 to 2020 models, and with an Xtream account;
 - the stall rules on a real stall;
 - the network notices;
 - hiding the app mid-zap.

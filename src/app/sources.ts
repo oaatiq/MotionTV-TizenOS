@@ -97,6 +97,37 @@ function describeFetch(f: Fetched): string {
   return f.status ? 'HTTP ' + f.status : f.result.error || 'no answer';
 }
 
+var SCREENS_KEY = 'motiontv.poc.screens';
+
+/**
+ * Whether the provider lets this TV open a second connection, to load the next channel in advance: an
+ * M3U link does; an Xtream account only when its last sign-in allowed two screens or more, with one
+ * free beside this TV's. Unknown (no sign-in yet, a saved list) counts as no: on most Xtream accounts
+ * a second connection would cut off the channel on screen, or be refused.
+ */
+export function secondConnectionAllowed(): boolean {
+  if (!(xtreamLogin() || accountInLink())) return true;
+  try {
+    var screens = JSON.parse(window.localStorage.getItem(SCREENS_KEY) || '{}');
+    var known = screens[sourceKey() || ''];
+    return !!known && known.max >= 2 && known.max - (known.active || 0) >= 2;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** Keeps what the account's sign-in said about its screens, for secondConnectionAllowed. */
+function keepScreens(max: number | null, active: number | null): void {
+  var key = sourceKey();
+  if (!key) return;
+  try {
+    // Only the provider set now matters.
+    var screens: any = {};
+    screens[key] = { max: max, active: active };
+    window.localStorage.setItem(SCREENS_KEY, JSON.stringify(screens));
+  } catch (e) { /* unknown: no second connection */ }
+}
+
 /** Downloads and reads the provider's channels now. Never fails: a failure is a result that says why. */
 export function loadChannels(onStep: (text: string) => void): Promise<LoadResult> {
   var s = settings();
@@ -218,6 +249,7 @@ function loadAccount(login: XtreamLogin, onStep: (text: string) => void): Promis
       return loadM3u(linkOf(login), onStep, login);
     }
     data.account = describeAccount(signIn.account);
+    keepScreens(signIn.account.maxConnections, signIn.account.activeConnections);
     data.outputs = signIn.account.outputs;
     var extension = s.xtreamFormat === 'auto' ? streamExtension(login.output, signIn.account.outputs) : s.xtreamFormat;
     data.format = extension + (s.xtreamFormat === 'auto' ? ' (chosen as on Android)' : ' (forced in Setup)');

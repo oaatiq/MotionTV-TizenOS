@@ -200,8 +200,27 @@ which this work could not open itself. Only the TVs can confirm playback.
 | `setBufferingParam` sets the start and resume buffers | Documented. A shorter start or switch is **not** guaranteed |
 | `oncurrentplaytime` marks the first visible frame | **Not established** (see section 7) |
 | Recovery after errors | The app's job: AVPlay only reports buffering and errors |
-| More than one player at once (`webapis.avplaystore.getPlayer()`), for prebuffering | Documented, up to four instances, subject to memory. **Not used:** the probe keeps one player. A two-player trial would come only if measured switching is too slow, and it must never tune on focus alone or open provider connections the viewer didn't ask for |
+| More than one player at once (`webapis.avplaystore.getPlayer()`), for prebuffering | Documented, up to four instances, subject to memory. **Used since 2026-12-14** (the owner's decision, after measured switching was too slow): see the rule below |
 | Each API above on each target Tizen version | To check per model: the inventory records the AVPlay version |
+
+**The rule for a second connection (changed 2026-12-14).** It used to be that the app never opens a
+provider connection the viewer didn't ask for. The owner changed it so that zapping can be fast. Now
+the app may load one channel in advance, on AVPlay's second player, only:
+
+- **While zapping.** It loads after CH+ or CH−, once the new channel plays, and only the next channel
+  in the same direction: one per change, never on focus in the list, never for a channel picked from
+  the list.
+- **For 15 s at most.** It is let go after that, or as soon as another channel is chosen.
+- **With `PREBUFFER_MODE`.** It loads without taking the decoder. A TV that refuses it keeps one
+  player.
+- **Where the provider allows two connections.** That means an M3U link, or an Xtream account whose
+  last sign-in allowed two screens or more, with two free. An account not yet seen gets none.
+- **With 120 MB of memory free,** where the TV says.
+- **When Setup allows it.** Setup → *Next channel in advance* turns it off: one connection at a time.
+
+A tune that used it records `timing.preload` (how long it was held, and whether it was ready). Compare
+switch times with the setting on and off on the same channels, and watch the playing channel's stalls
+while a preload loads.
 
 ## 8. Gate G1 decision
 

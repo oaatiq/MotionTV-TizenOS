@@ -11,6 +11,9 @@
 //   - a channel lost while the TV has no network waits for it, and plays again as soon as it is back;
 //   - all of it only while Watch is on screen: leaving Watch, or the app hidden, stops it all and frees
 //     the player and the provider connection.
+// While the viewer zaps with CH+ or CH−, the next channel in the same direction is loaded in advance on
+// AVPlay's second player once the channel on plays (platform/avplay.ts), where the provider allows a
+// second connection; that channel then shows in about 1 s instead of about 3.
 // A test tune (Phase 0's AVPlay check) is never retried, and waits for AVPlay's own verdict.
 //
 // Every tune makes one record in the test plan's format: whether it played, how long from the person's
@@ -40,6 +43,7 @@ import { settings } from './settings';
 import * as records from './records';
 
 var CONFIRM_WITHIN_MS = 3000;
+var PRELOAD_AFTER_FIRST_MS = 1000;
 var TICK_MS = 1000;
 
 /** Tunes the app makes on its own, not a person's choice. */
@@ -95,6 +99,11 @@ interface Tune {
   advancedAt: number | null;
   /** Since when it has played without a stall (null while stalled). */
   steadySince: number | null;
+  /** The channel to load in advance once this one plays (the next one while zapping), and whether it was asked. */
+  next: Channel | null;
+  preloadAsked: boolean;
+  /** Set when this tune switched to a channel loaded in advance: how long it was held, and whether it was ready. */
+  preload: { heldMs: number; prepared: boolean } | null;
   stall: Stall | null;
   preparedAt: number | null;
   playCalledAt: number | null;
@@ -146,7 +155,12 @@ export class Playback {
   private waiters: ((r: Tune | null) => void)[] = [];
   private screensaver: (on: boolean) => void;
 
-  constructor(private player: AvPlayer, private onChange: () => void, screensaver: (on: boolean) => void) {
+  /**
+   * [allowPreload] says whether the next channel may be loaded in advance now: the setting, and a
+   * provider that allows a second connection.
+   */
+  constructor(private player: AvPlayer, private onChange: () => void, screensaver: (on: boolean) => void,
+    private allowPreload: () => boolean = function () { return false; }) {
     this.screensaver = screensaver;
   }
 
@@ -177,13 +191,21 @@ export class Playback {
     return '';
   }
 
+  /** Whether this TV can load a channel in advance (two players); null until the first tune says. */
+  preloadSupport(): boolean | null {
+    return this.player.canPreload();
+  }
+
   /** The next tune is the first after entering Watch: its time is a start-up time. */
   entered(): void {
     this.startedSinceEnter = 0;
   }
 
-  /** Plays [channel], as chosen by a person at [selectedAt] (monotonic clock), or by the app itself. */
-  play(channel: Channel, selectedAt: number, reason: string, testId: string | null): void {
+  /**
+   * Plays [channel], as chosen by a person at [selectedAt] (monotonic clock), or by the app itself.
+   * [next]: the channel to load in advance once this one plays (the next one in a zap's direction).
+   */
+  play(channel: Channel, selectedAt: number, reason: string, testId: string | null, next?: Channel | null): void {
     this.leave();
     if (!automatic(reason)) {
       this.policy.reset();
@@ -203,6 +225,7 @@ export class Playback {
       id: 0, channel: channel, reason: reason, testId: testId, selectedAt: selectedAt, tuneAt: now(),
       attempt: this.attempts[channel.key], signals: [], firstPlaytimeAt: null, firstPlaytime: null,
       lastPlaytime: null, lastProgressAt: null, advancedAt: null, steadySince: null, stall: null,
+      next: next || null, preloadAsked: false, preload: null,
       preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0,
       codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, left: false, outcome: null,
       address: req.address, notSent: notSent
@@ -305,6 +328,9 @@ export class Playback {
         tune.streams = s.data;
         tune.codec = codecName(s.data);
         break;
+      case 'preload-used':
+        tune.preload = { heldMs: s.data.heldMs, prepared: s.data.prepared };
+        break;
       case 'buffering-start':
         tune.buffering++;
         // Before the picture, buffering is the start itself; after it, a stall.
@@ -378,6 +404,23 @@ export class Playback {
     if (tune.advancedAt === null && tune.firstPlaytime !== null && s.data > tune.firstPlaytime) {
       tune.advancedAt = s.at;
       if (!tune.recorded) this.record(tune, 'played', 'PASS', null);
+      this.preloadNext(tune);
+    }
+  }
+
+  /**
+   * Once the channel on plays (its play time moving, or a second after its first report), the next
+   * one in the zap's direction is loaded in advance: only while zapping, once per change.
+   */
+  private preloadNext(tune: Tune): void {
+    var next = tune.next;
+    if (!next || tune.preloadAsked || this.tune !== tune) return;
+    tune.preloadAsked = true;
+    if (!this.allowPreload()) return;
+    var s = settings();
+    var req = streamRequestFor(next.entry, s.userAgent);
+    if (this.player.preload({ url: req.address, userAgent: req.userAgent, buffer: bufferPlan(s.startBufferSeconds) })) {
+      records.info('Loading the next channel in advance: ' + next.name);
     }
   }
 
@@ -392,6 +435,8 @@ export class Playback {
       return;
     }
     if (!tune.recorded && t - tune.firstPlaytimeAt >= CONFIRM_WITHIN_MS) this.record(tune, 'played', 'PASS', null);
+    // A play time that never moves (some live streams) still gets its next channel loaded.
+    if (t - tune.firstPlaytimeAt >= PRELOAD_AFTER_FIRST_MS) this.preloadNext(tune);
     if (this.policy.attempt > 0 && tune.steadySince !== null && t - tune.steadySince >= STABLE_PLAYBACK_MS) {
       records.info('Steady again after ' + this.policy.attempt + ' tries: ' + tune.channel.name);
       this.policy.reset();
@@ -552,6 +597,8 @@ export class Playback {
         firstPlaytimeMs: picture !== null ? Math.round(picture - tune.tuneAt) : null,
         playtimeAdvancedMs: tune.advancedAt !== null ? Math.round(tune.advancedAt - tune.tuneAt) : null,
         bufferingEvents: tune.buffering,
+        // Set when the channel was loaded in advance while the viewer zapped.
+        preload: tune.preload,
         headersNotSent: tune.notSent.length ? tune.notSent : null,
         errorDetail: tune.errorDetail,
         signals: tune.signals

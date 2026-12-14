@@ -20,6 +20,11 @@ export interface Settings {
    * core/buffering). null: the TV's own buffering, kept in Setup for comparison.
    */
   startBufferSeconds: number | null;
+  /**
+   * While zapping with CH+ and CH−, load the next channel in advance on AVPlay's second player, where
+   * the provider allows a second connection. Off: one connection at a time, always.
+   */
+  preloadNext: boolean;
   /** The lab server on the same network, e.g. http://192.168.1.20:8765; empty for none. */
   labUrl: string;
   /** A public HLS stream for the AVPlay check that needs no provider. */
@@ -39,6 +44,7 @@ export var DEFAULTS: Settings = {
   xtreamPassword: '',
   xtreamFormat: 'auto',
   startBufferSeconds: START_BUFFER_S,
+  preloadNext: true,
   labUrl: '',
   // Apple's long-standing HLS example: H.264 and AAC in MPEG-TS segments.
   referenceUrl: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8',

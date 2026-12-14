@@ -14,7 +14,7 @@ import { now } from '../platform/clock';
 import { StepRun, HeldZapPace, stepFrom, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from '../core/steps';
 import { loginFromParts, serverLabel } from '../core/xtream';
 import { redact, safeTarget } from '../core/redact';
-import { Channel, LoadResult, loadForWatch } from './sources';
+import { Channel, LoadResult, loadForWatch, secondConnectionAllowed } from './sources';
 import { Playback } from './playback';
 import { bufferPlan } from '../core/buffering';
 import { settings, update, labBase, xtreamLogin, accountInLink } from './settings';
@@ -349,6 +349,14 @@ export class SetupScreen implements Screen {
       var at = 0;
       for (var n = 0; n < order.length; n++) if (order[n] === settings().startBufferSeconds) at = n;
       update({ startBufferSeconds: order[(at + 1) % order.length] });
+      self.build();
+      refresh();
+    } });
+    var support = deps.playback.preloadSupport();
+    var where = !secondConnectionAllowed() ? 'not with this provider: one connection only'
+      : support === false ? 'not on this TV: one player' : 'while zapping with CH+ and CH−';
+    rows.push({ kind: 'field', label: 'Next channel in advance', value: s.preloadNext ? 'on, ' + where : 'off: one connection at a time', ok: function () {
+      update({ preloadNext: !settings().preloadNext });
       self.build();
       refresh();
     } });
@@ -854,11 +862,13 @@ export class WatchScreen implements Screen {
    * one player or two: seen on the test TV), so the banner and the waiting dots are painted first, and
    * the channel is handed to AVPlay only then: the screen never stands black with nothing on it.
    */
-  private tune(index: number, selectedAt: number, reason: string): void {
+  private tune(index: number, selectedAt: number, reason: string, direction?: number): void {
     clearTimeout(this.runTimer);
     this.currentIndex = index;
     this.listOpen = false;
     var channel = this.channels[index];
+    // Zapping: the next channel the same way is loaded in advance once this one plays.
+    var next = direction ? this.channels[stepFrom(this.channels.length, index, direction)] : null;
     this.pendingPlay = channel;
     this.bannerUntil = now() + BANNER_MS;
     clearTimeout(this.bannerTimer);
@@ -871,7 +881,7 @@ export class WatchScreen implements Screen {
       // Left meanwhile, or the app hidden (a quick run's last step can fall due then): nothing plays,
       // and coming back plays the channel shown.
       if (current !== self || document.hidden) return;
-      deps.playback.play(channel, selectedAt, reason, null);
+      deps.playback.play(channel, selectedAt, reason, null, next);
     });
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(function () { update({ lastChannelKey: channel.key }); }, LAST_CHANNEL_SAVE_DELAY_MS);
@@ -897,7 +907,7 @@ export class WatchScreen implements Screen {
   private step(direction: number, held: boolean, t: number): void {
     var next = stepFrom(this.channels.length, this.currentIndex, direction);
     if (!this.stepRun.step(t, held)) {
-      this.tune(next, t, 'switch');
+      this.tune(next, t, 'switch', direction);
       return;
     }
     // One of a quick run: shown, and tuned only once the run stops.
@@ -905,7 +915,7 @@ export class WatchScreen implements Screen {
     this.showBanner();
     clearTimeout(this.runTimer);
     var self = this;
-    this.runTimer = setTimeout(function () { self.tune(self.currentIndex, t, 'switch-run'); }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
+    this.runTimer = setTimeout(function () { self.tune(self.currentIndex, t, 'switch-run', direction); }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
   }
 
   private okReleased(t: number, inferred: boolean): void {

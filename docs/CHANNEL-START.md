@@ -132,15 +132,30 @@ remaining way to shorten it.
 The TV's inspector cannot take screenshots, so the cue's layout was checked from the page: the card
 is centred, 220 × 92 px, with the dots animating.
 
-### Step 2: load the next channel while the viewer is zapping (deferred)
+### Step 2: load the next channel while the viewer is zapping (done)
 
-The owner deferred this step on 2026-12-14. It comes back only after two things:
+The owner deferred this step, then approved it on 2026-12-14, along with the change to the
+protocol's rule (TEST-PROTOCOL.md section 7a). It is built as described under "Rules for the
+preload" below (`src/platform/avplay.ts`, `Playback.preloadNext`). Older TVs are still untested; any
+TV that cannot do it falls back to one player.
 
-- an explicit change to the protocol's rule (TEST-PROTOCOL.md section 7a): never "open provider
-  connections the viewer didn't ask for";
-- tests on older TVs.
+**Measured on the TV after it was built, CH+ and CH− on the Maroc channels:**
 
-The findings stay below for that decision.
+| Change | Key to the first report | Picture moving, from the switch |
+|---|---|---|
+| To a channel loaded in advance (8 changes, held 5 to 8 s) | 0.48 to 0.60 s | 0.95 to 1.02 s |
+| From nothing (the first change, or after a dead channel) | 3.07 to 3.16 s | 3.47 s |
+
+- **The playing channel did not stall** while the next one loaded: 0 stalls on 7 channels.
+- **Free memory stayed at 295 MB.**
+- **A dead channel's preload** (Télé Maroc) failed quietly, and choosing that channel then opened
+  it from nothing and went on to the usual tries.
+- **A preload held 15 s was let go.**
+
+Stopping the old player still takes about 0.3 s of the switch. Playing the new one first was tried
+and saved nothing: its `play()` waited about 0.45 s for the decoder.
+
+The findings that led to it follow.
 
 AVPlay can hold more than one player (`webapis.avplaystore`). With the property `PREBUFFER_MODE`
 (value "0"), a second player loads a channel without taking the TV's video decoder. The playing
@@ -184,13 +199,12 @@ start takes 2.2 to 3.8 s.
 - **Fall back to one player** if `getPlayer()` fails or memory is short. This TV had 292 MB free of
   1.7 GB; older models need testing.
 
-**This step needs the owner's decision.** It changes the rule above, in TEST-PROTOCOL.md section 7a.
-
-**Expected result:** CH+ and CH− in about 1 s, and a channel picked from the list in about 2.2 s
-(step 1). The PoC takes 2 to 5 s today.
+**Result:** CH+ and CH− in about 1 s to a moving picture. A channel picked from the list, or the
+first change of a run, still takes about 3 s, as before.
 
 ## Not established
 
 - A side-by-side figure for Android: its "Picture in" times were not measured on these channels.
 - How long the first visible frame comes after "picture moving".
 - Whether `PREBUFFER_MODE` behaves the same on 2018 to 2020 models (Tizen 4 to 5.5).
+- The preload with an Xtream account that allows two screens: none was available.

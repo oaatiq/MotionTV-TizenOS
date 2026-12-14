@@ -9,14 +9,17 @@ import { now } from '../platform/clock';
 import { M3uEntry } from '../core/m3u';
 import { TEST_START_LIMIT_MS } from '../core/recovery';
 import * as records from './records';
-import { importLocalConfig } from './settings';
+import { importLocalConfig, settings } from './settings';
+import { secondConnectionAllowed } from './sources';
 import { Playback } from './playback';
 import { RunContext } from './nettests';
 import * as ui from './ui';
 
 var w = window;
 var keys = registerKeys();
-var player = new AvPlayer(w.webapis && w.webapis.avplay);
+var player = new AvPlayer(w.webapis && w.webapis.avplay, w.webapis && w.webapis.avplaystore, function (message, data) {
+  records.info(message, data);
+});
 var inventory: Inventory | null = null;
 var readyMs: number | null = null;
 
@@ -30,7 +33,9 @@ function screensaver(on: boolean): void {
   }
 }
 
-var playback = new Playback(player, ui.refresh, screensaver);
+var playback = new Playback(player, ui.refresh, screensaver, function () {
+  return settings().preloadNext && secondConnectionAllowed();
+});
 
 function exit(): void {
   playback.stop('leaving');

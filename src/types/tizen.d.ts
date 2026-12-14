@@ -46,6 +46,11 @@ interface AVPlay {
   restore?(url: string, resumeTimeMs?: number, prepare?: boolean): void;
 }
 
+/** Samsung's store of AVPlay instances (Tizen 2018 and later): each getPlayer() is a player of its own. */
+interface AVPlayStore {
+  getPlayer?(): AVPlay;
+}
+
 interface WebApiError {
   name?: string;
   message?: string;
@@ -73,6 +78,7 @@ interface WebApisNetwork {
 
 interface WebApis {
   avplay?: AVPlay;
+  avplaystore?: AVPlayStore;
   productinfo?: ProductInfo;
   network?: WebApisNetwork;
   appcommon?: {
@@ -112,6 +118,8 @@ interface Tizen {
   };
   systeminfo?: {
     getCapability?(key: string): unknown;
+    /** Bytes of memory free now. */
+    getAvailableMemory?(): number;
     getPropertyValue?(property: string, success: (value: any) => void, error?: (e: WebApiError) => void): void;
   };
   application?: {

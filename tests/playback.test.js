@@ -5,77 +5,24 @@
 var test = require('node:test');
 var assert = require('node:assert/strict');
 
-// ---- a page for the app's modules: storage, events, and a clock with timers moved by hand ----
+var page = require('./fakePage');
+var clock = page.clock;
+var advance = page.advance;
 
-var clock = { t: 1000 };
-var timers = [];
-var nextTimer = 1;
-
-function fakeSetTimeout(fn, ms) {
-  var id = nextTimer++;
-  timers.push({ id: id, at: clock.t + Math.max(0, ms || 0), fn: fn, every: 0 });
-  return id;
-}
-function fakeSetInterval(fn, ms) {
-  var id = nextTimer++;
-  timers.push({ id: id, at: clock.t + ms, fn: fn, every: ms });
-  return id;
-}
-function fakeClear(id) {
-  timers = timers.filter(function (x) { return x.id !== id; });
-}
-
-/** Moves the clock on by [ms], running every timer that falls due, in order. */
-function advance(ms) {
-  var end = clock.t + ms;
-  for (;;) {
-    var due = null;
-    for (var i = 0; i < timers.length; i++) {
-      if (timers[i].at <= end && (!due || timers[i].at < due.at || (timers[i].at === due.at && timers[i].id < due.id))) due = timers[i];
-    }
-    if (!due) break;
-    clock.t = due.at;
-    if (due.every) due.at += due.every;
-    else fakeClear(due.id);
-    due.fn();
-  }
-  clock.t = end;
-}
-
-var storage = {};
-global.window = {
-  localStorage: {
-    getItem: function (k) { return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
-    setItem: function (k, v) { storage[k] = String(v); },
-    removeItem: function (k) { delete storage[k]; }
-  },
-  addEventListener: function () {}
-};
-global.document = { addEventListener: function () {}, hidden: false };
-Object.defineProperty(global, 'performance', { value: { now: function () { return clock.t; } }, configurable: true, writable: true });
-
-var realTimers = { setTimeout: setTimeout, setInterval: setInterval, clearTimeout: clearTimeout, clearInterval: clearInterval };
-var realRandom = Math.random;
-function fakeTimers(on) {
-  global.setTimeout = on ? fakeSetTimeout : realTimers.setTimeout;
-  global.setInterval = on ? fakeSetInterval : realTimers.setInterval;
-  global.clearTimeout = on ? fakeClear : realTimers.clearTimeout;
-  global.clearInterval = on ? fakeClear : realTimers.clearInterval;
-  // Every wait at its full length, for round numbers.
-  Math.random = on ? function () { return 0.9999999; } : realRandom;
-}
-
-fakeTimers(true);
+page.fake(true);
 var records = require('../build/app/records');
 var Playback = require('../build/app/playback').Playback;
-fakeTimers(false);
+page.fake(false);
 
 // ---- a stand-in for AVPlay ----
 
 function FakePlayer() {
   this.tunes = [];
   this.stops = 0;
+  this.preloads = [];
 }
+FakePlayer.prototype.preload = function (settings) { this.preloads.push(settings.url); return true; };
+FakePlayer.prototype.canPreload = function () { return true; };
 FakePlayer.prototype.tune = function (settings, sink) {
   var tune = { id: this.tunes.length + 1, url: settings.url, buffer: settings.buffer, sink: sink, at: clock.t };
   this.tunes.push(tune);
@@ -91,14 +38,13 @@ var CHANNEL = {
   }
 };
 
-function setup() {
-  fakeTimers(true);
-  timers = [];
-  clock.t = 1000;
+function setup(allowPreload) {
+  page.reset();
   var player = new FakePlayer();
   var changes = { n: 0 };
   var saver = [];
-  var playback = new Playback(player, function () { changes.n++; }, function (on) { saver.push(on); });
+  var playback = new Playback(player, function () { changes.n++; }, function (on) { saver.push(on); },
+    function () { return allowPreload !== false; });
   return { player: player, playback: playback, changes: changes, saver: saver };
 }
 
@@ -127,7 +73,7 @@ function tuneTimes(player) {
 }
 
 function done() {
-  fakeTimers(false);
+  page.fake(false);
 }
 
 test('a channel that will not start is tried after 1, 2, 4, 8, 15 and 15 s, with the dots on, then its problem is shown', function () {
@@ -326,7 +272,7 @@ test('leaving Watch stops every timer and frees the player', function () {
     assert.ok(s.player.stops > stops);
     records.flush(); // the records' own save is not the player's
     advance(0);
-    assert.equal(timers.length, 0, 'no timer left: ' + timers.length);
+    assert.equal(page.pending(), 0, 'no timer left: ' + page.pending());
     advance(120000);
     assert.equal(s.player.tunes.length, 1);
     assert.equal(s.playback.view().status, 'idle');
@@ -366,5 +312,72 @@ test('only the viewer’s own changes count as switch times', function () {
     assert.equal(tunes[1].channelSwitchMs, 800);
     assert.equal(tunes[2].channelSwitchMs, null);
     assert.equal(tunes[2].startupMs, null);
+  } finally { done(); }
+});
+
+var NEXT = {
+  number: 8, name: 'Eight', group: 'News', key: 'eight',
+  entry: {
+    name: 'Eight', url: 'http://example.com/live/eight.m3u8', logo: null, group: 'News', tvgId: null, tvgChno: null,
+    userAgent: null, referer: null, idName: null, tvgName: null, guideShiftMin: null
+  }
+};
+
+test('while zapping, the next channel is loaded in advance once the one on plays, and only once', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    say(s.player, 'playtime', 0);
+    assert.deepEqual(s.player.preloads, [], 'not before the picture moves');
+    plays(s.player, 3000);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8']);
+  } finally { done(); }
+});
+
+test('a play time that never moves still gets the next channel loaded, a second after the first report', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    say(s.player, 'playtime', 0);
+    advance(2000);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8']);
+  } finally { done(); }
+});
+
+test('nothing is loaded in advance when not zapping, when switched off, or when the channel fails', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'list', null, null);
+    plays(s.player, 3000);
+    assert.deepEqual(s.player.preloads, []);
+  } finally { done(); }
+  s = setup(false);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 3000);
+    assert.deepEqual(s.player.preloads, []);
+  } finally { done(); }
+  s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    say(s.player, 'error', { stage: 'prepare', code: 'PLAYER_ERROR_CONNECTION_FAILED', detail: 'x' });
+    advance(5000);
+    assert.deepEqual(s.player.preloads, [], 'a try is not a zap');
+  } finally { done(); }
+});
+
+test('a change to a channel loaded in advance is recorded as such', function () {
+  var s = setup();
+  try {
+    s.playback.entered();
+    s.playback.play(CHANNEL, 1000, 'start', null, null);
+    plays(s.player, 3000);
+    s.playback.play(NEXT, clock.t, 'switch', null, null);
+    say(s.player, 'preload-used', { heldMs: 5200, prepared: true });
+    advance(500);
+    plays(s.player, 3000);
+    var last = records.allResults().filter(function (r) { return r.kind === 'tune'; }).pop();
+    assert.deepEqual(last.timing.preload, { heldMs: 5200, prepared: true });
+    assert.equal(last.channelSwitchMs, 500);
   } finally { done(); }
 });
