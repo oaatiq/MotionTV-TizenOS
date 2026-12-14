@@ -1,0 +1,245 @@
+// Smoke test in a desktop browser: the app with dev/mock-tizen.js standing in for the TV, and the
+// probe lab on this computer. It drives the app with the keyboard as a remote would and checks
+// that nothing throws, that the instruments tell failures apart, and that MotionTV's rules hold.
+//
+//   npm run smoke            (needs Playwright with Chromium, and python3 for the lab)
+//
+// What this proves: the app runs, records and exports; the classification of a CORS refusal is right
+// in a browser that enforces CORS; focus in the channel list does not tune. What it does not prove:
+// anything about a TV. A desktop browser is not a packaged Tizen app (the test plan says so too), and
+// the mock AVPlay plays nothing.
+
+'use strict';
+
+var http = require('http');
+var fs = require('fs');
+var path = require('path');
+var childProcess = require('child_process');
+var os = require('os');
+
+var ROOT = path.resolve(__dirname, '..');
+var APP = path.join(ROOT, 'app');
+var LAB_PORT = 18765;
+var APP_PORT = 18770;
+var RESULTS = fs.mkdtempSync(path.join(os.tmpdir(), 'motiontv-smoke-'));
+
+function serveApp() {
+  var types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+  var server = http.createServer(function (req, res) {
+    var rel = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html';
+    var file = path.resolve(APP, rel);
+    if (file.indexOf(APP + path.sep) !== 0 || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise(function (resolve) { server.listen(APP_PORT, '127.0.0.1', function () { resolve(server); }); });
+}
+
+function startLab() {
+  var lab = childProcess.spawn('python3', [path.join(ROOT, 'tools/probe-lab/lab.py'), '--port', String(LAB_PORT), '--bind', '127.0.0.1', '--results', RESULTS], { stdio: ['ignore', 'pipe', 'pipe'] });
+  var output = '';
+  lab.stdout.on('data', function (d) { output += d; });
+  lab.stderr.on('data', function (d) { output += d; });
+  return new Promise(function (resolve, reject) {
+    var tries = 0;
+    (function poll() {
+      if (lab.exitCode !== null) return reject(new Error('the lab stopped (is port ' + LAB_PORT + ' in use?):\n' + output));
+      http.get('http://127.0.0.1:' + LAB_PORT + '/hello', function (res) { res.resume(); resolve({ process: lab, output: function () { return output; } }); })
+        .on('error', function () { if (++tries > 50) reject(new Error('the lab did not start:\n' + output)); else setTimeout(poll, 100); });
+    })();
+  });
+}
+
+var failures = [];
+function check(ok, what) {
+  console.log((ok ? '  ok    ' : '  FAIL  ') + what);
+  if (!ok) failures.push(what);
+}
+
+async function main() {
+  var playwright = require('playwright');
+  var appServer = await serveApp();
+  var lab = await startLab();
+  var browser = await playwright.chromium.launch({
+    // Hermetic: no host name resolves but this computer's, so public hosts (iptv-org, badssl.com)
+    // fail at once, as with no internet; their real results come from the TV. Request interception
+    // (page.route) is not used: it changes how Chromium handles CORS preflights.
+    args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1']
+  });
+  var page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  var problems = [];
+  page.on('pageerror', function (e) { problems.push('page error: ' + e.message); });
+  page.on('console', function (m) {
+    if (m.type() !== 'error') return;
+    var text = m.text();
+    // The TV's own script (webapis.js), the optional local config and the refusals the tests provoke.
+    // "Refused to set unsafe header" is a result: whether the TV lets a packaged app set User-Agent
+    // and Referer is one of the things NET-05 records.
+    if (/Failed to load resource|CORS policy|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_TIMED_OUT|ERR_CERT|ERR_FAILED|Refused to set unsafe header/.test(text)) return;
+    problems.push('console error: ' + text);
+  });
+
+  await page.addInitScript({ path: path.join(__dirname, 'mock-tizen.js') });
+  await page.addInitScript(function (lab) {
+    if (!window.localStorage.getItem('motiontv.poc.settings')) {
+      window.localStorage.setItem('motiontv.poc.settings', JSON.stringify({ labUrl: lab, source: 'm3u', m3uUrl: lab + '/m3u/open/playlist.m3u' }));
+    }
+  }, 'http://127.0.0.1:' + LAB_PORT);
+
+  async function key(k, wait) {
+    await page.keyboard.press(k);
+    await page.waitForTimeout(wait === undefined ? 150 : wait);
+  }
+  // The remote's own keys (Back is 10009, CH+ 427, CH- 428): a desktop keyboard has none, and with the
+  // mock in place the app takes itself for a TV and ignores the keyboard's stand-ins (Esc, PgUp).
+  async function remote(code, wait) {
+    await page.evaluate(function (c) {
+      ['keydown', 'keyup'].forEach(function (type) {
+        var e = new KeyboardEvent(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'keyCode', { get: function () { return c; } });
+        document.dispatchEvent(e);
+      });
+    }, code);
+    await page.waitForTimeout(wait === undefined ? 150 : wait);
+  }
+  var BACK = 10009;
+  async function text() { return page.evaluate(function () { return document.body.innerText; }); }
+  async function results() {
+    return page.evaluate(function () { return JSON.parse(window.localStorage.getItem('motiontv.poc.results') || '[]'); });
+  }
+  async function waitForText(pattern, ms) {
+    await page.waitForFunction(function (p) { return new RegExp(p).test(document.body.innerText); }, pattern.source, { timeout: ms, polling: 250 });
+  }
+  async function opened() { return page.evaluate(function () { return window.__mock.opened.slice(); }); }
+
+  console.log('Start');
+  await page.goto('http://127.0.0.1:' + APP_PORT + '/index.html');
+  await waitForText(/Watch TV/, 10000);
+  check(true, 'home screen shown');
+
+  console.log('Phase 0');
+  await key('ArrowDown');
+  await key('Enter');
+  await waitForText(/Run all/, 5000);
+  await key('Enter');
+  await waitForText(/Done: \d+ run/, 60000);
+  await page.waitForTimeout(500);
+  await remote(BACK);
+
+  console.log('Phase 1 (about a minute: one case waits for its time limit)');
+  await key('ArrowDown');
+  await key('Enter');
+  await waitForText(/Run all/, 5000);
+  await key('Enter');
+  await waitForText(/Done: \d+ run/, 400000);
+  await remote(BACK);
+
+  var all = await results();
+  var latest = {};
+  all.forEach(function (r) { if (r.kind === 'test') latest[r.testId + ' ' + r.caseId] = r; });
+  function result(id) { return latest[id] || {}; }
+
+  console.log('\nResults in this desktop browser (CORS enforced; mock AVPlay; NOT a TV):');
+  Object.keys(latest).forEach(function (id) {
+    var r = latest[id];
+    console.log('  ' + (id + '                                             ').substring(0, 46) + (r.result + '              ').substring(0, 15) + (r.outcome + '                        ').substring(0, 24) + 'reached ' + r.reachedServer);
+  });
+  console.log('');
+
+  check(result('P0-01 launch').result === 'PASS', 'P0-01 launch time measured');
+  check(result('P0-03 avplay-reference').result === 'PASS', 'P0-03 reference tune recorded through the (mock) AVPlay');
+  check(result('P0-04 monotonic-clock').result === 'PASS', 'P0-04 monotonic clock');
+  check(result('P0-06 remote-keys').result === 'PASS', 'P0-06 channel keys registered (mock)');
+  check(result('NET-00 lab-reachable').result === 'PASS', 'NET-00 lab reachable');
+  check(result('NET-05 permissive-cors/xhr').result === 'PASS', 'permissive CORS, XHR: read');
+  check(result('NET-05 permissive-cors/fetch').result === 'PASS', 'permissive CORS, fetch: read');
+  // The instruments: a browser that enforces CORS must show "reached, then blocked", not "network error".
+  check(result('NET-05 no-cors/xhr').outcome === 'blocked-after-response', 'no CORS, XHR: classified as reached-then-blocked (' + result('NET-05 no-cors/xhr').outcome + ')');
+  check(result('NET-05 no-cors/fetch').outcome === 'blocked-after-response', 'no CORS, fetch: classified as reached-then-blocked (' + result('NET-05 no-cors/fetch').outcome + ')');
+  check(result('NET-05 no-cors/fetch-opaque').result === 'PASS', 'no CORS, fetch no-cors: reachable (opaque answer)');
+  check(result('NET-05 token-header/xhr').outcome === 'blocked-at-preflight', 'custom header, XHR: classified as stopped at the preflight (' + result('NET-05 token-header/xhr').outcome + ')');
+  check(result('NET-05 no-cors/download-api').result === 'NOT_AVAILABLE', 'Download API: recorded as not available (not mocked)');
+  check(result('NET-08 no-answer').result === 'PASS', 'NET-08 a server that never answers: bounded, screen responsive');
+  check(result('NET-08 connect-timeout').result === 'PASS' || result('NET-08 connect-timeout').result === 'INCONCLUSIVE', 'NET-08 connect timeout: bounded (' + result('NET-08 connect-timeout').result + ')');
+  var credentialsLeak = JSON.stringify(all).indexOf('probe:probe') >= 0;
+  check(!credentialsLeak, 'no lab credentials written in the records');
+
+  console.log('Watch: MotionTV rules');
+  await key('ArrowUp');
+  await key('ArrowUp');
+  await key('Enter');
+  await waitForText(/Reference HLS/, 10000);
+  await page.waitForTimeout(1500);
+  var first = await opened();
+  check(first.length >= 1 && /devstreaming-cdn/.test(first[first.length - 1]), 'Watch tunes the first channel on entering');
+
+  await key('ArrowUp', 1500);
+  var afterUp = await opened();
+  check(afterUp.length === first.length + 1 && /\/live\/probe\/probe\/1\.m3u8/.test(afterUp[afterUp.length - 1]), '▲ zaps to the next channel at once (a lone step)');
+
+  await key('Enter', 400);
+  check(/Channels · 3/.test(await text()), 'OK on the picture opens the channel list');
+  var beforeFocus = (await opened()).length;
+  await key('ArrowDown', 1200);
+  check((await opened()).length === beforeFocus, 'moving focus in the list tunes nothing');
+  await key('Enter', 1500);
+  var afterOk = await opened();
+  check(afterOk.length === beforeFocus + 1 && /\/3\.m3u8/.test(afterOk[afterOk.length - 1]), 'OK in the list tunes the focused channel');
+  check(/try again/.test(await text()), 'a failed channel shows the retry prompt');
+  await key('Enter', 1200);
+  check((await opened()).length === afterOk.length + 1, 'OK on a failed channel tries it again');
+
+  // Quick steps: three ▼ within 400 ms show channels and tune only the last one.
+  var beforeRun = (await opened()).length;
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(1200);
+  var afterRun = await opened();
+  check(afterRun.length - beforeRun <= 2, 'a quick run of steps tunes the first step and the stop channel only (' + (afterRun.length - beforeRun) + ' tunes for 3 steps)');
+
+  await remote(BACK, 300);
+  check(/Channels · 3/.test(await text()), 'Back on the picture opens the list');
+  await remote(BACK, 500);
+  check(/Watch TV/.test(await text()), 'Back in the list returns home');
+
+  var tunes = (await results()).filter(function (r) { return r.kind === 'tune'; });
+  check(tunes.length >= 3, 'tune records written (' + tunes.length + ')');
+  check(tunes.some(function (t) { return t.playbackSucceeded && t.channelSwitchMs !== null; }), 'a switch time recorded');
+  check(tunes.some(function (t) { return !t.playbackSucceeded && t.errorCode; }), 'a failed tune recorded with its error code');
+
+  console.log('Export');
+  await key('ArrowDown');
+  await key('ArrowDown');
+  await key('ArrowDown');
+  await key('ArrowDown');
+  await key('Enter');
+  await waitForText(/Export every record/, 5000);
+  await key('Enter', 1500);
+  check(/Exported \d+ records/.test(await text()), 'export to the lab reported');
+  var files = fs.readdirSync(RESULTS);
+  check(files.length === 1, 'the lab saved the export (' + files.join(', ') + ')');
+  if (files.length) {
+    var lines = fs.readFileSync(path.join(RESULTS, files[0]), 'utf8').trim().split('\n');
+    var parsed = lines.every(function (l) { try { JSON.parse(l); return true; } catch (e) { return false; } });
+    check(parsed && lines.length > 40, 'the export is JSON lines (' + lines.length + ')');
+  }
+
+  check(problems.length === 0, 'no script errors' + (problems.length ? ':\n    ' + problems.join('\n    ') : ''));
+
+  await page.screenshot({ path: path.join(RESULTS, 'last-screen.png') });
+  await browser.close();
+  appServer.close();
+  lab.process.kill();
+  console.log('\n' + (failures.length ? failures.length + ' check(s) failed.' : 'All checks passed.') + ' Lab output and screenshot: ' + RESULTS);
+  process.exit(failures.length ? 1 : 0);
+}
+
+main().catch(function (e) {
+  console.error(e);
+  process.exit(1);
+});

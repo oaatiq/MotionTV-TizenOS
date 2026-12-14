@@ -1,0 +1,7 @@
+{
+  "_comment": "Copy to config.local.json (git-ignored) to fill Setup in on first start. Never commit the copy.",
+  "labUrl": "http://192.168.1.20:8765",
+  "source": "xtream",
+  "m3uUrl": "",
+  "xtream": { "server": "provider.example:8080", "username": "", "password": "" }
+}

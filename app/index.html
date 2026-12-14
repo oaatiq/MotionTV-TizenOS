@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080, user-scalable=no">
+<title>MotionTV Probe</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<!-- AVPlay draws the video on the TV's video plane, under this page, through this element. -->
+<object id="av-player" type="application/avplayer"></object>
+<div id="root"></div>
+<!-- Samsung's TV web APIs (AVPlay, product info, network). Absent in a desktop browser. -->
+<script src="$WEBAPIS/webapis/webapis.js"></script>
+<script src="js/build-info.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  // ES5 output: the oldest TV in scope (2017, Tizen 3.0) runs Chromium 47, which has no
+  // let/const in sloppy mode, no arrow functions and no classes. TypeScript 5.9 is the last
+  // release that emits ES5 without deprecation warnings (6.0 deprecates it, 7.0 removes it).
+  "compilerOptions": {
+    "target": "ES5",
+    "module": "commonjs",
+    "lib": ["ES5", "DOM", "ES2015.Promise"],
+    "types": [],
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "rootDir": "src",
+    "outDir": "build",
+    "newLine": "lf"
+  },
+  "include": ["src/**/*.ts"]
+}
