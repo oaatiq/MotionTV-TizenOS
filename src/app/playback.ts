@@ -1,19 +1,29 @@
-// One channel at a time through AVPlay, timed. Every tune makes one record in the test plan's format:
-// whether it played, how long from the person's choice to AVPlay's first playback report, how long
-// from the player being handed the channel (comparable with Android MotionTV's "Picture in"), the
-// codecs AVPlay reports, and AVPlay's own error code when it failed. A tune left before playback was
-// reported is recorded as left and not counted, as on Android.
+// One channel at a time through AVPlay, kept on screen as Android MotionTV (FluxTV) keeps it: detect,
+// recover, and inform only once recovery is used up. The rules and their values are in core/recovery.ts:
+//
+//   - a channel that fails, to start or later, is tried again after 1, 2, 4, 8, 15 and 15 s (jittered);
+//     only twice when the provider does not have it or its stream does not play; the count starts over
+//     once the channel has played 20 s without a stall;
+//   - a start with no picture after 15 s is started again; buffering after the picture came gets 8 s,
+//     and more while the buffer fills (up to 30 s); a play time that stops moving for 8 s is a hung player;
+//   - a live stream that ends after 10 s of play is connected again at once;
+//   - once the tries are used up the problem is shown, and the channel is tried again every 30 s;
+//   - a channel lost while the TV has no network waits for it, and plays again as soon as it is back;
+//   - all of it only while Watch is on screen: leaving Watch, or the app hidden, stops it all and frees
+//     the player and the provider connection.
+// A test tune (Phase 0's AVPlay check) is never retried, and waits for AVPlay's own verdict.
+//
+// Every tune makes one record in the test plan's format: whether it played, how long from the person's
+// choice to AVPlay's first playback report, how long from the player being handed the channel
+// (comparable with Android MotionTV's "Picture in"), the codecs AVPlay reports, and AVPlay's own error
+// code when it failed. A tune left before playback was reported is recorded as left and not counted, as
+// on Android; tunes the app makes on its own are recorded with their reason and never counted as
+// start-up or switch times.
 //
 // Every time here ends at the first oncurrentplaytime callback after play(), confirmed when the play
 // time moves on. Samsung documents that callback as the current playback time, not as a visible frame:
 // until a filmed calibration (TEST-PROTOCOL.md) these are "time to first playback report", not
 // "time to first picture".
-//
-// A stream that has played is kept playing: should it stop (an AVPlay error, a live stream "ending",
-// a frozen picture, buffering that never ends), it is opened again after a short, jittered wait, up to
-// four times, and as soon as the network comes back. A stream that never started is not retried on
-// its own: AVPlay's verdict is shown, and OK tries again. Automatic tunes are recorded like any other,
-// with their reason, and never counted as start-up or switch times.
 
 import { AvPlayer, PlayerSignal, codecName } from '../platform/avplay';
 import { now, wallTime } from '../platform/clock';
@@ -21,32 +31,51 @@ import { streamRequestFor } from '../core/streamRequest';
 import { safeTarget } from '../core/redact';
 import { bufferPlan } from '../core/buffering';
 import {
-  SLOW_START_MS, START_LIMIT_MS, STABLE_AFTER_MS, RECONNECT_BASE_MS, reconnectDelayMs, watchdogVerdict
+  START_TIMEOUT_MS, TEST_START_LIMIT_MS, STABLE_PLAYBACK_MS, ENDED_AFTER_PLAY_MS, HEAL_ROUND_MS,
+  NETWORK_LOSS_GRACE_MS, BUSY_GRACE_MS, PROBLEM_TEXT, Problem, RecoveryPolicy, SlowConnection,
+  heals, problemOf, watchVerdict
 } from '../core/recovery';
 import { Channel } from './sources';
 import { settings } from './settings';
 import * as records from './records';
 
 var CONFIRM_WITHIN_MS = 3000;
-var WATCHDOG_EVERY_MS = 1000;
+var TICK_MS = 1000;
 
 /** Tunes the app makes on its own, not a person's choice. */
 function automatic(reason: string): boolean {
-  return reason === 'reconnect' || reason === 'network-back';
+  return reason === 'auto-retry' || reason === 'auto-heal' || reason === 'network-back';
 }
 
 export var MEASUREMENT =
   'times end at the first AVPlay oncurrentplaytime callback after play(): a playback report, not a confirmed ' +
   'visible frame (AVPlay documents no first-frame event); calibrate against a filmed screen before calling it picture time';
 
-export type Status = 'idle' | 'connecting' | 'playing' | 'failed';
+/** 'stalled': it played, and is buffering now. */
+export type Status = 'idle' | 'connecting' | 'playing' | 'stalled' | 'failed';
 
 export interface PlaybackView {
   channel: Channel | null;
   status: Status;
-  /** For a person: "Connecting…", "Playing · H264_AAC · playing after 1.4 s", "Not playing: …". */
+  /** The waiting dots belong on screen: a channel starting or being tried again, or a stall past its grace. */
+  busy: boolean;
+  /** Said beside the dots: "Reconnecting…" while a channel that had played is brought back, else ''. */
+  busyText: string;
+  /** Shown once the tries are used up: what is wrong, and what MotionTV does about it. */
+  problem: { title: string; hint: string; healing: boolean } | null;
+  /** The corner notice: "No network connection", "Slow connection", or ''. */
+  notice: string;
+  /** For the banner: the codecs and the start time, once the channel plays (the probe's measurement). */
   message: string;
   errorCode: string | null;
+}
+
+interface Stall {
+  since: number;
+  /** The current window of STALL_TIMEOUT_MS, and AVPlay's buffering percentage when it opened. */
+  windowStart: number;
+  percentAtWindowStart: number;
+  percent: number;
 }
 
 interface Tune {
@@ -64,18 +93,21 @@ interface Tune {
   lastPlaytime: number | null;
   lastProgressAt: number | null;
   advancedAt: number | null;
+  /** Since when it has played without a stall (null while stalled). */
+  steadySince: number | null;
+  stall: Stall | null;
   preparedAt: number | null;
   playCalledAt: number | null;
   closeMs: number | null;
   buffering: number;
   rebuffers: number;
   rebufferMs: number;
-  rebufferStartedAt: number | null;
   codec: string | null;
   streams: any;
   errorCode: string | null;
   errorDetail: string | null;
   recorded: boolean;
+  left: boolean;
   outcome: string | null;
   address: string;
   notSent: string[];
@@ -90,38 +122,26 @@ function streamType(address: string): string {
   return 'UNKNOWN';
 }
 
-function describeError(code: string): string {
-  var known: { [code: string]: string } = {
-    PLAYER_ERROR_CONNECTION_FAILED: 'the stream could not be reached',
-    PLAYER_ERROR_NOT_SUPPORTED_FILE: 'the TV cannot play this stream',
-    PLAYER_ERROR_NOT_SUPPORTED_FORMAT: 'the TV cannot play this format',
-    PLAYER_ERROR_INVALID_URI: 'not a stream address',
-    PLAYER_ERROR_NO_SUCH_FILE: 'no stream at this address',
-    PLAYER_ERROR_INVALID_STATE: 'the player was not ready',
-    PLAYER_ERROR_GENEREIC: 'the player failed',
-    START_TIMEOUT: 'no picture, and no answer from the player, after ' + START_LIMIT_MS / 1000 + ' s',
-    STALLED: 'the picture froze',
-    REBUFFER_TIMEOUT: 'the stream stopped arriving',
-    STREAM_COMPLETED: 'the live stream ended',
-    AVPLAY_UNAVAILABLE: 'no AVPlay on this device'
-  };
-  return known[code] || 'the player stopped';
-}
-
 export class Playback {
   private tune: Tune | null = null;
   private status: Status = 'idle';
   private message = '';
+  private problem: Problem | 'no-network' | null = null;
+  /** The channel had a picture and lost it: its tries say "Reconnecting…". */
+  private lostPicture = false;
+  private policy = new RecoveryPolicy();
+  private slow = new SlowConnection();
   private startedSinceEnter = 0;
   private attempts: { [key: string]: number } = {};
-  private timer: any = null;
-  private slowTimer: any = null;
-  private watchdog: any = null;
-  private reconnectTimer: any = null;
-  /** Automatic reconnects made since the stream last played steadily. */
-  private reconnects = 0;
-  /** As the TV last said; a lost stream waits for the network rather than spend its tries. */
+  private ticker: any = null;
+  private retryTimer: any = null;
+  private healTimer: any = null;
+  private busyTimer: any = null;
+  private noticeTimer: any = null;
+  private shownNotice = '';
+  /** As the TV last said; a channel lost while offline waits for the network rather than spend its tries. */
   private online = true;
+  private offlineSince: number | null = null;
   private waitingForNetwork = false;
   private waiters: ((r: Tune | null) => void)[] = [];
   private screensaver: (on: boolean) => void;
@@ -131,7 +151,30 @@ export class Playback {
   }
 
   view(): PlaybackView {
-    return { channel: this.tune ? this.tune.channel : null, status: this.status, message: this.message, errorCode: this.tune ? this.tune.errorCode : null };
+    var t = now();
+    var tune = this.tune;
+    var longStall = this.status === 'stalled' && !!tune && !!tune.stall && t - tune.stall.since >= BUSY_GRACE_MS;
+    var busy = this.status === 'connecting' || longStall;
+    var text = this.problem ? PROBLEM_TEXT[this.problem] : null;
+    this.shownNotice = this.notice(t);
+    return {
+      channel: tune ? tune.channel : null,
+      status: this.status,
+      busy: busy,
+      busyText: this.status === 'connecting' && this.lostPicture ? 'Reconnecting…' : '',
+      problem: text ? { title: text.title, hint: text.hint, healing: this.problem === 'no-network' || heals(this.problem as Problem) } : null,
+      notice: this.shownNotice,
+      message: this.message,
+      errorCode: tune ? tune.errorCode : null
+    };
+  }
+
+  private notice(t: number): string {
+    if (!this.online && this.offlineSince !== null && t - this.offlineSince >= NETWORK_LOSS_GRACE_MS && this.problem !== 'no-network') {
+      return 'No network connection';
+    }
+    if ((this.status === 'playing' || this.status === 'stalled') && this.slow.slow(t)) return 'Slow connection';
+    return '';
   }
 
   /** The next tune is the first after entering Watch: its time is a start-up time. */
@@ -139,10 +182,17 @@ export class Playback {
     this.startedSinceEnter = 0;
   }
 
-  /** Plays [channel], as chosen by a person at [selectedAt] (monotonic clock). */
+  /** Plays [channel], as chosen by a person at [selectedAt] (monotonic clock), or by the app itself. */
   play(channel: Channel, selectedAt: number, reason: string, testId: string | null): void {
     this.leave();
-    if (!automatic(reason)) this.reconnects = 0;
+    if (!automatic(reason)) {
+      this.policy.reset();
+      this.slow.reset();
+      this.lostPicture = false;
+    }
+    // A try made once the tries were used up runs under the problem shown, until the picture comes.
+    var healing = reason === 'auto-heal';
+    if (!healing) this.problem = null;
     this.waitingForNetwork = false;
     var s = settings();
     var req = streamRequestFor(channel.entry, s.userAgent);
@@ -152,41 +202,37 @@ export class Playback {
     var tune: Tune = {
       id: 0, channel: channel, reason: reason, testId: testId, selectedAt: selectedAt, tuneAt: now(),
       attempt: this.attempts[channel.key], signals: [], firstPlaytimeAt: null, firstPlaytime: null,
-      lastPlaytime: null, lastProgressAt: null, advancedAt: null,
-      preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0, rebufferStartedAt: null,
-      codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, outcome: null,
+      lastPlaytime: null, lastProgressAt: null, advancedAt: null, steadySince: null, stall: null,
+      preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0,
+      codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, left: false, outcome: null,
       address: req.address, notSent: notSent
     };
     this.tune = tune;
-    this.status = 'connecting';
-    this.message = automatic(reason) ? 'Reconnecting…' : 'Connecting…';
+    this.status = healing ? 'failed' : 'connecting';
+    this.message = '';
     this.onChange();
     var self = this;
+    var ticker = setInterval(function () {
+      if (self.tune !== tune || tune.errorCode) clearInterval(ticker);
+      else self.tick(tune);
+    }, TICK_MS);
+    this.ticker = ticker;
     tune.id = this.player.tune({ url: req.address, userAgent: req.userAgent, buffer: bufferPlan(s.startBufferSeconds) }, function (signal) {
       self.signal(tune, signal);
     });
-    // A slow start is said so, and waited out: AVPlay names a stream it cannot reach after about 30 s,
-    // and that name is the diagnosis. The hard limit is only for a player that never answers.
-    this.slowTimer = setTimeout(function () {
-      if (self.tune !== tune || tune.firstPlaytimeAt !== null || tune.errorCode) return;
-      self.message = 'Still connecting…';
-      self.onChange();
-    }, SLOW_START_MS);
-    this.timer = setTimeout(function () {
-      if (self.tune !== tune || tune.firstPlaytimeAt !== null || tune.errorCode) return;
-      self.fail(tune, 'START_TIMEOUT', 'neither oncurrentplaytime nor an AVPlay error within ' + START_LIMIT_MS + ' ms');
-      self.player.stop();
-    }, START_LIMIT_MS);
   }
 
-  /** Stops playing (leaving Watch, the app hidden). */
+  /** Stops playing (leaving Watch, the app hidden): every timer ends, and the player is released. */
   stop(reason: string): void {
     if (!this.tune) return;
     records.info('Playback stopped: ' + reason);
     this.leave();
     this.player.stop();
     this.tune = null;
-    this.reconnects = 0;
+    this.policy.reset();
+    this.slow.reset();
+    this.lostPicture = false;
+    this.problem = null;
     this.waitingForNetwork = false;
     this.status = 'idle';
     this.message = '';
@@ -195,18 +241,30 @@ export class Playback {
   }
 
   /**
-   * The TV's network went away or came back. A stream lost while it was away is opened again at once;
-   * so is a channel that failed to start, since the outage may have been why.
+   * The TV's network went away or came back. Back, a channel lost meanwhile plays again at once, with
+   * its tries whole: so does one that failed, or waits for a try, since the outage may have been why.
    */
   networkChanged(online: boolean): void {
-    this.online = online;
-    // Also when the loss itself was never reported: a channel failed for want of a network is tried
-    // again as soon as the TV says it has one.
-    if (!online) return;
+    var self = this;
+    if (!online) {
+      if (this.online) {
+        this.online = false;
+        this.offlineSince = now();
+        clearTimeout(this.noticeTimer);
+        // Said only should it last: a short loss that the buffer covers is no news.
+        this.noticeTimer = setTimeout(function () { self.onChange(); }, NETWORK_LOSS_GRACE_MS + 50);
+      }
+      return;
+    }
+    var was = this.online;
+    this.online = true;
+    this.offlineSince = null;
+    clearTimeout(this.noticeTimer);
+    if (!was) this.onChange();
     var tune = this.tune;
-    if (!tune || (!this.waitingForNetwork && this.status !== 'failed')) return;
+    if (!tune || tune.testId || (!this.waitingForNetwork && tune.errorCode === null)) return;
     records.info('Network back: ' + tune.channel.name + ' is opened again');
-    this.reconnects = 0;
+    this.policy.reset();
     this.play(tune.channel, now(), 'network-back', null);
   }
 
@@ -249,17 +307,14 @@ export class Playback {
         break;
       case 'buffering-start':
         tune.buffering++;
-        if (tune.firstPlaytimeAt !== null) {
-          tune.rebuffers++;
-          tune.rebufferStartedAt = s.at;
-          records.warn('Rebuffering on ' + tune.channel.name);
-        }
+        // Before the picture, buffering is the start itself; after it, a stall.
+        if (tune.firstPlaytimeAt !== null && !tune.stall) this.stallBegan(tune, s.at);
+        break;
+      case 'buffering-progress':
+        if (tune.stall && typeof s.data === 'number') tune.stall.percent = s.data;
         break;
       case 'buffering-complete':
-        if (tune.rebufferStartedAt !== null) {
-          tune.rebufferMs += s.at - tune.rebufferStartedAt;
-          tune.rebufferStartedAt = null;
-        }
+        if (tune.stall) this.stallEnded(tune, s.at);
         break;
       case 'playtime':
         this.playtime(tune, s);
@@ -273,34 +328,51 @@ export class Playback {
         break;
       case 'stream-completed':
         records.warn('Stream ended on ' + tune.channel.name);
-        if (tune.recorded) this.fail(tune, 'STREAM_COMPLETED', 'onstreamcompleted (a live stream ended)');
+        this.fail(tune, 'STREAM_COMPLETED', 'onstreamcompleted (a live stream ended)');
         break;
     }
+  }
+
+  private stallBegan(tune: Tune, at: number): void {
+    tune.rebuffers++;
+    tune.stall = { since: at, windowStart: at, percentAtWindowStart: 0, percent: 0 };
+    tune.steadySince = null;
+    this.status = 'stalled';
+    records.warn('Rebuffering on ' + tune.channel.name);
+    // Nothing is shown for a short stall; past the grace, the waiting dots.
+    var self = this;
+    clearTimeout(this.busyTimer);
+    this.busyTimer = setTimeout(function () { if (self.tune === tune && tune.stall) self.onChange(); }, BUSY_GRACE_MS + 20);
+  }
+
+  private stallEnded(tune: Tune, at: number): void {
+    var stall = tune.stall;
+    if (!stall) return;
+    tune.stall = null;
+    tune.rebufferMs += at - stall.since;
+    tune.steadySince = at;
+    this.slow.stalled(stall.since, at - stall.since);
+    clearTimeout(this.busyTimer);
+    if (this.status === 'stalled') this.status = 'playing';
+    this.onChange();
   }
 
   private playtime(tune: Tune, s: PlayerSignal): void {
     if (tune.lastPlaytime === null || s.data !== tune.lastPlaytime) {
       tune.lastProgressAt = s.at;
-      // Playing on is the end of any buffering, even should AVPlay never say buffering-complete.
-      if (tune.rebufferStartedAt !== null && tune.lastPlaytime !== null) {
-        tune.rebufferMs += s.at - tune.rebufferStartedAt;
-        tune.rebufferStartedAt = null;
-      }
+      // Playing on is the end of a stall, even should AVPlay never say buffering-complete.
+      if (tune.stall && tune.lastPlaytime !== null) this.stallEnded(tune, s.at);
     }
     tune.lastPlaytime = s.data;
     if (tune.firstPlaytimeAt === null) {
       tune.firstPlaytimeAt = s.at;
       tune.firstPlaytime = s.data;
-      clearTimeout(this.slowTimer);
+      tune.steadySince = s.at;
       this.status = 'playing';
-      this.message = 'Playing';
+      this.problem = null;
+      this.lostPicture = false;
       this.screensaver(false);
       this.onChange();
-      var self = this;
-      setTimeout(function () {
-        if (!tune.recorded && self.tune === tune) self.record(tune, 'played', 'PASS', null);
-      }, CONFIRM_WITHIN_MS);
-      this.watch(tune);
       return;
     }
     if (tune.advancedAt === null && tune.firstPlaytime !== null && s.data > tune.firstPlaytime) {
@@ -309,97 +381,133 @@ export class Playback {
     }
   }
 
-  /**
-   * Once the picture has come, checks every second that the play time still moves on and that no
-   * buffering goes on for too long; also forgets past reconnects once the stream has held steady.
-   */
-  private watch(tune: Tune): void {
-    clearInterval(this.watchdog);
-    var self = this;
-    this.watchdog = setInterval(function () {
-      if (self.tune !== tune || tune.errorCode || tune.lastProgressAt === null) {
-        clearInterval(self.watchdog);
-        return;
+  /** Every second while a tune is on: its start, its stalls, its play time, the count of tries, the notices. */
+  private tick(tune: Tune): void {
+    var t = now();
+    if (tune.firstPlaytimeAt === null) {
+      var limit = tune.testId ? TEST_START_LIMIT_MS : START_TIMEOUT_MS;
+      if (t - tune.tuneAt >= limit) {
+        this.fail(tune, 'START_TIMEOUT', 'no oncurrentplaytime and no AVPlay error within ' + Math.round(t - tune.tuneAt) + ' ms');
       }
-      var t = now();
-      if (self.reconnects > 0 && tune.firstPlaytimeAt !== null && t - tune.firstPlaytimeAt >= STABLE_AFTER_MS) {
-        records.info('Steady again after ' + self.reconnects + ' reconnect(s): ' + tune.channel.name);
-        self.reconnects = 0;
-      }
-      var verdict = watchdogVerdict(tune.lastProgressAt, tune.rebufferStartedAt, t);
-      // A stream whose play time has never moved, picture or not, cannot be judged frozen by it: only
-      // its buffering is watched. (Some live streams report a play time that stays put.)
-      if (verdict === 'stalled' && tune.advancedAt === null) verdict = 'ok';
-      if (verdict === 'stalled') {
-        self.fail(tune, 'STALLED', 'play time stuck at ' + tune.lastPlaytime + ' ms for ' + Math.round(t - tune.lastProgressAt) + ' ms');
-      } else if (verdict === 'buffering-too-long') {
-        self.fail(tune, 'REBUFFER_TIMEOUT', 'buffering for ' + Math.round(t - (tune.rebufferStartedAt || t)) + ' ms');
-      }
-    }, WATCHDOG_EVERY_MS);
+      return;
+    }
+    if (!tune.recorded && t - tune.firstPlaytimeAt >= CONFIRM_WITHIN_MS) this.record(tune, 'played', 'PASS', null);
+    if (this.policy.attempt > 0 && tune.steadySince !== null && t - tune.steadySince >= STABLE_PLAYBACK_MS) {
+      records.info('Steady again after ' + this.policy.attempt + ' tries: ' + tune.channel.name);
+      this.policy.reset();
+    }
+    var verdict = watchVerdict(tune.lastProgressAt !== null ? tune.lastProgressAt : tune.firstPlaytimeAt, tune.stall, t);
+    // A stream whose play time has never moved, picture or not, cannot be judged frozen by it: only its
+    // stalls are watched. (Some live streams report a play time that stays put.)
+    if (verdict === 'frozen' && tune.advancedAt === null) verdict = 'ok';
+    var stall = tune.stall;
+    if (verdict === 'stall-extend' && stall) {
+      records.info('Still buffering, and filling: waiting on', { channel: tune.channel.name, ms: Math.round(t - stall.since), percent: stall.percent });
+      stall.windowStart = t;
+      stall.percentAtWindowStart = stall.percent;
+    } else if (verdict === 'stall-timeout' && stall) {
+      this.fail(tune, 'STALL_TIMEOUT', 'buffering for ' + Math.round(t - stall.since) + ' ms, at ' + stall.percent + ' %');
+      return;
+    } else if (verdict === 'frozen') {
+      this.fail(tune, 'FROZEN', 'play time stuck at ' + tune.lastPlaytime + ' ms for ' + Math.round(t - (tune.lastProgressAt || t)) + ' ms');
+      return;
+    }
+    if (this.notice(t) !== this.shownNotice) this.onChange();
   }
 
   private fail(tune: Tune, code: string, detail: string): void {
-    if (tune.errorCode) return;
+    if (tune.errorCode || this.tune !== tune) return;
+    var t = now();
     tune.errorCode = code;
     tune.errorDetail = detail;
-    clearTimeout(this.slowTimer);
-    clearInterval(this.watchdog);
-    this.status = 'failed';
-    this.message = 'Not playing: ' + describeError(code) + ' (' + code + ')';
-    records.error('Playback failed on ' + tune.channel.name, { code: code, detail: detail, target: safeTarget(tune.address) });
+    clearTimeout(this.busyTimer);
+    if (tune.stall) {
+      tune.rebufferMs += t - tune.stall.since;
+      tune.stall = null;
+    }
+    var problem = problemOf(code);
+    var hadPicture = tune.firstPlaytimeAt !== null;
+    if (hadPicture) this.lostPicture = true;
+    records.error('Playback failed on ' + tune.channel.name, { code: code, problem: problem, detail: detail, target: safeTarget(tune.address) });
     if (!tune.recorded) this.record(tune, 'failed', 'FAIL', code);
-    else records.addRaw({ kind: 'playback-error', at: wallTime(), channel: tune.channel.name, code: code, detail: detail, afterMs: Math.round(now() - tune.tuneAt) });
-    // A stream that had played is brought back, and a reconnect that fails goes on to the next try;
-    // a channel the viewer chose that never started is left to the viewer (OK tries again).
-    if ((tune.firstPlaytimeAt !== null || automatic(tune.reason)) && this.tune === tune) this.reconnectLater(tune, code);
-    else this.screensaver(true);
+    else records.addRaw({ kind: 'playback-error', at: wallTime(), channel: tune.channel.name, code: code, detail: detail, afterMs: Math.round(t - tune.tuneAt) });
+    this.release(tune);
+
+    if (tune.testId) {
+      this.show('failed', problem);
+      return;
+    }
+    if (!this.online) {
+      // Its tries are kept for when the network is back.
+      this.waitingForNetwork = true;
+      records.warn('Lost while the TV has no network: waiting for it', { channel: tune.channel.name, code: code });
+      this.show('failed', 'no-network');
+      return;
+    }
+    if (problem === 'ended' && hadPicture && t - (tune.firstPlaytimeAt as number) >= ENDED_AFTER_PLAY_MS && this.policy.canRetry(problem)) {
+      this.policy.countImmediate();
+      this.retryIn(tune, 0, code);
+      return;
+    }
+    if (this.policy.canRetry(problem)) {
+      this.retryIn(tune, this.policy.nextDelayMs(Math.random()), code);
+      return;
+    }
+    records.error('Tries used up on ' + tune.channel.name, { code: code, problem: problem, tries: this.policy.attempt });
+    if (heals(problem)) {
+      var self = this;
+      this.healTimer = setTimeout(function () {
+        self.healTimer = null;
+        if (self.tune === tune) self.play(tune.channel, now(), 'auto-heal', null);
+      }, HEAL_ROUND_MS);
+    }
+    this.show('failed', problem);
+  }
+
+  private show(status: Status, problem: Problem | 'no-network' | null): void {
+    this.status = status;
+    this.problem = problem;
+    if (status === 'failed') this.screensaver(true);
     this.onChange();
   }
 
-  /** Opens [tune]'s channel again after a jittered wait, or waits for the network, or gives up. */
-  private reconnectLater(tune: Tune, why: string): void {
+  /** Tries [tune]'s channel again after [delay]; the waiting dots stay meanwhile. */
+  private retryIn(tune: Tune, delay: number, why: string): void {
     var self = this;
-    if (!this.online) {
-      this.waitingForNetwork = true;
-      this.status = 'connecting';
-      this.message = 'Picture lost: the TV has no network. Waiting for it to come back…';
-      records.warn('Stream lost while offline: waiting for the network', { channel: tune.channel.name, code: why });
-      // Not from inside AVPlay's own callback: the failed player is released on the next turn.
-      setTimeout(function () { if (self.tune === tune) self.player.stop(); }, 0);
-      return;
-    }
-    var attempt = this.reconnects + 1;
-    var delay = reconnectDelayMs(attempt, Math.random());
-    if (delay === null) {
-      this.message = 'Not playing: ' + describeError(why) + ' (' + why + '), still after ' + RECONNECT_BASE_MS.length + ' tries. OK: try again';
-      records.error('Gave up reconnecting to ' + tune.channel.name, { code: why, tries: RECONNECT_BASE_MS.length });
-      this.screensaver(true);
-      return;
-    }
-    this.reconnects = attempt;
-    this.status = 'connecting';
-    this.message = 'Picture lost (' + describeError(why) + '): reconnecting, try ' + attempt + ' of ' + RECONNECT_BASE_MS.length + '…';
-    records.warn('Reconnecting to ' + tune.channel.name, { attempt: attempt, inMs: delay, after: why });
-    this.reconnectTimer = setTimeout(function () {
-      if (self.tune !== tune) return;
-      self.play(tune.channel, now(), 'reconnect', null);
+    records.warn('Trying ' + tune.channel.name + ' again', { attempt: this.policy.attempt, inMs: delay, after: why });
+    this.retryTimer = setTimeout(function () {
+      self.retryTimer = null;
+      if (self.tune === tune) self.play(tune.channel, now(), 'auto-retry', null);
     }, delay);
+    this.show('connecting', null);
+  }
+
+  /**
+   * Lets go of a failed player and its provider connection while the next try waits: on the next turn,
+   * not from inside AVPlay's own callback.
+   */
+  private release(tune: Tune): void {
+    var self = this;
+    setTimeout(function () { if (self.tune === tune) self.player.stop(); }, 0);
   }
 
   /** The tune ends: one that never showed a picture is recorded as left; one that played, summed up. */
   private leave(): void {
-    clearTimeout(this.timer);
-    clearTimeout(this.slowTimer);
-    clearTimeout(this.reconnectTimer);
-    clearInterval(this.watchdog);
+    clearInterval(this.ticker);
+    clearTimeout(this.retryTimer);
+    clearTimeout(this.healTimer);
+    clearTimeout(this.busyTimer);
+    this.ticker = this.retryTimer = this.healTimer = this.busyTimer = null;
     var tune = this.tune;
-    if (!tune) return;
+    if (!tune || tune.left) return;
+    tune.left = true;
     if (!tune.recorded) {
       this.record(tune, 'left-before-picture', 'INCONCLUSIVE', null);
-    } else if (tune.outcome === 'played') {
+    } else if (tune.firstPlaytimeAt !== null) {
+      var t = now();
       records.addRaw({
-        kind: 'watched', at: wallTime(), channel: tune.channel.name, watchedMs: Math.round(now() - (tune.firstPlaytimeAt || tune.tuneAt)),
-        rebuffers: tune.rebuffers, rebufferMs: Math.round(tune.rebufferMs), laterError: tune.errorCode
+        kind: 'watched', at: wallTime(), channel: tune.channel.name, watchedMs: Math.round(t - tune.firstPlaytimeAt),
+        rebuffers: tune.rebuffers, rebufferMs: Math.round(tune.rebufferMs + (tune.stall ? t - tune.stall.since : 0)), laterError: tune.errorCode
       });
     }
   }
@@ -453,7 +561,7 @@ export class Playback {
     records.addTune(record);
     if (outcome === 'played') {
       var secs = record.firstReportFromTuneMs !== null ? (record.firstReportFromTuneMs / 1000).toFixed(1) : '?';
-      this.message = 'Playing' + (tune.codec ? ' · ' + tune.codec : '') + ' · playing after ' + secs + ' s';
+      this.message = (tune.codec ? tune.codec + ' · ' : '') + 'playing after ' + secs + ' s';
       this.onChange();
     }
     var waiters = this.waiters;

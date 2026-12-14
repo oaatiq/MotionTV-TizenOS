@@ -65,6 +65,48 @@ function draw(): void {
   if (current.after) current.after();
 }
 
+/** Draws at once, for what must be on screen before the work that follows (a channel change). */
+export function drawNow(): void {
+  draw();
+}
+
+/**
+ * Runs [fn] once the page has been painted: after the next animation frame, or after 100 ms should no
+ * frame come.
+ */
+function afterPaint(fn: () => void): void {
+  var done = false;
+  function run(): void {
+    if (done) return;
+    done = true;
+    fn();
+  }
+  if (window.requestAnimationFrame) window.requestAnimationFrame(function () { setTimeout(run, 0); });
+  setTimeout(run, 100);
+}
+
+var busyEl: HTMLElement | null = null;
+var busyClass = '';
+
+/**
+ * The waiting dots in the middle of the screen, with [text] beside them when there is something to say
+ * (FluxTV's WaitingDots on its notice card). They live outside the page that every refresh redraws, so
+ * that their animation runs on undisturbed.
+ */
+export function setBusy(on: boolean, text: string): void {
+  if (!busyEl) busyEl = document.getElementById('busy');
+  if (!busyEl) return;
+  var cls = on ? (text ? 'on with-text' : 'on') : '';
+  if (on && text) {
+    var label = busyEl.querySelector('.busy-text');
+    if (label && label.textContent !== text) label.textContent = text;
+  }
+  if (cls !== busyClass) {
+    busyEl.className = cls;
+    busyClass = cls;
+  }
+}
+
 /** Draws again soon; many changes in a row draw once. */
 export function refresh(): void {
   if (pending) return;
@@ -657,7 +699,7 @@ export function logRows(): Row[] {
 
 var LAST_CHANNEL_SAVE_DELAY_MS = 3000;
 var HOLD_FOR_SETUP_MS = 2000;
-var BANNER_MS = 5000;
+var BANNER_MS = 4500; // FluxTV BANNER_MS
 var LIST_ROWS = 8;
 
 /** A category of the channel list: its name and its channels' places in the whole list. */
@@ -701,6 +743,8 @@ export class WatchScreen implements Screen {
   private pace = new HeldZapPace();
   private runTimer: any = null;
   private saveTimer: any = null;
+  /** The channel whose tune waits for the banner and the dots to be painted. */
+  private pendingPlay: Channel | null = null;
   /** Counts provider changes, so that a list fetched for the previous provider is never applied. */
   private generation = 0;
 
@@ -731,6 +775,8 @@ export class WatchScreen implements Screen {
     clearTimeout(this.saveTimer);
     clearTimeout(this.bannerTimer);
     clearTimeout(this.okWatchdog);
+    this.pendingPlay = null;
+    setBusy(false, '');
     deps.playback.stop('left Watch');
   }
 
@@ -803,13 +849,30 @@ export class WatchScreen implements Screen {
     refresh();
   }
 
+  /**
+   * Plays channel [index]. AVPlay clears the picture as it lets the last channel go (no frame is kept,
+   * one player or two: seen on the test TV), so the banner and the waiting dots are painted first, and
+   * the channel is handed to AVPlay only then: the screen never stands black with nothing on it.
+   */
   private tune(index: number, selectedAt: number, reason: string): void {
     clearTimeout(this.runTimer);
     this.currentIndex = index;
     this.listOpen = false;
     var channel = this.channels[index];
-    deps.playback.play(channel, selectedAt, reason, null);
-    this.showBanner();
+    this.pendingPlay = channel;
+    this.bannerUntil = now() + BANNER_MS;
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(refresh, BANNER_MS + 50);
+    drawNow();
+    var self = this;
+    afterPaint(function () {
+      if (self.pendingPlay !== channel) return;
+      self.pendingPlay = null;
+      // Left meanwhile, or the app hidden (a quick run's last step can fall due then): nothing plays,
+      // and coming back plays the channel shown.
+      if (current !== self || document.hidden) return;
+      deps.playback.play(channel, selectedAt, reason, null);
+    });
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(function () { update({ lastChannelKey: channel.key }); }, LAST_CHANNEL_SAVE_DELAY_MS);
   }
@@ -1008,14 +1071,29 @@ export class WatchScreen implements Screen {
         : this.column === 'categories' ? 'OK: open • ◀: settings • Back: home' : 'OK: settings • ▶: categories • Back: home';
       html += '</div><div class="mtv-hints">' + hints + '</div></div>';
     }
-    var failed = view.status === 'failed' && view.channel === shownChannel;
-    if (shownChannel && !this.listOpen && (now() < this.bannerUntil || failed || view.status === 'connecting')) {
-      var status = view.channel !== shownChannel ? 'Changing…' : view.message;
+    var mine = view.channel === shownChannel && this.pendingPlay === null;
+    var problem = mine && view.status === 'failed' ? view.problem : null;
+    if (problem && !this.listOpen) {
+      // FluxTV's notice card: what is wrong, and that MotionTV keeps at it (the dots) when it does.
+      html += '<div class="problem">' + (problem.healing ? '<div class="dots"><i></i><i></i><i></i></div>' : '') +
+        '<div class="what"><div class="title">' + esc(problem.title) + '</div><div class="hint">' + esc(problem.hint) + '</div>' +
+        '<div class="keys">OK: try again · ▲ ▼: another channel</div></div></div>';
+    }
+    if (view.notice && !this.listOpen) html += '<div class="corner-notice">' + esc(view.notice) + '</div>';
+    if (shownChannel && !this.listOpen && (now() < this.bannerUntil || problem)) {
+      var status = mine && (view.status === 'playing' || view.status === 'stalled') ? view.message : '';
       html += '<div class="banner"><span class="num">' + shownChannel.number + '</span><div class="what"><div class="name">' + esc(shownChannel.name) + '</div>' +
-        '<div class="group">' + esc(shownChannel.group || '') + '</div><div class="status' + (failed ? ' bad' : '') + '">' + esc(status) + '</div>' +
-        (failed ? '<div class="group">OK: try again · ▲ ▼: another channel</div>' : '') + '</div></div>';
+        '<div class="group">' + esc(shownChannel.group || '') + '</div>' + (status ? '<div class="status">' + esc(status) + '</div>' : '') + '</div></div>';
     }
     return html;
+  }
+
+  /** The waiting dots: while a channel starts or is tried again, and for a stall past its grace. */
+  after(): void {
+    var view = deps.playback.view();
+    var starting = this.pendingPlay !== null;
+    var on = this.channels.length > 0 && !this.listOpen && (starting || view.busy);
+    setBusy(on, on && !starting ? view.busyText : '');
   }
 }
 

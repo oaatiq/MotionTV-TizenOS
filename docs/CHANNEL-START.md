@@ -89,6 +89,49 @@ The owner chose this step on 2026-12-14, and it is now the app's default.
 - **Before release:** one hour of playback on weak Wi-Fi. Compare stalls (`bufferingEvents`, the
   rebuffer time) with the TV's default on the same channels. Not done yet.
 
+### The change on screen: banner and waiting dots at once (done)
+
+The owner's feedback on step 1: about 2 s to the next channel, on a black screen with no sign of
+loading. Android MotionTV keeps the last picture on screen until the next channel's first frame
+(`PlayerView.setKeepContentOnPlayerReset`), shows the banner at once, and shows its waiting dots
+only for waits over 1.5 s.
+
+**AVPlay cannot keep the last picture.** The owner watched three ways of changing channel on the
+test TV, with captions on screen, 2M Monde HD to Al Aoula. The screen went black every time:
+
+| Way | Black? | Key to the next channel's first report |
+|---|---|---|
+| One player: stop, close, open the next (the PoC) | yes | 2.8 s |
+| Two players: stop the old one, open the next on the other | yes | 2.6 s |
+| Two players: prepare the next, then stop the old one and play | yes | 2.8 s |
+
+Closing without stopping first was no faster: 0.11 to 0.33 s against 0.12 to 0.30 s.
+
+**So the app does what Android does where AVPlay allows it, and covers the black:**
+
+- **Banner and dots first.** On CH+, CH− or OK, the banner (number, name, group) and FluxTV's
+  waiting dots, on its dark card in the middle, are drawn, and the channel is handed to AVPlay only
+  after that frame. Before, the banner was drawn about 0.3 s later, after the close.
+- **The dots stay** until the first playback report, and through the automatic tries. A channel
+  that had played says "Reconnecting…" beside them.
+- **A stall shows nothing for 1.5 s,** then the dots. There AVPlay does keep the frozen picture.
+- **The dots live outside the page** that every refresh redraws, so that their animation never
+  restarts. They animate opacity and scale only, which the TV composites without redrawing.
+
+**Measured on the TV, 8 changes with CH+ on the Maroc channels:**
+
+- The banner and the dots were in the page 1 to 10 ms after the key.
+- The channel reached AVPlay 11 to 31 ms after the key.
+- The first playback report came 3.0 to 3.7 s after the key; AVPlay's `prepareAsync` took
+  2.9 to 3.7 s of that.
+
+Those servers were slower that evening than in the test of step 1. The app's own share of a change
+is now the close (0.3 s) and one frame; the rest is AVPlay fetching the stream. Step 2 is the
+remaining way to shorten it.
+
+The TV's inspector cannot take screenshots, so the cue's layout was checked from the page: the card
+is centred, 220 × 92 px, with the dots animating.
+
 ### Step 2: load the next channel while the viewer is zapping (deferred)
 
 The owner deferred this step on 2026-12-14. It comes back only after two things:
@@ -135,10 +178,9 @@ start takes 2.2 to 3.8 s.
 
   Most Xtream accounts allow one. On those, a preload would cut off the viewer's stream or be
   refused.
-- **Keep the old picture until the new one is ready.** Start the new channel on the other player,
-  and stop and close the old one after the switch. Then the 0.3 s close and its black screen leave
-  the wait.
-  - Not measured on its own yet.
+- **Close the old player after the switch.** Start the new channel on the other player, and close
+  the old one once the new one plays: the 0.3 s close leaves the wait. The old picture is not kept
+  meanwhile: the screen goes black even with two players (see above).
 - **Fall back to one player** if `getPlayer()` fails or memory is short. This TV had 292 MB free of
   1.7 GB; older models need testing.
 

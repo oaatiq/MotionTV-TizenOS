@@ -81,8 +81,19 @@ var MAX_LOG = 600;
 
 var results: any[] = load(RESULTS_KEY);
 var log: LogLine[] = load(LOG_KEY);
-var dirty = false;
+/** Which of the two changed since the last save: each is written only when it did. */
+var resultsDirty = false;
+var logDirty = false;
 var listeners: (() => void)[] = [];
+
+// Written once changes have paused for SAVE_QUIET_MS, at most SAVE_MAX_WAIT_MS after the first unsaved
+// one, and when the app is hidden or closes. A full store of results is about 2.6 MB of JSON, some
+// 130 ms of the TV's main thread to write (measured: 9 ms to serialise and 6 ms to store 192 KB), so it
+// is kept away from a run of channel changes and never written for a log line alone.
+var SAVE_QUIET_MS = 4000;
+var SAVE_MAX_WAIT_MS = 30000;
+var saveTimer: any = null;
+var firstUnsavedAt = 0;
 
 function load(key: string): any[] {
   try {
@@ -94,31 +105,48 @@ function load(key: string): any[] {
   }
 }
 
+function store(): void {
+  if (resultsDirty) window.localStorage.setItem(RESULTS_KEY, JSON.stringify(results));
+  if (logDirty) window.localStorage.setItem(LOG_KEY, JSON.stringify(log));
+  resultsDirty = logDirty = false;
+}
+
 function save(): void {
-  if (!dirty) return;
-  dirty = false;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  firstUnsavedAt = 0;
+  if (!resultsDirty && !logDirty) return;
   try {
-    window.localStorage.setItem(RESULTS_KEY, JSON.stringify(results));
-    window.localStorage.setItem(LOG_KEY, JSON.stringify(log));
+    store();
   } catch (e) {
-    // Full: drop the older half and try once more.
+    // Full: drop the older half of both and try once more.
     results = results.slice(Math.floor(results.length / 2));
     log = log.slice(Math.floor(log.length / 2));
+    resultsDirty = logDirty = true;
     try {
-      window.localStorage.setItem(RESULTS_KEY, JSON.stringify(results));
-      window.localStorage.setItem(LOG_KEY, JSON.stringify(log));
-    } catch (e2) { /* storage unusable: records live in memory until the app closes */ }
+      store();
+    } catch (e2) {
+      // Storage unusable: records live in memory until the app closes.
+      resultsDirty = logDirty = false;
+    }
   }
 }
 
-// Written at most every two seconds, and when the app is hidden or closes.
-setInterval(save, 2000);
+function scheduleSave(): void {
+  var t = Date.now();
+  if (!firstUnsavedAt) firstUnsavedAt = t;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, Math.max(0, Math.min(SAVE_QUIET_MS, firstUnsavedAt + SAVE_MAX_WAIT_MS - t)));
+}
+
 document.addEventListener('visibilitychange', save);
 // pagehide rather than unload: newer Chromium refuses unload listeners, and Chromium 47 has pagehide.
 window.addEventListener('pagehide', save);
 
-function changed(): void {
-  dirty = true;
+function changed(what: 'results' | 'log' | 'both'): void {
+  if (what !== 'log') resultsDirty = true;
+  if (what !== 'results') logDirty = true;
+  scheduleSave();
   for (var i = 0; i < listeners.length; i++) {
     try { listeners[i](); } catch (e) { /* a screen's problem is not the record's */ }
   }
@@ -128,8 +156,9 @@ export function onChange(listener: () => void): void {
   listeners.push(listener);
 }
 
+/** Writes everything now (leaving the app). */
 export function flush(): void {
-  dirty = true;
+  resultsDirty = logDirty = true;
   save();
 }
 
@@ -190,7 +219,7 @@ export function addRaw(record: any): void {
 function push(record: any): void {
   results.push(record);
   if (results.length > MAX_RESULTS) results.splice(0, results.length - MAX_RESULTS);
-  changed();
+  changed('results');
 }
 
 export function info(message: string, data?: any): void {
@@ -219,7 +248,7 @@ function line(level: 'info' | 'warn' | 'error', message: string, data?: any): vo
   if (typeof console !== 'undefined') {
     try { console.log('[' + level + '] ' + entry.message + (entry.data !== null ? ' ' + JSON.stringify(entry.data) : '')); } catch (e) { /* no console */ }
   }
-  changed();
+  changed('log');
 }
 
 export function allResults(): any[] {
@@ -242,7 +271,7 @@ export function latestByCase(): { [key: string]: TestRecord } {
 export function clearAll(): void {
   results = [];
   log = [];
-  changed();
+  changed('both');
   flush();
 }
 

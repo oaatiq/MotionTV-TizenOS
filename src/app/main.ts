@@ -7,7 +7,7 @@ import { registerKeys, keyOf } from '../platform/keys';
 import { collectInventory, isTizen, Inventory } from '../platform/device';
 import { now } from '../platform/clock';
 import { M3uEntry } from '../core/m3u';
-import { START_LIMIT_MS } from '../core/recovery';
+import { TEST_START_LIMIT_MS } from '../core/recovery';
 import * as records from './records';
 import { importLocalConfig } from './settings';
 import { Playback } from './playback';
@@ -95,7 +95,7 @@ function playReference(url: string): Promise<any> {
   playback.play({ number: 0, name: 'Reference stream', group: 'AVPlay check', entry: entry, key: 'reference' }, now(), 'reference', 'P0-03');
   // Waited out until AVPlay itself says whether it plays, so that a failure keeps AVPlay's own code.
   // Whether it was quick enough (20 s) is the check's to judge.
-  return playback.outcome(START_LIMIT_MS + 1000).then(function (r) {
+  return playback.outcome(TEST_START_LIMIT_MS + 1000).then(function (r) {
     return new Promise(function (resolve) {
       // Left on screen for a few seconds when it plays, for a person to see the picture and hear the sound.
       setTimeout(function () {

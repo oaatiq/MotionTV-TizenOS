@@ -95,8 +95,36 @@ html, body {
 .banner .what { flex: 1; }
 .banner .name { font-size: 52px; font-weight: bold; }
 .banner .group { font-size: 28px; color: #b7c2d0; margin-top: 4px; }
-.banner .status { font-size: 30px; margin-top: 10px; }
-.banner .status.bad { color: #ff5c5c; }
+.banner .status { font-size: 26px; margin-top: 10px; color: #8b97a6; }
+
+/* FluxTV's WaitingDots: three dots, the light going round them every 1.8 s. Opacity and transform only,
+   so that the TV's compositor animates them without redrawing the page. */
+.dots { display: flex; align-items: center; }
+.dots i { display: block; width: 20px; height: 20px; margin: 0 8px; border-radius: 50%; background: #2ec4f3; opacity: 0.3;
+  animation: mtv-dot 1.8s linear infinite; }
+.dots i:nth-child(2) { animation-delay: 0.6s; }
+.dots i:nth-child(3) { animation-delay: 1.2s; }
+@keyframes mtv-dot {
+  0% { opacity: 0.71; transform: scale(0.92); }
+  16.7% { opacity: 1; transform: scale(1); }
+  56.7% { opacity: 0.3; transform: scale(0.8); }
+  76.7% { opacity: 0.3; transform: scale(0.8); }
+  100% { opacity: 0.71; transform: scale(0.92); }
+}
+/* FluxTV's notice card (NoticeScrim 0xCC0A0F18) in the middle of the screen. */
+#busy { display: none; position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; align-items: center; justify-content: center; pointer-events: none; }
+#busy.on { display: flex; }
+#busy .card { display: flex; align-items: center; background: rgba(10, 15, 24, 0.8); border-radius: 32px; padding: 36px 56px; }
+#busy .busy-text { display: none; font-size: 48px; margin-left: 36px; }
+#busy.with-text .busy-text { display: block; }
+.problem { position: absolute; left: 50%; top: 340px; width: 1360px; margin-left: -680px; display: flex; align-items: center;
+  background: rgba(10, 15, 24, 0.8); border-radius: 32px; padding: 40px 56px; box-sizing: border-box; }
+.problem .dots { margin-right: 40px; }
+.problem .what { flex: 1; }
+.problem .title { font-size: 48px; font-weight: bold; }
+.problem .hint { font-size: 34px; color: #b7c2d0; margin-top: 12px; }
+.problem .keys { font-size: 28px; color: #8b97a6; margin-top: 24px; }
+.corner-notice { position: absolute; top: 56px; right: 72px; font-size: 32px; background: rgba(10, 15, 24, 0.8); border-radius: 24px; padding: 20px 36px; }
 
 /* The channel list, laid out as Android MotionTV's (sizes from its 720p screen, times 1.5). */
 .mtv-list { position: absolute; left: 0; top: 0; width: 1686px; height: 1080px; background: rgba(8, 12, 20, 0.9); }

@@ -33,6 +33,57 @@ Not verified on the TV:
 
 Xtream's `JSON.parse` of the full channel list still runs in one go; removing that needs a Web Worker.
 
+## Update: playback follows Android MotionTV (2026-12-14)
+
+Recovery, buffering and the zapping screen now follow FluxTV (Android MotionTV), whose values are in
+`src/core/recovery.ts` with their FluxTV names. This replaces the reconnect and timeout rules of the
+table above: 4 tries at 1, 2, 4 and 8 s, a 35 s start limit with "Still connecting…" at 8 s, and
+only a channel that had played being retried.
+
+**Tries.**
+- Any channel that fails, to start or later, is tried again after 1, 2, 4, 8, 15 and 15 s. Each wait
+  keeps its jitter: it is drawn between half and all of its value.
+- A channel the provider does not have (`NO_SUCH_FILE`, `INVALID_URI`), or whose stream does not
+  play, gets two tries.
+- The count starts over after 20 s of play without a stall.
+- A live stream that ends after 10 s of play is reconnected at once.
+
+**Timeouts.**
+- No picture 15 s after the open: started again. The AVPlay check keeps 35 s and no retry, so that
+  it records AVPlay's own code.
+- A stall gets 8 s, more while AVPlay's buffering percentage rises, and 30 s at most.
+- A play time stuck for 8 s outside a stall counts as a hung player.
+
+**When the tries run out:**
+- FluxTV's notice card shows the problem in FluxTV's words, then OK and ▲ ▼.
+- The channel is tried again every 30 s while Watch is on screen.
+
+**The network.**
+- A channel lost while the TV is offline waits without spending tries, and says "No network
+  connection." It plays as soon as the gateway is back.
+- The corner says "No network connection" after 3 s offline.
+- It says "Slow connection" after 3 stalls of 1 s or more within 2 minutes.
+
+**Resources.**
+- One timer per tune, plus the wait for a try.
+- Leaving Watch, or the app hidden, stops every timer and frees the player, which also ends the
+  provider connection. A step of a quick zap that falls due while hidden plays nothing.
+- Records are saved once changes pause for 4 s, at most every 30 s, and on hide. Results and log
+  are written separately, so a log line never rewrites the results. A full store of results is
+  about 2.6 MB, some 130 ms of the main thread. It used to be written every 2 s during zapping.
+
+**Checked.**
+- 13 new controller tests drive the playback against a stand-in AVPlay on a hand-moved clock;
+  97 tests pass in all.
+- On the TV, a dead channel (Télé Maroc) got its six jittered tries (waits of up to 12.2 s), then the card
+  with dots, then a quiet try every 32 s or so.
+- The zapping cue and its timings are in CHANNEL-START.md.
+
+**Not verified on the TV:**
+- the stall rules on a real stall;
+- the network notices;
+- hiding the app mid-zap.
+
 ## 1. The test TV
 
 | | |
