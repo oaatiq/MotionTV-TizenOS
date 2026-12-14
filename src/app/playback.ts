@@ -19,6 +19,7 @@ import { AvPlayer, PlayerSignal, codecName } from '../platform/avplay';
 import { now, wallTime } from '../platform/clock';
 import { streamRequestFor } from '../core/streamRequest';
 import { safeTarget } from '../core/redact';
+import { bufferPlan } from '../core/buffering';
 import {
   SLOW_START_MS, START_LIMIT_MS, STABLE_AFTER_MS, RECONNECT_BASE_MS, reconnectDelayMs, watchdogVerdict
 } from '../core/recovery';
@@ -161,7 +162,7 @@ export class Playback {
     this.message = automatic(reason) ? 'Reconnecting…' : 'Connecting…';
     this.onChange();
     var self = this;
-    tune.id = this.player.tune({ url: req.address, userAgent: req.userAgent, bufferSeconds: s.bufferSeconds }, function (signal) {
+    tune.id = this.player.tune({ url: req.address, userAgent: req.userAgent, buffer: bufferPlan(s.startBufferSeconds) }, function (signal) {
       self.signal(tune, signal);
     });
     // A slow start is said so, and waited out: AVPlay names a stream it cannot reach after about 30 s,

@@ -1,0 +1,154 @@
+# Why channels start slowly, and the fix
+
+Measured on 2026-12-14 on the test TV, a UA55AU7000UXMV with Tizen 6.0 and AVPlay 6.0, on Wi-Fi.
+The test used six channels of the owner's playlist:
+
+- **Through the owner's worker (ma-tv.oaatiq.workers.dev):** Al Aoula, Arryadia and Medi1 Maghreb.
+- **From an IP address:** 2M.
+- **On CloudFront:** 2M Monde HD.
+- **From Samsung TV Plus:** Brut.
+
+The main test made 48 starts: 6 channels, 4 settings, 2 runs of each. That is 12 starts per setting
+in all, and 2 per channel for each setting. The settings were the TV's default, a 1 s start buffer,
+`STARTBITRATE=LOWEST`, and both of the last two.
+
+"Picture moving" is when AVPlay's play time has moved on by half a second. The first playback report
+comes earlier, before the picture moves. Neither is the first visible frame: that would need a camera.
+
+## Diagnosis
+
+A channel change in the PoC takes 2 to 5 s at the median, and up to 7 to 9 s when a server is slow.
+Four things add up:
+
+1. **AVPlay's default start buffer adds about a second.** The PoC leaves `bufferSeconds` at
+   AVPlay's default. The table gives the median time to a moving picture, counted from the open,
+   after the previous channel was closed. Each channel's figure is the median of its 2 runs, which
+   is their mean, so read it as a pointer. The last row is the median of all 12 starts per setting,
+   and is the firmer figure.
+
+   | Channel | Default buffer | 1 s start buffer |
+   |---|---|---|
+   | Al Aoula | 5.2 s | 2.6 s |
+   | Arryadia | 3.8 s | 3.0 s |
+   | Medi1 Maghreb | 3.8 s | 2.7 s |
+   | 2M | 2.5 s | 1.7 s |
+   | 2M Monde HD | 2.0 s | 1.5 s |
+   | Brut | 2.3 s | 1.9 s |
+   | **All, median** | **3.2 s** | **2.2 s** |
+
+   Android MotionTV (FluxTV) starts once 1.5 s of video is buffered (`PlayerFactory.kt`, `bufferForPlaybackMs`).
+
+2. **Every change starts from nothing.** With one player, a change costs these steps, in order:
+   - closing the previous channel, 0.3 s at the median, with a black screen;
+   - new connections to each server;
+   - the master playlist, the variant playlist and the first segment.
+
+   That makes about 1.7 s before AVPlay is ready, even on fast servers. AVPlay keeps no connections
+   between channels, and the app cannot hand it a playlist. Android keeps both: one shared connection
+   pool for the provider, and the master playlists of recent channels in memory.
+
+3. **The Moroccan channels come from a distant, slow server.** The worker answers in 0.2 to 0.6 s,
+   but the video segments come from about 120 ms away:
+   - on the TV, Al Aoula downloads at 3.7 Mbit/s and Arryadia at 13.7 Mbit/s;
+   - CloudFront and Samsung TV Plus download at 107 to 122 Mbit/s.
+
+   That server's playlists sometimes take seconds: 4.5 s in one of the owner's own channel changes,
+   and 9 s once in the tests. That is where the 5 to 7 s changes came from.
+
+4. **Not the cause:**
+   - the DNS, now that it is fixed;
+   - the Wi-Fi;
+   - the starting quality: AVPlay already starts on the lowest quality, and `STARTBITRATE=LOWEST`
+     changed nothing;
+   - the app's own work: 1 to 9 ms from the key press to the tune.
+
+## The fix, in two steps
+
+### Step 1: a 1 s start buffer (done)
+
+The owner chose this step on 2026-12-14, and it is now the app's default.
+
+- **The setting:** `PLAYER_BUFFER_FOR_PLAY` is 1 s and `PLAYER_BUFFER_FOR_RESUME` is 3 s for every
+  channel (`src/core/buffering.ts`). The resume value makes playback gather more after a stall, as
+  Android does, so that a weak connection does not stall again at once.
+- **Existing TVs:** a TV that stored the TV's default under the earlier setting gets the 1 s start.
+  That default could not be told apart from a choice. A start buffer chosen in Setup is kept.
+- **Setup:** it still offers 2 s, 5 s and the TV's default, for comparison. Resuming always gathers
+  at least 3 s.
+- **Expected gain:** the median picture moves about 1 s sooner, 2.2 s instead of 3.2 s. On Al Aoula,
+  2.6 s sooner.
+- **Checked on the TV after the change:**
+  - Seven channel changes in the app, on six servers. Every one played, and the player received 1 s
+    and 3 s.
+  - The picture was moving 1.9 to 4.3 s after the key press, 3.2 s at the median, counting the 0.3 s
+    close of the previous channel. These channels and servers differ from the table's, so this is not
+    a controlled comparison.
+  - The picture now moves 0.5 s after the first playback report every time; with the TV's default,
+    that took 1 to 3 s.
+  - Al Aoula, the slowest channel, played 52 s with this setting and never stalled.
+- **Before release:** one hour of playback on weak Wi-Fi. Compare stalls (`bufferingEvents`, the
+  rebuffer time) with the TV's default on the same channels. Not done yet.
+
+### Step 2: load the next channel while the viewer is zapping (deferred)
+
+The owner deferred this step on 2026-12-14. It comes back only after two things:
+
+- an explicit change to the protocol's rule (TEST-PROTOCOL.md section 7a): never "open provider
+  connections the viewer didn't ask for";
+- tests on older TVs.
+
+The findings stay below for that decision.
+
+AVPlay can hold more than one player (`webapis.avplaystore`). With the property `PREBUFFER_MODE`
+(value "0"), a second player loads a channel without taking the TV's video decoder. The playing
+channel was not disturbed: it advanced one second per second throughout every test.
+
+**Speed.** When the viewer then changes channel, the picture moves 0.9 to 1.3 s later. A normal
+start takes 2.2 to 3.8 s.
+
+| Preloaded channel, held for | First report after the switch | Picture moving |
+|---|---|---|
+| Brut, 10 s | 0.41 to 0.55 s | 0.90 to 1.05 s |
+| Arryadia, 10 s | 0.46 s | 0.96 s |
+| Arryadia, 45 s | 0.76 s | 1.26 s |
+
+**Two findings shape the rules below.**
+
+1. **Without `PREBUFFER_MODE`, the second player freezes the first.** The playing picture stopped
+   for the whole 12 s the second channel was held. The property is required.
+2. **A held preload goes stale.**
+   - While held, a preload downloads about 4 segments once, then only re-reads its playlist every
+     2 s.
+   - After 40 s held, 2M played 40-second-old video.
+   - It then asked for a segment the server had already dropped (2M keeps about 21 s), and failed
+     with `PLAYER_ERROR_CONNECTION_FAILED`.
+
+**Rules for the preload.**
+
+- **Only while zapping.** After CH+ or CH−, once the new channel plays, preload the next channel in
+  the same direction. Drop the preload if the viewer stays more than about 15 s. Preload once per
+  change, never on focus in the list.
+  - Cost: one burst of about 4 segments per change, about 1 to 10 MB depending on the channel.
+- **Only where the provider allows two connections:**
+  - M3U links;
+  - Xtream accounts whose `max_connections` is 2 or more.
+
+  Most Xtream accounts allow one. On those, a preload would cut off the viewer's stream or be
+  refused.
+- **Keep the old picture until the new one is ready.** Start the new channel on the other player,
+  and stop and close the old one after the switch. Then the 0.3 s close and its black screen leave
+  the wait.
+  - Not measured on its own yet.
+- **Fall back to one player** if `getPlayer()` fails or memory is short. This TV had 292 MB free of
+  1.7 GB; older models need testing.
+
+**This step needs the owner's decision.** It changes the rule above, in TEST-PROTOCOL.md section 7a.
+
+**Expected result:** CH+ and CH− in about 1 s, and a channel picked from the list in about 2.2 s
+(step 1). The PoC takes 2 to 5 s today.
+
+## Not established
+
+- A side-by-side figure for Android: its "Picture in" times were not measured on these channels.
+- How long the first visible frame comes after "picture moving".
+- Whether `PREBUFFER_MODE` behaves the same on 2018 to 2020 models (Tizen 4 to 5.5).

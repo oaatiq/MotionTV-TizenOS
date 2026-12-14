@@ -4,6 +4,7 @@
 // typed with a remote; that file is git-ignored and stays on the person's own computer and TV.
 
 import { setSecrets } from '../core/redact';
+import { START_BUFFER_S, storedStartBuffer } from '../core/buffering';
 import { loginFromParts, loginFromLink, XtreamLogin } from '../core/xtream';
 
 export interface Settings {
@@ -14,8 +15,11 @@ export interface Settings {
   xtreamPassword: string;
   /** "auto" picks as Android MotionTV does (streamExtension); the others force one format. */
   xtreamFormat: 'auto' | 'ts' | 'm3u8';
-  /** null: AVPlay's own buffering. */
-  bufferSeconds: number | null;
+  /**
+   * Seconds AVPlay gathers before a channel starts (resuming after a stall gathers at least 3: see
+   * core/buffering). null: the TV's own buffering, kept in Setup for comparison.
+   */
+  startBufferSeconds: number | null;
   /** The lab server on the same network, e.g. http://192.168.1.20:8765; empty for none. */
   labUrl: string;
   /** A public HLS stream for the AVPlay check that needs no provider. */
@@ -34,7 +38,7 @@ export var DEFAULTS: Settings = {
   xtreamUser: '',
   xtreamPassword: '',
   xtreamFormat: 'auto',
-  bufferSeconds: null,
+  startBufferSeconds: START_BUFFER_S,
   labUrl: '',
   // Apple's long-standing HLS example: H.264 and AAC in MPEG-TS segments.
   referenceUrl: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8',
@@ -55,6 +59,8 @@ function read(): Settings {
   try {
     var stored = JSON.parse(window.localStorage.getItem(KEY) || '{}');
     for (var k in s) if (Object.prototype.hasOwnProperty.call(stored, k)) (s as any)[k] = stored[k];
+    // Earlier versions stored the TV's default as their default: such a TV now gets the 1 s start.
+    s.startBufferSeconds = storedStartBuffer(stored);
   } catch (e) { /* defaults */ }
   return s;
 }

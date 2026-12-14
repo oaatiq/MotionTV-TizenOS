@@ -16,6 +16,7 @@ import { loginFromParts, serverLabel } from '../core/xtream';
 import { redact, safeTarget } from '../core/redact';
 import { Channel, LoadResult, loadForWatch } from './sources';
 import { Playback } from './playback';
+import { bufferPlan } from '../core/buffering';
 import { settings, update, labBase, xtreamLogin, accountInLink } from './settings';
 import { catalogue, runCase, exportToLab, CaseDef, RunContext } from './nettests';
 import * as records from './records';
@@ -299,12 +300,13 @@ export class SetupScreen implements Screen {
       self.build();
       refresh();
     } });
-    rows.push({ kind: 'field', label: 'AVPlay start buffer', value: s.bufferSeconds === null ? "the TV's default" : s.bufferSeconds + ' s', ok: function () {
-      // The plan's comparison: the TV's default, then 1, 2 and 5 seconds.
-      var order: (number | null)[] = [null, 1, 2, 5];
+    var plan = bufferPlan(s.startBufferSeconds);
+    rows.push({ kind: 'field', label: 'AVPlay start buffer', value: plan ? plan.play + ' s (' + plan.resume + ' s after a stall)' : "the TV's default", ok: function () {
+      // The plan's comparison: 1 s (the default), 2 and 5 seconds, and the TV's own default.
+      var order: (number | null)[] = [1, 2, 5, null];
       var at = 0;
-      for (var n = 0; n < order.length; n++) if (order[n] === settings().bufferSeconds) at = n;
-      update({ bufferSeconds: order[(at + 1) % order.length] });
+      for (var n = 0; n < order.length; n++) if (order[n] === settings().startBufferSeconds) at = n;
+      update({ startBufferSeconds: order[(at + 1) % order.length] });
       self.build();
       refresh();
     } });

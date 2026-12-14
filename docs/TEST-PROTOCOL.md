@@ -177,10 +177,12 @@ together at high frame rate, and count the frames from the key press to the firs
 the new channel. Compare that with the recorded time for the same tune, on both TVs and for both HLS
 and `.ts` streams.
 
-**Start buffer.** Setup → *AVPlay start buffer* cycles through the TV's default, 1 s, 2 s and 5 s
-(`setBufferingParam`, for play and for resume). Samsung doesn't promise that a smaller buffer gives
-a faster start, and the TV may not accept every value. Compare each setting's start times and its
-stalls together (`bufferingEvents`), never the start time alone.
+**Start buffer.** The default is 1 s before a channel starts and 3 s before it plays on after a
+stall (`setBufferingParam`, for play and for resume), after the measurements in CHANNEL-START.md.
+Setup → *AVPlay start buffer* cycles through 1 s, 2 s, 5 s and the TV's default; resuming always
+gathers at least 3 s. Samsung doesn't promise that a smaller buffer gives a faster start, and the TV
+may not accept every value. Compare each setting's start times and its stalls together
+(`bufferingEvents`), never the start time alone.
 
 Phase 1 doesn't require any playback timing. The *Watch* records are there for the phase 2 review.
 

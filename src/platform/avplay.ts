@@ -7,13 +7,14 @@
 // AVPlay's display rectangle is always given in a 1920×1080 frame, whatever the page's resolution.
 
 import { now } from './clock';
+import { BufferPlan } from '../core/buffering';
 
 export interface TuneSettings {
   url: string;
   /** Sent through the USER_AGENT streaming property; null leaves AVPlay's own. */
   userAgent: string | null;
   /** PLAYER_BUFFER_FOR_PLAY and FOR_RESUME in seconds; null leaves AVPlay's defaults. */
-  bufferSeconds: number | null;
+  buffer: BufferPlan | null;
 }
 
 /** One thing AVPlay did or said, [at] on the monotonic clock. */
@@ -154,14 +155,15 @@ export class AvPlayer {
       }
     }
 
-    if (settings.bufferSeconds !== null) {
+    var buffer = settings.buffer;
+    if (buffer) {
       try {
         if (!av.setBufferingParam) throw new Error('setBufferingParam missing');
-        av.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', settings.bufferSeconds);
-        av.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', settings.bufferSeconds);
-        this.emit(tune, 'buffer-set', settings.bufferSeconds);
+        av.setBufferingParam('PLAYER_BUFFER_FOR_PLAY', 'PLAYER_BUFFER_SIZE_IN_SECOND', buffer.play);
+        av.setBufferingParam('PLAYER_BUFFER_FOR_RESUME', 'PLAYER_BUFFER_SIZE_IN_SECOND', buffer.resume);
+        this.emit(tune, 'buffer-set', { play: buffer.play, resume: buffer.resume });
       } catch (e) {
-        this.emit(tune, 'warning', { step: 'setBufferingParam ' + settings.bufferSeconds + ' s', detail: describe(e) });
+        this.emit(tune, 'warning', { step: 'setBufferingParam ' + buffer.play + ' s / ' + buffer.resume + ' s', detail: describe(e) });
       }
     }
 
