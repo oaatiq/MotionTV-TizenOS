@@ -7,6 +7,7 @@ import { registerKeys, keyOf } from '../platform/keys';
 import { collectInventory, isTizen, Inventory } from '../platform/device';
 import { now } from '../platform/clock';
 import { M3uEntry } from '../core/m3u';
+import { START_LIMIT_MS } from '../core/recovery';
 import * as records from './records';
 import { importLocalConfig } from './settings';
 import { Playback } from './playback';
@@ -92,7 +93,9 @@ function playReference(url: string): Promise<any> {
   };
   playback.entered();
   playback.play({ number: 0, name: 'Reference stream', group: 'AVPlay check', entry: entry, key: 'reference' }, now(), 'reference', 'P0-03');
-  return playback.outcome(20000).then(function (r) {
+  // Waited out until AVPlay itself says whether it plays, so that a failure keeps AVPlay's own code.
+  // Whether it was quick enough (20 s) is the check's to judge.
+  return playback.outcome(START_LIMIT_MS + 1000).then(function (r) {
     return new Promise(function (resolve) {
       // Left on screen for a few seconds when it plays, for a person to see the picture and hear the sound.
       setTimeout(function () {
@@ -150,7 +153,12 @@ try {
     var states = network.NetworkState || {};
     for (var name in states) if (Object.prototype.hasOwnProperty.call(states, name)) names[states[name]] = name;
     network.addNetworkStateChangeListener(function (state: number) {
-      records.info('Network: ' + (names[state] || 'state ' + state), { state: state, t: Math.round(now()) });
+      var name = names[state] || 'state ' + state;
+      records.info('Network: ' + name, { state: state, t: Math.round(now()) });
+      // Only the gateway events say whether the internet is reachable: a cable pulled from a TV on
+      // Wi-Fi changes nothing.
+      if (name === 'GATEWAY_DISCONNECTED') playback.networkChanged(false);
+      else if (name === 'GATEWAY_CONNECTED') playback.networkChanged(true);
     });
   }
 } catch (e) {
@@ -162,15 +170,30 @@ window.onerror = function (message, source, line) {
   return false;
 };
 
+// A promise that fails with no one to hear it would otherwise vanish (Chromium 49 and later say so).
+window.addEventListener('unhandledrejection', function (e: any) {
+  var reason = e && e.reason;
+  records.error('Unhandled failure: ' + String(reason && reason.message ? reason.message : reason), {
+    stack: reason && reason.stack ? String(reason.stack).slice(0, 600) : null
+  });
+});
+
 // ---- start ----
 
 records.info('Started', { build: w.MOTIONTV_BUILD || null, keys: keys });
-importLocalConfig().then(function (note) { records.info(note); });
+importLocalConfig().then(function (note) {
+  records.info(note);
+  ui.refresh(); // the home screen names the provider and the lab just set
+}, function (e) {
+  records.error('config.local.json not applied', { error: String(e) });
+});
 collectInventory().then(function (inv) {
   inventory = inv;
   records.setDevice(inv.summary);
   records.addRaw({ kind: 'device', summary: inv.summary, values: inv.values });
   ui.refresh();
+}, function (e) {
+  records.error('Device inventory failed', { error: String(e) });
 });
 ui.start(document.getElementById('root')!, {
   playback: playback,

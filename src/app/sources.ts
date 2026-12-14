@@ -4,9 +4,15 @@
 //
 // Every request goes out as XHR first. Should XHR be refused (status 0) and the TV have the Download
 // API, the same address is tried through it, and the record says which way worked.
+//
+// Watch starts from the list saved on the TV when there is one (channelCache), and fetches a newer
+// one in the background only once the saved one is an hour old, after a random wait: a million TVs
+// switched on at eight o'clock must not all ask the provider at the same second. An M3U is read in
+// short slices, so that the remote keeps working while a long playlist is read.
 
-import { parseM3u, M3uEntry } from '../core/m3u';
+import { parseM3uSliced, M3uEntry } from '../core/m3u';
 import { safeTarget } from '../core/redact';
+import { fingerprint } from '../core/recovery';
 import {
   XtreamLogin, apiUrl, linkOf, readSignIn, readLiveChannels, streamExtension, describeProblem,
   describeAccount, isFilmOrEpisode, serverLabel
@@ -14,6 +20,7 @@ import {
 import { request, HttpResult } from '../platform/http';
 import { now } from '../platform/clock';
 import { settings, xtreamLogin, accountInLink } from './settings';
+import * as saved from './channelCache';
 import * as records from './records';
 
 export interface Channel {
@@ -29,7 +36,17 @@ export interface LoadResult {
   channels: Channel[];
   /** For a person: what was loaded, or why not. */
   message: string;
+  /** True when the channels are the list saved on the TV. */
+  saved?: boolean;
 }
+
+/** A saved list younger than this is used as it is; an older one is refreshed in the background. */
+var REFRESH_AFTER_MS = 60 * 60 * 1000;
+/** The background refresh waits between these two, at random. */
+var REFRESH_WAIT_MIN_MS = 5000;
+var REFRESH_WAIT_MAX_MS = 20000;
+/** Reading a playlist yields to the screen this often. */
+var PARSE_SLICE_MS = 12;
 
 interface Fetched {
   status: number;
@@ -80,12 +97,90 @@ function describeFetch(f: Fetched): string {
   return f.status ? 'HTTP ' + f.status : f.result.error || 'no answer';
 }
 
+/** Downloads and reads the provider's channels now. Never fails: a failure is a result that says why. */
 export function loadChannels(onStep: (text: string) => void): Promise<LoadResult> {
   var s = settings();
   var login = xtreamLogin() || accountInLink();
-  if (login) return loadAccount(login, onStep);
-  if (!s.m3uUrl) return Promise.resolve({ ok: false, channels: [], message: 'No provider set: open Setup.' });
-  return loadM3u(s.m3uUrl, onStep, null);
+  var loading: Promise<LoadResult>;
+  try {
+    if (login) loading = loadAccount(login, onStep);
+    else if (!s.m3uUrl) return Promise.resolve({ ok: false, channels: [], message: 'No provider set: open Setup.' });
+    else loading = loadM3u(s.m3uUrl, onStep, null);
+  } catch (e) {
+    loading = Promise.reject(e);
+  }
+  return loading.then(null, function (e: any) {
+    return failure('unexpected error (' + String(e && e.message ? e.message : e) + ')', {
+      stack: e && e.stack ? String(e.stack).slice(0, 600) : null
+    });
+  });
+}
+
+/** What the saved list is keyed by: the provider settings, fingerprinted. Null when none is set. */
+function sourceKey(): string | null {
+  var s = settings();
+  var login = xtreamLogin() || accountInLink();
+  if (login) return fingerprint('xtream\n' + apiUrl(login) + '\n' + s.xtreamFormat);
+  return s.m3uUrl ? fingerprint('m3u\n' + s.m3uUrl) : null;
+}
+
+function keep(source: string, result: LoadResult): void {
+  if (!result.ok) return;
+  var entries: M3uEntry[] = [];
+  for (var i = 0; i < result.channels.length; i++) entries.push(result.channels[i].entry);
+  saved.save({ source: source, savedAt: Date.now(), message: result.message, entries: entries }).then(function (ok) {
+    if (!ok) records.warn('Channel list not saved on the TV: it will be downloaded again next time');
+  });
+}
+
+function ageText(ms: number): string {
+  var min = Math.round(ms / 60000);
+  if (min < 1) return 'just now';
+  if (min < 90) return min + ' min ago';
+  var hours = Math.round(min / 60);
+  return hours < 36 ? hours + ' h ago' : Math.round(hours / 24) + ' days ago';
+}
+
+/**
+ * The channels for Watch: the list saved on the TV at once when there is one, else downloaded now.
+ * A saved list over an hour old is refreshed in the background after a random wait, and
+ * [onFresh] hears of the new list (never of a failed refresh: the saved list simply stays).
+ */
+export function loadForWatch(onStep: (text: string) => void, onFresh: (result: LoadResult) => void): Promise<LoadResult> {
+  var source = sourceKey();
+  if (!source) return loadChannels(onStep);
+  var key = source;
+  return saved.readSaved(key).then(function (list) {
+    if (!list || !list.entries.length) {
+      return loadChannels(onStep).then(function (result) {
+        keep(key, result);
+        return result;
+      });
+    }
+    var age = Date.now() - list.savedAt;
+    records.info('Channels from the list saved on the TV', { channels: list.entries.length, ageMin: Math.round(age / 60000) });
+    if (age < 0 || age >= REFRESH_AFTER_MS) {
+      var wait = REFRESH_WAIT_MIN_MS + Math.round(Math.random() * (REFRESH_WAIT_MAX_MS - REFRESH_WAIT_MIN_MS));
+      setTimeout(function () {
+        if (sourceKey() !== key) return; // the provider changed meanwhile
+        loadChannels(function () { /* in the background: nothing to show */ }).then(function (fresh) {
+          if (!fresh.ok) {
+            records.warn('Background refresh failed: the saved list stays', { message: fresh.message });
+            return;
+          }
+          if (sourceKey() !== key) return;
+          keep(key, fresh);
+          onFresh(fresh);
+        });
+      }, wait);
+    }
+    return {
+      ok: true, channels: channelsOf(list.entries), saved: true,
+      message: list.entries.length + ' channels (saved ' + ageText(age) + ')'
+    } as LoadResult;
+  }, function () {
+    return loadChannels(onStep);
+  });
 }
 
 function loadM3u(url: string, onStep: (text: string) => void, login: XtreamLogin | null): Promise<LoadResult> {
@@ -93,12 +188,18 @@ function loadM3u(url: string, onStep: (text: string) => void, login: XtreamLogin
   return fetchText(url).then(function (f) {
     var data: any = { source: login ? 'get.php' : 'm3u', target: safeTarget(url), method: f.method, downloadMs: Math.round(f.ms), length: f.body.length };
     if (f.status < 200 || f.status > 299) return failure('playlist not downloaded (' + describeFetch(f) + ')', data);
-    onStep('Reading ' + Math.round(f.body.length / 1024) + ' kB of playlist…');
+    var kb = Math.round(f.body.length / 1024);
+    onStep('Reading ' + kb + ' kB of playlist…');
     var parseStart = now();
-    var playlist = parseM3u(f.body, login ? function (e) { return !isFilmOrEpisode(e.url, login.username); } : undefined);
-    data.parseMs = Math.round(now() - parseStart);
-    if (playlist.entries.length === 0) return failure(login ? 'no live channels' : 'the playlist lists no channels', data);
-    return success(playlist.entries, playlist.entries.length + ' channels from the ' + (login ? "account's get.php" : 'M3U link'), data);
+    var keepEntry = login ? function (e: M3uEntry) { return !isFilmOrEpisode(e.url, login.username); } : undefined;
+    var schedule = function (next: () => void): void { setTimeout(next, 0); };
+    return parseM3uSliced(f.body, keepEntry, PARSE_SLICE_MS, now, schedule, function (fraction) {
+      onStep('Reading ' + kb + ' kB of playlist… ' + Math.round(fraction * 100) + '%');
+    }).then(function (playlist) {
+      data.parseMs = Math.round(now() - parseStart);
+      if (playlist.entries.length === 0) return failure(login ? 'no live channels' : 'the playlist lists no channels', data);
+      return success(playlist.entries, playlist.entries.length + ' channels from the ' + (login ? "account's get.php" : 'M3U link'), data);
+    });
   });
 }
 

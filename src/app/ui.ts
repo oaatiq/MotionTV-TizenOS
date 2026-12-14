@@ -14,7 +14,7 @@ import { now } from '../platform/clock';
 import { StepRun, HeldZapPace, stepFrom, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from '../core/steps';
 import { loginFromParts, serverLabel } from '../core/xtream';
 import { redact, safeTarget } from '../core/redact';
-import { Channel, loadChannels } from './sources';
+import { Channel, LoadResult, loadForWatch } from './sources';
 import { Playback } from './playback';
 import { settings, update, labBase, xtreamLogin, accountInLink } from './settings';
 import { catalogue, runCase, exportToLab, CaseDef, RunContext } from './nettests';
@@ -434,10 +434,15 @@ export class TestsScreen implements Screen {
       var c = list[index++];
       self.status = 'Running ' + index + ' of ' + list.length + ': ' + c.testId + ' · ' + c.title + '…';
       refresh();
-      runCase(c, ctx).then(function () {
+      // Whatever becomes of one case, the run goes on to the next.
+      var onward = function (): void {
         self.build();
         refresh();
         setTimeout(next, 300);
+      };
+      runCase(c, ctx).then(onward, function (e) {
+        records.error('Test ' + c.testId + ' ' + c.caseId + ' not recorded', { error: String(e) });
+        onward();
       });
     }
     next();
@@ -529,6 +534,10 @@ export class ResultsScreen implements Screen {
         exportToLab(inv ? [{ kind: 'device', summary: inv.summary, values: inv.values }] : []).then(function (text) {
           self.status = text;
           records.info(text);
+          refresh();
+        }, function (e) {
+          self.status = 'Export failed: ' + String(e && e.message ? e.message : e) + '.';
+          records.error(self.status);
           refresh();
         });
       } },
@@ -690,12 +699,16 @@ export class WatchScreen implements Screen {
   private pace = new HeldZapPace();
   private runTimer: any = null;
   private saveTimer: any = null;
+  /** Counts provider changes, so that a list fetched for the previous provider is never applied. */
+  private generation = 0;
 
   constructor(private back: () => void, private openSetup: () => void) {}
 
   /** The provider was changed: load again next time. */
   invalidate(): void {
+    this.generation++;
     this.loaded = false;
+    this.loading = false;
     this.channels = [];
     this.currentIndex = -1;
     this.categories = [];
@@ -730,10 +743,19 @@ export class WatchScreen implements Screen {
     this.loadMessage = 'Loading channels…';
     refresh();
     var self = this;
-    loadChannels(function (step) { self.loadMessage = step; refresh(); }).then(function (result) {
+    var generation = this.generation;
+    loadForWatch(function (step) {
+      if (generation !== self.generation) return;
+      self.loadMessage = step;
+      refresh();
+    }, function (fresh) {
+      if (generation === self.generation) self.freshList(fresh);
+    }).then(function (result) {
+      if (generation !== self.generation) return;
       self.loading = false;
       self.loaded = result.ok;
       self.channels = result.channels;
+      self.categories = [];
       self.buildCategories();
       self.loadMessage = result.message;
       if (result.ok && current === self) {
@@ -743,7 +765,40 @@ export class WatchScreen implements Screen {
         self.tune(start, now(), 'start');
       }
       refresh();
+    }).then(null, function (e) {
+      // Whatever went wrong, Watch must not stay on "Loading channels…": OK opens Setup, and coming
+      // back to Watch loads again.
+      if (generation !== self.generation) return;
+      self.loading = false;
+      self.loaded = false;
+      self.loadMessage = 'Channels not loaded: ' + String(e && e.message ? e.message : e);
+      records.error('Watch could not start', { error: String(e), stack: e && e.stack ? String(e.stack).slice(0, 600) : null });
+      refresh();
     });
+  }
+
+  /**
+   * A newer list came in the background. The channel on keeps playing; the list, the numbers and
+   * the categories become the new ones.
+   */
+  private freshList(fresh: LoadResult): void {
+    if (!fresh.ok || !fresh.channels.length) return;
+    var on = this.channels[this.currentIndex];
+    var onKey = on ? on.key : null;
+    this.channels = fresh.channels;
+    this.categories = [];
+    this.buildCategories();
+    this.currentIndex = -1;
+    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].key === onKey) this.currentIndex = i;
+    if (this.currentIndex < 0) this.currentIndex = 0;
+    if (this.listOpen) {
+      // The open list follows the channel on, as when it was opened.
+      this.catFocus = this.categoryOf(this.currentIndex);
+      this.showCategory(this.catFocus);
+    }
+    this.loadMessage = fresh.message;
+    records.info('Channel list refreshed in the background', { channels: this.channels.length });
+    refresh();
   }
 
   private tune(index: number, selectedAt: number, reason: string): void {

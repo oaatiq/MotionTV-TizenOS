@@ -33,6 +33,18 @@ function describe(e: any): string {
   return (e.name ? e.name : 'Error') + (e.message ? ': ' + e.message : '') + (e.code !== undefined ? ' (code ' + e.code + ')' : '');
 }
 
+/**
+ * The code to record for an AVPlay exception. AVPlay puts its own code in the message
+ * ("InvalidAccessError: PLAYER_ERROR_CONNECTION_FAILED", seen on Tizen 6.0), and that is the one that
+ * says what went wrong; the WebAPI name is kept only when there is no such code.
+ */
+function codeOf(e: any, fallback: string): string {
+  var message = e && typeof e.message === 'string' ? e.message : '';
+  var own = /PLAYER_ERROR_[A-Z_]+/.exec(message);
+  if (own) return own[0];
+  return e && e.name ? String(e.name) : fallback;
+}
+
 export class AvPlayer {
   private current = 0;
   private sink: SignalSink | null = null;
@@ -104,7 +116,7 @@ export class AvPlayer {
     try {
       av.open(settings.url);
     } catch (e) {
-      this.emit(tune, 'error', { stage: 'open', code: e && (e as any).name ? (e as any).name : 'OPEN_FAILED', detail: describe(e) });
+      this.emit(tune, 'error', { stage: 'open', code: codeOf(e, 'OPEN_FAILED'), detail: describe(e) });
       return tune;
     }
     this.emit(tune, 'opened');
@@ -162,15 +174,15 @@ export class AvPlayer {
           av!.play();
           self.emit(tune, 'play-called');
         } catch (e) {
-          self.emit(tune, 'error', { stage: 'play', code: (e as any) && (e as any).name ? (e as any).name : 'PLAY_FAILED', detail: describe(e) });
+          self.emit(tune, 'error', { stage: 'play', code: codeOf(e, 'PLAY_FAILED'), detail: describe(e) });
           return;
         }
         self.emit(tune, 'stream-info', self.streamInfo());
       }, function (e: WebApiError) {
-        self.emit(tune, 'error', { stage: 'prepare', code: e && e.name ? e.name : 'PREPARE_FAILED', detail: describe(e) });
+        self.emit(tune, 'error', { stage: 'prepare', code: codeOf(e, 'PREPARE_FAILED'), detail: describe(e) });
       });
     } catch (e) {
-      this.emit(tune, 'error', { stage: 'prepareAsync', code: (e as any) && (e as any).name ? (e as any).name : 'PREPARE_FAILED', detail: describe(e) });
+      this.emit(tune, 'error', { stage: 'prepareAsync', code: codeOf(e, 'PREPARE_FAILED'), detail: describe(e) });
     }
     return tune;
   }

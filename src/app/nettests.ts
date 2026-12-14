@@ -413,10 +413,13 @@ function phase0(): CaseDef[] {
         if (!url) return Promise.resolve(notRun('no reference stream in Setup'));
         var started = now();
         return ctx.playReference(url).then(function (r) {
+          // Passes when the picture came within 20 s. A later picture, or AVPlay's own error, is
+          // waited for and recorded, so that a failure says why.
+          var inTime = !!r && r.succeeded && r.firstReportMs !== null && r.firstReportMs <= 20000;
           return {
-            result: r === null ? 'FAIL' : r.succeeded ? 'PASS' : 'FAIL',
-            outcome: r === null ? 'no-outcome' : r.succeeded ? 'played' : 'failed',
-            detail: r === null ? 'neither playback nor an error within 20 s' : r.succeeded ? 'played' + (r.codec ? ' ' + r.codec : '') + ', first playback report ' + r.firstReportMs + ' ms after the tune' : r.detail,
+            result: inTime ? 'PASS' : 'FAIL',
+            outcome: r === null ? 'no-outcome' : r.succeeded ? (inTime ? 'played' : 'played-late') : 'failed',
+            detail: r === null ? 'neither playback nor an error from AVPlay' : r.succeeded ? 'played' + (r.codec ? ' ' + r.codec : '') + ', first playback report ' + r.firstReportMs + ' ms after the tune' + (inTime ? '' : ' (over 20 s)') : r.detail,
             method: 'avplay', target: safeTarget(url), httpStatus: null, reachedServer: 'unknown', durationMs: now() - started, data: r
           } as Outcome;
         });
