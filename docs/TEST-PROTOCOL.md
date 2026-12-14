@@ -1,0 +1,193 @@
+# Test protocol: phases 0 and 1, up to gate G1
+
+This document covers phases 0 and 1 of the MotionTV Tizen AVPlay PoC test plan. Phases 2 to 5 start
+only after the G1 results have been reviewed.
+
+Every result is a measurement made on a TV. Nothing below is an estimate. A desktop browser does not
+behave like a packaged Tizen app and proves nothing here.
+
+## 1. Equipment
+
+- **The two Samsung TVs**, each installed with `MotionTVProbe-all.wgt` (see README, "Install on a TV").
+  Use the same build on both. The build variant is shown at the top of every screen.
+- **A computer on the same network**, running the lab:
+
+  ```bash
+  python3 tools/probe-lab/lab.py
+  ```
+
+  The lab prints the address to enter in Setup → *Lab address*, for example
+  `http://192.168.1.20:8765`. It uses that port and the next one; allow both through the computer's
+  firewall.
+- **The provider accounts that already work on Android MotionTV:** at least one M3U link and one
+  Xtream account, if you have both. Most providers send no CORS headers, which is exactly the case
+  to test.
+
+## 2. Device inventory and compatibility matrix
+
+Fill in one column per TV. The app shows these values under *Device inventory*. The export holds
+them too, and `npm run summary` prints them.
+
+| | TV A | TV B |
+|---|---|---|
+| Model (real model) | | |
+| Model year (from the Tizen version) | | |
+| Firmware | | |
+| Tizen version | | |
+| Chromium version | | |
+| AVPlay version | | |
+| Connection (wired or Wi-Fi), router | | |
+| Build access variant(s) tested | | |
+| P0 result (all PASS?) | | |
+| CORS grade (section 5) | | |
+| G1 verdict | | |
+
+## 3. Phase 0 (P0-01…06)
+
+On each TV, choose *Phase 0 checks* → *Run all*.
+
+| Check | Passes when | Notes |
+|---|---|---|
+| P0-01 | the app is ready within 10 s of launch | measured from navigation start |
+| P0-02 | model, firmware and Tizen version are all readable | the DUID, IP, MAC and SSID are never read |
+| P0-03 | the reference HLS stream (H.264 + AAC) gives a picture within 20 s | the picture shows for 6 s; check that it is really visible |
+| P0-04 | `performance.now()` never goes backwards | its resolution is recorded |
+| P0-05 | records survive in localStorage | quit the app, open it again, check *Results* |
+| P0-06 | CH+ and CH− are registered | press them in *Watch* to confirm |
+
+Phase 0 deliverables: the installed `.wgt`, these steps, an export (section 6) and the filled-in
+matrix (section 2).
+
+## 4. Phase 1 (NET-00…09)
+
+1. Start the lab. On the TV, set *Lab address*, then the provider (or package `config.local.json`).
+2. Choose *Phase 1 tests* → *Run all*. It takes about a minute: three cases wait out their time limit.
+3. Run the whole set three times on each TV, so that every case has three attempts.
+4. Repeat on Wi-Fi if the TV was wired, or the other way round, if you can.
+5. Go to *Results and export* → *Export every record to the lab*.
+
+What each test does:
+
+- **NET-00:** checks that the lab can explain the other tests. If it fails, fix the network before
+  going on.
+- **NET-01 and NET-02:** HTTPS and HTTP M3U, using a public list, the lab and your provider.
+- **NET-03 and NET-04:** Xtream sign-in and the channel list, against the lab's mock panel (on the
+  next port, so a different origin) and against your provider.
+- **NET-05:** the CORS experiment (section 5).
+- **NET-06:** redirects 301, 302, 307 and 308 on the same server; 302 to another origin; and 302
+  from http to https.
+- **NET-07:** a wrong password, an expired account, a banned account, and a 403. The app must say
+  which one it is.
+- **NET-08:** an unknown host, an address that never connects, and a server that never answers.
+  Each must fail within 17 s, with the screen never freezing for more than 1 s ("Screen stalled" in
+  the detail panel).
+- **NET-09:** expired, self-signed, wrong-host and untrusted-root certificates must be refused. A
+  valid certificate must be accepted, as the control.
+
+Every case also records its HTTP status, whether the request reached the server, the error, and the
+time taken. The detail panel on the right shows them.
+
+## 5. The CORS experiment
+
+The test plan names three configurations, and the cases that cover them are:
+
+| Configuration | Cases |
+|---|---|
+| Permissive CORS | `NET-05 permissive-cors/xhr`, `/fetch` |
+| A provider without CORS | `NET-05 no-cors/*` (the lab), `provider-m3u/*` and `provider-xtream/*` (your provider) |
+| Authentication or custom headers | `basic-auth/*`, `token-header/*`, `user-agent/*`, `referer/*` |
+
+For each request the record answers the plan's questions:
+
+- **HTTP status:** `httpStatus`. A 0 means the page was not allowed to read the answer.
+- **Did the request reach the server?** `reachedServer` is `yes`, `preflight-only`, `no` or
+  `unknown`. The lab answers this for its own requests. For your provider it stays `unknown`, and
+  the `fetch-opaque` case stands in: it passes only if the server answered.
+- **The error:** `detail` and `data.error`.
+- **Before or after the response?** `outcome` is one of `ok`, `blocked-after-response` (reached and
+  answered, then hidden from the app), `blocked-at-preflight`, `failed-reach-unknown`, `timeout`
+  or `not-available`.
+- **Do privileges or configuration change the result?** Build the other two variants and run NET-05
+  again:
+
+  ```bash
+  tools/package.sh none
+  ```
+
+  ```bash
+  tools/package.sh http://<lab IP>:8765
+  ```
+
+  Each record carries `buildAccess`, so the variants can be compared.
+- **Which headers survived?** `data.headersArrived` shows which of User-Agent, Referer and
+  `X-Probe-Token` reached the lab. A browser refuses to set the first two from XHR. Whether a
+  packaged TV app may set them is part of what this test finds out.
+
+**Grade, per TV, following the plan.** `npm run summary` suggests one; the decision is yours.
+
+- **Pass:** XHR or fetch reads the provider's M3U or Xtream answer directly.
+- **Conditional pass:** only a device-local or platform alternative reads it, for example the Tizen
+  Download API.
+- **Fail:** nothing on the TV reads it, so a relay would be needed. Per the plan, document the
+  failure and get approval before any relay is introduced.
+
+## 6. Results
+
+*Results and export* sends every record to the lab, which saves it as
+`tools/probe-lab/results/<date>-<model>.jsonl`. To get the tables for the review:
+
+```bash
+npm run summary
+```
+
+A test record has the plan's fields: `testId`, `platform`, `tvModel`, `firmware`, `attempt`,
+`result`, plus the case, the method, the target with credentials removed, the outcome and the
+timing.
+
+A tune record (from *Watch* and P0-03) adds `streamType`, `codec`, `startupMs`, `channelSwitchMs`,
+`playbackSucceeded` and `errorCode`.
+
+Do not share screenshots of Setup, and check any export before sharing it: provider host names are
+kept, because they are needed to interpret the results.
+
+## 7. Measurements and their uncertainty
+
+- **Startup:** from pressing OK (or entering *Watch*) to the first picture of the first channel.
+- **Switch:** from the channel key (or OK in the list) to the first picture of the new channel.
+  After several quick presses, the time is measured from the last one, as on Android.
+- **Picture from tune:** from handing the channel to AVPlay to the first picture. This is what
+  Android MotionTV shows as "Picture in", so it is the figure to compare with Android.
+- **The first picture:** AVPlay reports no first-frame event. The app takes the first
+  `oncurrentplaytime` after `play()`, confirmed once the play time advances. This can be early or
+  late by roughly a frame interval up to a few hundred milliseconds, and nobody has measured by how
+  much on these TVs. To calibrate it (phase 2), film the screen and the remote at high frame rate
+  and compare.
+- **Failure rate:** failed tunes divided by all tunes. A channel left before its picture appeared
+  is neither a success nor a failure, and is not counted.
+
+Phase 1 doesn't require any playback timing. The *Watch* records are there for the phase 2 review.
+
+## 8. Gate G1 decision
+
+Fill in one row per test ID and per TV, using the provider cases. The lab cases explain them.
+
+| Test | TV A | TV B | Notes |
+|---|---|---|---|
+| NET-01 HTTPS M3U | | | |
+| NET-02 HTTP M3U | | | |
+| NET-03 Xtream sign-in | | | |
+| NET-04 Xtream channel list | | | |
+| NET-05 provider without CORS (grade) | | | |
+| NET-06 redirects | | | |
+| NET-07 bad accounts named correctly | | | |
+| NET-08 failures bounded, screen responsive | | | |
+| NET-09 bad certificates refused | | | |
+
+Verdict:
+
+- **GO:** both TVs pass, directly, with no relay.
+- **CONDITIONAL GO:** they pass only through a device-local alternative; record which one, and its
+  limits.
+- **NO-GO:** a relay would be needed. Stop and decide before going further.
+
+Then stop. Phase 2 (AV-01…15) starts only after this review.
