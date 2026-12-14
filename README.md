@@ -113,6 +113,7 @@ A `.wgt` built with it contains your credentials, so install it only on your own
 | Picture | Back | Opens the channel list. |
 | List | ▲ ▼ | Moves the focus only. Nothing tunes until you press OK. |
 | List | OK | Watches the focused channel. Back goes home. |
+| List | ◀ ▶ | ◀ moves to the categories, then to Settings; ▶ comes back. Moving through the categories shows each one's channels. |
 | Menus | ▲ ▼ OK Back | Choose, open, go back. CH+ and CH− move a page. |
 
 The app never takes Volume or Home: they stay the TV's.

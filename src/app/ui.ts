@@ -646,7 +646,24 @@ export function logRows(): Row[] {
 var LAST_CHANNEL_SAVE_DELAY_MS = 3000;
 var HOLD_FOR_SETUP_MS = 2000;
 var BANNER_MS = 5000;
-var LIST_ROWS = 11;
+var LIST_ROWS = 8;
+
+/** A category of the channel list: its name and its channels' places in the whole list. */
+interface Category { name: string; members: number[]; }
+
+function clock(): string {
+  var d = new Date();
+  var two = function (n: number): string { return n < 10 ? '0' + n : String(n); };
+  return two(d.getHours()) + ':' + two(d.getMinutes());
+}
+
+// Material Design's "settings" icon (Apache 2.0), as MotionTV's rail shows it.
+var GEAR = '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>';
+
+/** The first row to show of [count] so that [focus] is in view, a little below the top. */
+function windowTop(focus: number, count: number): number {
+  return Math.max(0, Math.min(focus - 3, count - LIST_ROWS));
+}
 
 export class WatchScreen implements Screen {
   /** See-through to the video only when there are channels; a message alone gets the dark page. */
@@ -657,7 +674,13 @@ export class WatchScreen implements Screen {
   private loadMessage = '';
   private currentIndex = -1;
   private listOpen = false;
+  /** In the list: the focused channel's place in the shown category. */
   private focus = 0;
+  private categories: Category[] = [];
+  private column: 'rail' | 'categories' | 'channels' = 'channels';
+  private shownCat = 0;
+  private catFocus = 0;
+  private clockTimer: any = null;
   private bannerUntil = 0;
   private bannerTimer: any = null;
   private okDownAt = 0;
@@ -674,9 +697,12 @@ export class WatchScreen implements Screen {
     this.loaded = false;
     this.channels = [];
     this.currentIndex = -1;
+    this.categories = [];
   }
 
   enter(): void {
+    clearInterval(this.clockTimer);
+    this.clockTimer = setInterval(function () { refresh(); }, 15000);
     this.listOpen = false;
     deps.playback.entered();
     if (!this.loaded) this.load();
@@ -684,6 +710,7 @@ export class WatchScreen implements Screen {
   }
 
   leave(): void {
+    clearInterval(this.clockTimer);
     clearTimeout(this.runTimer);
     clearTimeout(this.saveTimer);
     clearTimeout(this.bannerTimer);
@@ -706,6 +733,7 @@ export class WatchScreen implements Screen {
       self.loading = false;
       self.loaded = result.ok;
       self.channels = result.channels;
+      self.buildCategories();
       self.loadMessage = result.message;
       if (result.ok && current === self) {
         var start = 0;
@@ -773,10 +801,40 @@ export class WatchScreen implements Screen {
     this.openList();
   }
 
+  /** Categories in the order the provider lists them; channels with none share one. */
+  private buildCategories(): void {
+    var at: { [name: string]: number } = {};
+    this.categories = [];
+    for (var i = 0; i < this.channels.length; i++) {
+      var name = this.channels[i].group || 'Other channels';
+      if (!Object.prototype.hasOwnProperty.call(at, name)) {
+        at[name] = this.categories.length;
+        this.categories.push({ name: name, members: [] });
+      }
+      this.categories[at[name]].members.push(i);
+    }
+  }
+
+  private categoryOf(index: number): number {
+    for (var c = 0; c < this.categories.length; c++) if (this.categories[c].members.indexOf(index) >= 0) return c;
+    return 0;
+  }
+
+  /** Shows category [c]; the focus goes to the channel on, if it is there. */
+  private showCategory(c: number): void {
+    this.shownCat = c;
+    var at = this.categories[c].members.indexOf(this.currentIndex);
+    this.focus = at >= 0 ? at : 0;
+  }
+
   private openList(): void {
     if (!this.channels.length) return;
+    if (!this.categories.length) this.buildCategories();
     this.listOpen = true;
-    this.focus = this.currentIndex >= 0 ? this.currentIndex : 0;
+    this.column = 'channels';
+    this.bannerUntil = 0;
+    this.catFocus = this.categoryOf(this.currentIndex >= 0 ? this.currentIndex : 0);
+    this.showCategory(this.catFocus);
     refresh();
   }
 
@@ -821,30 +879,42 @@ export class WatchScreen implements Screen {
     return false;
   }
 
+  // As MotionTV's channel list: ▲ ▼ move the focus and never tune; OK tunes; ◀ goes to the
+  // categories and on to Settings, ▶ back; moving through the categories shows each one's channels.
   private listKey(k: Key, phase: 'down' | 'up', repeat: boolean, t: number): boolean {
     if (phase !== 'down') return true;
     var first = !repeat;
-    var n = this.channels.length;
-    switch (k) {
-      case 'up': this.focus = Math.max(0, this.focus - 1); refresh(); return true;
-      case 'down': this.focus = Math.min(n - 1, this.focus + 1); refresh(); return true;
-      case 'chup': this.focus = Math.max(0, this.focus - (LIST_ROWS - 1)); refresh(); return true;
-      case 'chdown': this.focus = Math.min(n - 1, this.focus + (LIST_ROWS - 1)); refresh(); return true;
-      case 'ok':
+    if (k === 'back') { if (first) this.back(); return true; }
+    var page = LIST_ROWS - 1;
+    var step = k === 'up' ? -1 : k === 'down' ? 1 : k === 'chup' ? -page : k === 'chdown' ? page : 0;
+    if (this.column === 'rail') {
+      if (k === 'right') this.column = 'categories';
+      else if (k === 'ok' && first) { this.openSetup(); return true; }
+    } else if (this.column === 'categories') {
+      if (step) {
+        this.catFocus = Math.max(0, Math.min(this.categories.length - 1, this.catFocus + step));
+        this.showCategory(this.catFocus);
+      } else if (k === 'left') this.column = 'rail';
+      else if (k === 'right' || (k === 'ok' && first)) this.column = 'channels';
+    } else {
+      var members = this.categories[this.shownCat].members;
+      if (step) this.focus = Math.max(0, Math.min(members.length - 1, this.focus + step));
+      else if (k === 'left') { this.column = 'categories'; this.catFocus = this.shownCat; }
+      else if (k === 'ok') {
         if (!first) return true;
+        var index = members[this.focus];
         var view = deps.playback.view();
-        if (this.focus === this.currentIndex && view.status !== 'failed' && view.status !== 'idle') {
+        if (index === this.currentIndex && view.status !== 'failed' && view.status !== 'idle') {
           // The channel already on: the list closes and its banner shows.
           this.listOpen = false;
           this.showBanner();
         } else {
-          this.tune(this.focus, t, 'list');
+          this.tune(index, t, 'list');
         }
         return true;
-      case 'back':
-        if (first) this.back();
-        return true;
+      }
     }
+    refresh();
     return true;
   }
 
@@ -857,17 +927,31 @@ export class WatchScreen implements Screen {
     var shownChannel = this.channels[this.currentIndex] || null;
     var html = '';
     if (this.listOpen) {
-      var top = Math.max(0, Math.min(this.focus - Math.floor(LIST_ROWS / 2), this.channels.length - LIST_ROWS));
-      html += '<div class="channel-list"><div class="list-title">Channels · ' + this.channels.length + '</div>';
-      for (var i = top; i < Math.min(this.channels.length, top + LIST_ROWS); i++) {
-        var c = this.channels[i];
-        html += '<div class="channel' + (i === this.focus ? ' focus' : '') + '"><span class="num">' + c.number + '</span><span class="name">' + esc(c.name) + '</span>' +
-          (i === this.currentIndex ? '<span class="on">▶</span>' : '') + '</div>';
+      var cat = this.categories[this.shownCat];
+      var n = cat.members.length;
+      html += '<div class="mtv-list"><div class="mtv-head"><span class="mtv-title">' + esc(cat.name) + '</span><span class="mtv-count">' +
+        n + (n === 1 ? ' channel' : ' channels') + '</span><span class="mtv-clock">' + clock() + '</span></div>';
+      html += '<div class="mtv-rail"><div class="mtv-tile' + (this.column === 'rail' ? ' focus' : '') + '">' + GEAR + '</div><div class="mtv-tile-label">Settings</div></div>';
+      html += '<div class="mtv-cats">';
+      var ct = windowTop(this.catFocus, this.categories.length);
+      for (var c = ct; c < Math.min(this.categories.length, ct + LIST_ROWS); c++) {
+        var focusedCat = this.column === 'categories' && c === this.catFocus;
+        html += '<div class="mtv-row' + (focusedCat ? ' focus' : c === this.shownCat ? ' shown' : '') + '"><span class="mtv-name">' + esc(this.categories[c].name) +
+          '</span><span class="mtv-n">' + this.categories[c].members.length + '</span></div>';
       }
-      html += '<div class="list-hint">▲ ▼ move · OK watch · Back leave</div></div>';
+      html += '</div><div class="mtv-divider"></div><div class="mtv-chans">';
+      var top = windowTop(this.focus, n);
+      for (var i = top; i < Math.min(n, top + LIST_ROWS); i++) {
+        var index = cat.members[i];
+        html += '<div class="mtv-row' + (this.column === 'channels' && i === this.focus ? ' focus' : '') + '"><span class="mtv-mark">' + (index === this.currentIndex ? '▸' : '') +
+          '</span><span class="mtv-num">' + (i + 1) + '</span><span class="mtv-name">' + esc(this.channels[index].name) + '</span></div>';
+      }
+      var hints = this.column === 'channels' ? 'OK: watch • ◀: categories • Back: home'
+        : this.column === 'categories' ? 'OK: open • ◀: settings • Back: home' : 'OK: settings • ▶: categories • Back: home';
+      html += '</div><div class="mtv-hints">' + hints + '</div></div>';
     }
     var failed = view.status === 'failed' && view.channel === shownChannel;
-    if (shownChannel && (now() < this.bannerUntil || failed || view.status === 'connecting')) {
+    if (shownChannel && !this.listOpen && (now() < this.bannerUntil || failed || view.status === 'connecting')) {
       var status = view.channel !== shownChannel ? 'Changing…' : view.message;
       html += '<div class="banner"><span class="num">' + shownChannel.number + '</span><div class="what"><div class="name">' + esc(shownChannel.name) + '</div>' +
         '<div class="group">' + esc(shownChannel.group || '') + '</div><div class="status' + (failed ? ' bad' : '') + '">' + esc(status) + '</div>' +

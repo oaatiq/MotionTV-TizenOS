@@ -182,7 +182,7 @@ async function main() {
   check(afterUp.length === first.length + 1 && /\/live\/probe\/probe\/1\.m3u8/.test(afterUp[afterUp.length - 1]), '▲ zaps to the next channel at once (a lone step)');
 
   await key('Enter', 400);
-  check(/Channels · 3/.test(await text()), 'OK on the picture opens the channel list');
+  check(/\d+ channels?\b/.test(await text()), 'OK on the picture opens the channel list');
   var beforeFocus = (await opened()).length;
   await key('ArrowDown', 1200);
   check((await opened()).length === beforeFocus, 'moving focus in the list tunes nothing');
@@ -203,7 +203,7 @@ async function main() {
   check(afterRun.length - beforeRun <= 2, 'a quick run of steps tunes the first step and the stop channel only (' + (afterRun.length - beforeRun) + ' tunes for 3 steps)');
 
   await remote(BACK, 300);
-  check(/Channels · 3/.test(await text()), 'Back on the picture opens the list');
+  check(/\d+ channels?\b/.test(await text()), 'Back on the picture opens the list');
   await remote(BACK, 500);
   check(/Watch TV/.test(await text()), 'Back in the list returns home');
 

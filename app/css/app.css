@@ -97,3 +97,29 @@ html, body {
 .banner .group { font-size: 28px; color: #b7c2d0; margin-top: 4px; }
 .banner .status { font-size: 30px; margin-top: 10px; }
 .banner .status.bad { color: #ff5c5c; }
+
+/* The channel list, laid out as Android MotionTV's (sizes from its 720p screen, times 1.5). */
+.mtv-list { position: absolute; left: 0; top: 0; width: 1686px; height: 1080px; background: rgba(8, 12, 20, 0.9); }
+.mtv-head { position: absolute; left: 96px; top: 52px; width: 1490px; height: 90px; white-space: nowrap; }
+.mtv-title { font-size: 57px; font-weight: bold; }
+.mtv-count { font-size: 38px; color: #b7c2d0; margin-left: 32px; }
+.mtv-clock { position: absolute; right: 0; top: 0; font-size: 66px; font-weight: bold; }
+.mtv-rail { position: absolute; left: 126px; top: 168px; width: 100px; text-align: center; }
+.mtv-tile { width: 100px; height: 100px; border-radius: 18px; background: #1e2a3a; border: 3px solid transparent; box-sizing: border-box; }
+.mtv-tile svg { width: 48px; height: 48px; margin-top: 23px; fill: #ffffff; }
+.mtv-tile.focus { background: #2ec4f3; border-color: #ffffff; }
+.mtv-tile.focus svg { fill: #00131c; }
+.mtv-tile-label { font-size: 30px; color: #b7c2d0; margin-top: 10px; }
+.mtv-cats { position: absolute; left: 285px; top: 165px; width: 500px; }
+.mtv-divider { position: absolute; left: 814px; top: 165px; width: 3px; height: 768px; background: rgba(255, 255, 255, 0.1); }
+.mtv-chans { position: absolute; left: 846px; top: 165px; width: 742px; }
+.mtv-row { display: flex; align-items: center; height: 90px; margin-bottom: 6px; padding: 0 30px; border-radius: 18px; box-sizing: border-box; font-size: 36px; }
+.mtv-chans .mtv-row { font-size: 40px; }
+.mtv-row .mtv-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mtv-row .mtv-n { color: #b7c2d0; margin-left: 20px; }
+.mtv-row.shown { background: #1e2a3a; font-weight: bold; }
+.mtv-row.focus { background: #2ec4f3; color: #00131c; }
+.mtv-row.focus .mtv-n { color: #00131c; }
+.mtv-mark { width: 28px; font-size: 24px; }
+.mtv-num { width: 110px; font-weight: bold; }
+.mtv-hints { position: absolute; left: 96px; bottom: 52px; font-size: 38px; color: #b7c2d0; }
