@@ -12,6 +12,8 @@
 <div id="root"></div>
 <!-- The waiting dots, kept out of #root so that a redraw never restarts their animation. -->
 <div id="busy"><div class="card"><div class="busy-icon"></div><div class="dots"><i></i><i></i><i></i></div><div class="busy-text"></div></div></div>
+<!-- The calibration clock (Setup), also out of #root: it is redrawn every frame while it is on. -->
+<div id="calib"></div>
 <!-- Samsung's TV web APIs (AVPlay, product info, network). Absent in a desktop browser. -->
 <script src="$WEBAPIS/webapis/webapis.js"></script>
 <script src="js/build-info.js"></script>

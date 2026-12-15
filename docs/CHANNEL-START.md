@@ -187,6 +187,8 @@ start takes 2.2 to 3.8 s.
   the same direction. Drop the preload if the viewer stays more than about 15 s. Preload once per
   change, never on focus in the list.
   - Cost: one burst of about 4 segments per change, about 1 to 10 MB depending on the channel.
+  - Changed on 2026-12-15: the preload starts at the first playback report, and Setup can also have
+    it after a channel picked from the list. See step 3.
 - **Only where the provider allows two connections:**
   - M3U links;
   - Xtream accounts whose `max_connections` is 2 or more.
@@ -202,9 +204,70 @@ start takes 2.2 to 3.8 s.
 **Result:** CH+ and CH− in about 1 s to a moving picture. A channel picked from the list, or the
 first change of a run, still takes about 3 s, as before.
 
+### Step 3: preload sooner, measure the visible picture (2026-12-15, not yet measured on the TV)
+
+An assessment of 2026-12-15 checked the code against these measurements and named the gaps. This
+step does what can be done without the TV. Every value below is a judgment until the TV measures it.
+
+- **The preload starts at the first playback report.** Before, it waited for the play time to move,
+  about 0.5 s later, or for a full second. A viewer who zaps again within about 1.5 s of a picture
+  now finds the next channel further along, or ready. The 15 s limit, the 120 MB memory rule, the
+  provider rule and `PREBUFFER_MODE` are unchanged.
+- **The playing channel comes first.** Starting the preload earlier puts its burst of segments
+  against a channel that holds only 1 s of video. So:
+  - a stall of the playing channel that begins within 10 s of the preload's start lets the preload go
+    at once, freeing the connection;
+  - after two such stalls, or one freeze of the picture as the preload starts, nothing more is loaded
+    in advance until the app starts again, or until the setting is changed in Setup;
+  - Setup shows when that has happened.
+
+  This is also the automatic fallback for older TVs. The second player froze the first on the test
+  TV without `PREBUFFER_MODE`; a TV that accepts the property but freezes all the same stops
+  preloading after the first freeze.
+- **After a channel picked from the list (opt-in).** Setup → *Next channel in advance* now cycles
+  through off, while zapping (the default) and *while zapping, and after a channel picked from the
+  list*. With the last, a channel chosen any other way than CH+ or CH− gets its neighbour loaded:
+  the list, entering Watch, coming back to the app, OK on a failed channel, the way out of a channel
+  not on. The neighbour is the next one in the direction of the last zap, CH+ until there was one.
+  This makes the first CH+ or CH− after a pick quick. The pick itself still starts from nothing.
+  - The provider rule still applies: M3U links, and Xtream accounts with two free screens.
+  - Off by default: it opens a second connection the owner's rule did not allow
+    (TEST-PROTOCOL.md section 7a).
+- **The visible picture, measured.** Setup → *Calibration clock* shows the time to the millisecond
+  at the top left of Watch, redrawn every frame. Film the screen, read the clock in the first frame
+  with the banner and in the first frame with the new picture, and `npm run summary` matches each
+  reading to its tune and gives the time from the key to the visible picture, P50 and P95.
+  The procedure is in TEST-PROTOCOL.md section 7.
+- **The summary gives P50 and P95** for each kind of change (loaded in advance, from nothing, picked
+  from the list, startup) and each step of a tune, and the stalls per start buffer, with those that
+  began while the next channel loaded. The tune records now keep the buffers used and when the next
+  channel started loading.
+
+**Not changed, on purpose:**
+
+- **The 1 s start buffer** stays the default and the 3 s resume buffer stays. A shorter start buffer
+  is not offered: the app sets the buffer in whole seconds (`PLAYER_BUFFER_SIZE_IN_SECOND`), and how
+  often a channel would stall with less has not been measured on weak Wi-Fi or the distant servers.
+- **The two players** stay as they are. The preloaded switch is already close to the target.
+- **No HLS fallback or cache of known formats.** Android MotionTV needs them because ExoPlayer must be
+  told whether an address is HLS. Here AVPlay is given the address as the playlist has it, and an
+  Xtream account's format is chosen once, at sign-in, as on Android. There is no wrong attempt to
+  avoid. A cache would be worth adding only if the TV shows AVPlay failing on HLS addresses without
+  `.m3u8`.
+- **Connections and DNS.** AVPlay keeps no connections between channels, and the app cannot hand it
+  any. Whether resolving the server's name or reading the playlist from the app first shortens a
+  start is a question for the TV, not something to build first.
+
+**What to expect, and what to measure.** For a preloaded CH+ or CH−, about 0.5 s to the first
+playback report and about 1 s to a moving picture, as measured in step 2. For a channel from nothing,
+2 to 3.5 s, and more on slow servers: the server's latency sets the floor. The calibration will say how
+far the visible picture is from either. The test matrix is in TEST-PROTOCOL.md section 7b.
+
 ## Not established
 
 - A side-by-side figure for Android: its "Picture in" times were not measured on these channels.
 - How long the first visible frame comes after "picture moving".
 - Whether `PREBUFFER_MODE` behaves the same on 2018 to 2020 models (Tizen 4 to 5.5).
 - The preload with an Xtream account that allows two screens: none was available.
+- Whether the earlier preload (step 3) ever stalls the playing channel, and on which servers.
+- How far the calibration clock's own frame is from the screen: one or two frames is expected.

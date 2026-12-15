@@ -33,6 +33,24 @@ Not verified on the TV:
 
 Xtream's `JSON.parse` of the full channel list still runs in one go; removing that needs a Web Worker.
 
+## Update: quicker first zaps, and the visible picture measured (2026-12-15)
+
+After an assessment of the switch times against the code, three changes, none yet measured on the TV
+(CHANNEL-START.md, step 3):
+
+- the next channel starts loading at the first playback report, about 0.5 s sooner;
+- a stall or freeze of the playing channel while the next one loads lets it go, and two stalls or
+  one freeze stop preloading until the app restarts: the automatic fallback for TVs where the second
+  player hurts the first;
+- an opt-in third value of *Next channel in advance* also loads the neighbour after a channel picked
+  from the list, so that the first CH+ or CH− after it is quick.
+
+For phase 2, Setup's *Calibration clock* and `npm run summary` give the time from the key to the
+visible picture, P50 and P95, from a film of the screen (TEST-PROTOCOL.md sections 7 and 7b).
+
+**Not verified on the TV:** all three changes, the clock's legibility on film, and the stall rules
+while a preload loads.
+
 ## Update: playback follows Android MotionTV (2026-12-14)
 
 Recovery, buffering and the zapping screen now follow FluxTV (Android MotionTV), whose values are in

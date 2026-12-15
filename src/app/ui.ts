@@ -11,7 +11,7 @@
 // Moving the focus never changes what plays; only OK does.
 
 import { Key } from '../platform/keys';
-import { now } from '../platform/clock';
+import { now, utcClockText } from '../platform/clock';
 import { StepRun, HeldZapPace, stepFrom, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from '../core/steps';
 import { loginFromParts, serverLabel } from '../core/xtream';
 import { redact, safeTarget } from '../core/redact';
@@ -116,6 +116,31 @@ export function setBusy(on: boolean, text: string, icon?: string): void {
     busyEl.className = cls;
     busyClass = cls;
   }
+}
+
+var calibEl: HTMLElement | null = null;
+var calibOn = false;
+
+/**
+ * The calibration clock: the wall clock (UTC) to the millisecond in a corner, drawn every frame while
+ * Watch is on screen and Setup has it on. On a film of the screen, the first frame with the new
+ * channel's picture says when it was seen, on the clock the tune records keep (timing.selectedWallMs);
+ * the time it shows is when the page drew that frame, a frame or two before it reached the screen.
+ */
+export function setCalibrationClock(on: boolean): void {
+  if (!calibEl) calibEl = document.getElementById('calib');
+  if (!calibEl || on === calibOn) return;
+  calibOn = on;
+  calibEl.className = on ? 'on' : '';
+  if (!on) return;
+  var el = calibEl;
+  function frame(): void {
+    if (!calibOn) return;
+    el.textContent = utcClockText(Date.now());
+    if (window.requestAnimationFrame) window.requestAnimationFrame(frame);
+    else setTimeout(frame, 16);
+  }
+  frame();
 }
 
 /** Draws again soon; many changes in a row draw once. */
@@ -364,10 +389,22 @@ export class SetupScreen implements Screen {
       refresh();
     } });
     var support = deps.playback.preloadSupport();
+    var paused = deps.playback.preloadPaused();
+    var when = s.preloadAfterPick ? 'while zapping, and after a channel picked from the list' : 'while zapping with CH+ and CH−';
     var where = !secondConnectionAllowed() ? 'not with this provider: one connection only'
-      : support === false ? 'not on this TV: one player' : 'while zapping with CH+ and CH−';
+      : support === false ? 'not on this TV: one player' : paused ? 'paused until the app restarts: ' + paused : when;
     rows.push({ kind: 'field', label: 'Next channel in advance', value: s.preloadNext ? 'on, ' + where : 'off: one connection at a time', ok: function () {
-      update({ preloadNext: !settings().preloadNext });
+      // Off, then while zapping (the default), then also after a pick from the list (opt-in), then off.
+      var was = settings();
+      if (!was.preloadNext) update({ preloadNext: true, preloadAfterPick: false });
+      else if (!was.preloadAfterPick) update({ preloadAfterPick: true });
+      else update({ preloadNext: false, preloadAfterPick: false });
+      deps.playback.preloadAgain();
+      self.build();
+      refresh();
+    } });
+    rows.push({ kind: 'field', label: 'Calibration clock', value: s.calibrationClock ? 'on: the time to the ms, top left of Watch, for filming' : 'off', ok: function () {
+      update({ calibrationClock: !settings().calibrationClock });
       self.build();
       refresh();
     } });
@@ -781,6 +818,8 @@ export class WatchScreen implements Screen {
   private pendingPlay: Channel | null = null;
   /** Counts provider changes, so that a list fetched for the previous provider is never applied. */
   private generation = 0;
+  /** The way the viewer last zapped (1: CH+, -1: CH−): the neighbour loaded after a pick from the list. */
+  private lastDirection = 1;
   /** The channel last handed to the player, and the one before it: the way back from a channel not on. */
   private playedIndex = -1;
   private previousIndex = -1;
@@ -816,6 +855,7 @@ export class WatchScreen implements Screen {
     clearInterval(this.clockTimer);
     this.clockTimer = setInterval(function () { refresh(); }, 15000);
     this.listOpen = false;
+    setCalibrationClock(settings().calibrationClock);
     deps.playback.entered();
     if (!this.loaded) this.load();
     else if (this.channels.length) this.tune(this.currentIndex >= 0 ? this.currentIndex : 0, now(), 'start');
@@ -829,6 +869,7 @@ export class WatchScreen implements Screen {
     clearTimeout(this.okWatchdog);
     this.pendingPlay = null;
     setBusy(false, '');
+    setCalibrationClock(false);
     deps.playback.stop('left Watch');
   }
 
@@ -912,8 +953,10 @@ export class WatchScreen implements Screen {
     this.currentIndex = index;
     this.listOpen = false;
     var channel = this.channels[index];
-    // Zapping: the next channel the same way is loaded in advance once this one plays.
-    var next = direction ? this.channels[stepFrom(this.channels.length, index, direction)] : null;
+    // Zapping: the next channel the same way is loaded in advance once this one plays. A channel chosen
+    // another way gets its neighbour in the last zap's direction, when Setup asks for it.
+    var way = direction || (settings().preloadAfterPick ? this.lastDirection : 0);
+    var next = way && this.channels.length > 1 ? this.channels[stepFrom(this.channels.length, index, way)] : null;
     this.pendingPlay = channel;
     this.bannerUntil = now() + BANNER_MS;
     clearTimeout(this.bannerTimer);
@@ -943,6 +986,7 @@ export class WatchScreen implements Screen {
 
   private zap(direction: number, repeat: boolean, t: number): void {
     if (!this.channels.length) return;
+    this.lastDirection = direction;
     if (!repeat) {
       this.pace.pressed(t);
       this.step(direction, false, t);

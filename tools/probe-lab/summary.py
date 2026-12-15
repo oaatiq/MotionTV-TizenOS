@@ -3,15 +3,30 @@
 
     python3 tools/probe-lab/summary.py                       # every file in results/
     python3 tools/probe-lab/summary.py results/a.jsonl ...   # chosen files
+    python3 tools/probe-lab/summary.py --calibration film.csv results/a.jsonl
 
 It prints, per TV and per packaging variant (build access): the device inventory, the latest result of
-every test case, a suggested CORS grade, and the tune times. Every export holds all of a TV's records,
-so records repeated across exports are counted once. The suggested grade follows the test plan's rule;
-the decision stays with the people reviewing it.
+every test case, a suggested CORS grade, and the tune times: P50 and P95 for each kind of change
+(loaded in advance, from nothing, picked from the list...), for each step of a tune, and for each start
+buffer, with the stalls of what was watched. Every export holds all of a TV's records, so records
+repeated across exports are counted once. The suggested grade follows the test plan's rule; the
+decision stays with the people reviewing it.
+
+Calibration (docs/TEST-PROTOCOL.md, section 7): a CSV read off a film of the screen with the app's
+calibration clock on, one row per change of channel, with the clock as it reads in the first frame
+that shows the banner, and in the first frame that shows the new channel's picture:
+
+    banner,picture
+    18:02:11.482,18:02:12.517
+
+Each row is matched to the tune whose selection was within a second of its banner; it gives the time
+from the selection to the visible picture, and from AVPlay's first playback report to it. Without
+--calibration, results/calibration.csv is read when it is there.
 """
 
 import glob
 import json
+import math
 import os
 import sys
 from collections import OrderedDict
@@ -37,10 +52,11 @@ def read(paths):
 
 
 def percentile(values, p):
+    """The nearest-rank percentile: the smallest value with at least p % of the values at or below it."""
     if not values:
         return None
     s = sorted(values)
-    k = max(0, min(len(s) - 1, int(round(p / 100.0 * len(s) + 0.5)) - 1))
+    k = max(0, min(len(s) - 1, int(math.ceil(p / 100.0 * len(s))) - 1))
     return s[k]
 
 
@@ -54,6 +70,159 @@ def median(values):
 
 def fmt(v):
     return "—" if v is None else str(v)
+
+
+def p50_p95(values):
+    """"P50 / P95" in ms, or "—" with no values. Under 20 values, P95 is the largest or close to it."""
+    values = [v for v in values if v is not None]
+    if not values:
+        return "—"
+    return "%s / %s" % (median(values), percentile(values, 95))
+
+
+def timing(t, key):
+    return (t.get("timing") or {}).get(key)
+
+
+ZAPS = ("switch", "switch-run")
+DAY_MS = 86400000
+
+
+def kind_of(t):
+    """What kind of start a played tune was, for the tables; None for a tune the app made on its own."""
+    reason = timing(t, "reason")
+    if t.get("startupMs") is not None:
+        return "Startup (first channel in Watch)"
+    if t.get("channelSwitchMs") is None:
+        return None
+    if timing(t, "preload"):
+        return "CH+/CH−, loaded in advance"
+    if reason in ZAPS:
+        return "CH+/CH−, from nothing"
+    if reason == "list":
+        return "Picked from the list"
+    return "Other choice (OK on a failed channel, way out, back in the app)"
+
+
+KINDS = ("CH+/CH−, loaded in advance", "CH+/CH−, from nothing", "Picked from the list", "Startup (first channel in Watch)",
+         "Other choice (OK on a failed channel, way out, back in the app)")
+
+
+def selection_ms(t):
+    return t.get("startupMs") if t.get("startupMs") is not None else t.get("channelSwitchMs")
+
+
+def buffer_label(play):
+    return "the TV's default" if play is None else "%s s" % play
+
+
+def time_of_day(text):
+    """"18:02:11.482" as ms since midnight; None when it is not a time."""
+    try:
+        hms, _, frac = text.strip().partition(".")
+        h, m, sec = [int(x) for x in hms.split(":")]
+        ms = int((frac + "000")[:3]) if frac else 0
+        return ((h * 60 + m) * 60 + sec) * 1000 + ms
+    except (ValueError, AttributeError):
+        return None
+
+
+def day_diff(a, b):
+    """a − b in ms, both times of day, across midnight when nearer."""
+    d = (a - b) % DAY_MS
+    return d - DAY_MS if d > DAY_MS // 2 else d
+
+
+def read_calibration(path):
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f):
+            cells = [c.strip() for c in line.split(",")]
+            if len(cells) < 2 or (n == 0 and cells[0].lower() == "banner"):
+                continue
+            banner, picture = time_of_day(cells[0]), time_of_day(cells[1])
+            if banner is not None and picture is not None:
+                rows.append((banner, picture))
+    return rows
+
+
+def calibrate(rows, tunes):
+    """Each filmed change matched to its tune: (tune, selection → visible ms, first report → visible ms); and the rows not matched."""
+    matched, unmatched = [], 0
+    candidates = [t for t in tunes if timing(t, "selectedWallMs") is not None and timing(t, "firstReportWallMs") is not None]
+    for banner, picture in rows:
+        near = [t for t in candidates if abs(day_diff(banner, timing(t, "selectedWallMs") % DAY_MS)) <= 1000]
+        if len(near) != 1:
+            unmatched += 1
+            continue
+        t = near[0]
+        matched.append((t, day_diff(picture, timing(t, "selectedWallMs") % DAY_MS), day_diff(picture, timing(t, "firstReportWallMs") % DAY_MS)))
+    return matched, unmatched
+
+
+def print_tune_tables(tunes, watched, calibration):
+    played = [t for t in tunes if t.get("playbackSucceeded") is True]
+    by_kind = OrderedDict((k, []) for k in KINDS)
+    for t in played:
+        k = kind_of(t)
+        if k:
+            by_kind[k].append(t)
+    print("\n**Times to AVPlay's first playback report, P50 / P95 in ms.** Steps are counted from the tune "
+          "(the channel handed to AVPlay); the selection is the key press.\n")
+    print("| Kind | n | Selection → first report | Close previous | prepareAsync done | First report | Play time moving |")
+    print("|---|---|---|---|---|---|---|")
+    for k, rows in by_kind.items():
+        if not rows:
+            continue
+        print("| %s | %d | %s | %s | %s | %s | %s |" % (
+            k, len(rows), p50_p95([selection_ms(t) for t in rows]), p50_p95([timing(t, "closePreviousMs") for t in rows]),
+            p50_p95([timing(t, "preparedMs") for t in rows]), p50_p95([timing(t, "firstPlaytimeMs") for t in rows]),
+            p50_p95([timing(t, "playtimeAdvancedMs") for t in rows])))
+
+    buffers = OrderedDict()
+    for t in played:
+        b = timing(t, "buffer")
+        if timing(t, "reason") is None or "buffer" not in (t.get("timing") or {}):
+            continue
+        buffers.setdefault(b.get("play") if b else None, []).append(t)
+    stability = OrderedDict()
+    for w in watched:
+        if "startBufferS" in w:
+            stability.setdefault(w.get("startBufferS"), []).append(w)
+    if buffers or stability:
+        print("\n**By start buffer.** Starts from nothing (not loaded in advance), and the stalls of what was watched.\n")
+        print("| Start buffer | Starts | Selection → first report | Watched | Stalls | Stalls per hour | Rebuffering | Stalls while the next channel loaded |")
+        print("|---|---|---|---|---|---|---|---|")
+        for play in sorted(set(list(buffers.keys()) + list(stability.keys())), key=lambda v: (v is None, v)):
+            starts = [t for t in buffers.get(play, []) if not timing(t, "preload") and kind_of(t)]
+            ws = stability.get(play, [])
+            watched_ms = sum(w.get("watchedMs") or 0 for w in ws)
+            stalls = sum(w.get("rebuffers") or 0 for w in ws)
+            rebuffer_ms = sum(w.get("rebufferMs") or 0 for w in ws)
+            loading = sum(w.get("stallsWhileLoadingNext") or 0 for w in ws)
+            hours = watched_ms / 3600000.0
+            print("| %s | %d | %s | %s | %d | %s | %s | %d |" % (
+                buffer_label(play), len(starts), p50_p95([selection_ms(t) for t in starts]),
+                "%.1f min" % (watched_ms / 60000.0) if ws else "—", stalls,
+                "%.1f" % (stalls / hours) if hours > 0 else "—",
+                "%.2f %%" % (100.0 * rebuffer_ms / watched_ms) if watched_ms else "—", loading))
+
+    if calibration is not None:
+        matched, unmatched = calibrate(calibration, played)
+        print("\n**Calibration: the visible picture, from a film of the calibration clock.** %d change(s) matched, %d not "
+              "(no tune, or more than one, within 1 s of the banner)." % (len(matched), unmatched))
+        if matched:
+            print("The clock shows when the page drew the frame, a frame or two before it was on screen: these are early by that much at most.\n")
+            print("| Kind | n | Selection → visible picture | First report → visible picture |")
+            print("|---|---|---|---|")
+            groups = OrderedDict((k, []) for k in KINDS)
+            groups["Tunes the app made on its own"] = []
+            for t, visible, offset in matched:
+                groups[kind_of(t) or "Tunes the app made on its own"].append((visible, offset))
+            for k, rows in groups.items():
+                if rows:
+                    print("| %s | %d | %s | %s |" % (k, len(rows), p50_p95([r[0] for r in rows]), p50_p95([r[1] for r in rows])))
+            print("| **All** | %d | %s | %s |" % (len(matched), p50_p95([m[1] for m in matched]), p50_p95([m[2] for m in matched])))
 
 
 def cors_grade(latest):
@@ -74,18 +243,37 @@ def cors_grade(latest):
 
 
 def main():
-    paths = sys.argv[1:] or sorted(glob.glob(os.path.join(HERE, "results", "*.jsonl")))
+    args = sys.argv[1:]
+    calibration_path = None
+    if "--calibration" in args:
+        at = args.index("--calibration")
+        if at + 1 >= len(args):
+            print("--calibration needs a CSV file.")
+            return 2
+        calibration_path = args[at + 1]
+        del args[at:at + 2]
+    else:
+        default = os.path.join(HERE, "results", "calibration.csv")
+        if os.path.exists(default):
+            calibration_path = default
+    paths = args or sorted(glob.glob(os.path.join(HERE, "results", "*.jsonl")))
     if not paths:
         print("No results: export from the app (Results and export) with the lab running.")
         return 1
     records = read(paths)
+    calibration = read_calibration(calibration_path) if calibration_path else None
     groups = OrderedDict()
     devices = {}
+    watched = {}
     for r in records:
         kind = r.get("kind")
         if kind == "device":
             s = r.get("summary") or {}
             devices[s.get("tvModel")] = r
+            continue
+        if kind == "watched":
+            # Earlier versions named neither the TV nor the buffer in these: the stability table leaves them out.
+            watched.setdefault(r.get("tvModel") or "unknown TV", []).append(r)
             continue
         if kind not in ("test", "tune"):
             continue
@@ -137,6 +325,7 @@ def main():
                 codes[t.get("errorCode")] = codes.get(t.get("errorCode"), 0) + 1
             if codes:
                 print("Failure codes: " + ", ".join("%s × %d" % (k, n) for k, n in sorted(codes.items(), key=lambda x: -x[1])))
+            print_tune_tables(tunes, watched.get(model, []), calibration)
             print("\nThese times end at AVPlay's first playback report, not a confirmed visible frame; see docs/TEST-PROTOCOL.md.\n")
     return 0
 

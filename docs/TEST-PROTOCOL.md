@@ -177,6 +177,30 @@ together at high frame rate, and count the frames from the key press to the firs
 the new channel. Compare that with the recorded time for the same tune, on both TVs and for both HLS
 and `.ts` streams.
 
+The calibration clock does the counting. Setup → *Calibration clock* shows the UTC time to the
+millisecond at the top left of *Watch*, redrawn every frame, on the clock the tune records keep
+(`timing.selectedWallMs`, `timing.firstReportWallMs`):
+
+1. Turn the clock on, enter *Watch*, and film the whole screen at 120 fps or more, with a short
+   exposure so that the digits are sharp.
+2. Change channel as the case asks (section 7b). Leave at least 3 s between changes.
+3. For each change, read the clock in two frames: the first that shows the new banner, and the first
+   that shows the new channel's picture. After a quick run of presses, read the banner of the last.
+4. Write them to `tools/probe-lab/results/calibration.csv`, one change per line:
+
+   ```
+   banner,picture
+   18:02:11.482,18:02:12.517
+   ```
+
+5. Export the records, and run `npm run summary`. Each line is matched to the tune selected within a
+   second of its banner. The summary gives, per kind of change, P50 and P95 from the selection to the
+   visible picture, and from the first playback report to it.
+
+The clock shows when the page drew its frame, a frame or two before that frame is on screen, so the
+results are early by that much at most. The clock's own redraws are the only extra work: turn it off
+for every other test.
+
 **Start buffer.** The default is 1 s before a channel starts and 3 s before it plays on after a
 stall (`setBufferingParam`, for play and for resume), after the measurements in CHANNEL-START.md.
 Setup → *AVPlay start buffer* cycles through 1 s, 2 s, 5 s and the TV's default; resuming always
@@ -207,20 +231,57 @@ which this work could not open itself. Only the TVs can confirm playback.
 provider connection the viewer didn't ask for. The owner changed it so that zapping can be fast. Now
 the app may load one channel in advance, on AVPlay's second player, only:
 
-- **While zapping.** It loads after CH+ or CH−, once the new channel plays, and only the next channel
-  in the same direction: one per change, never on focus in the list, never for a channel picked from
-  the list.
+- **While zapping.** It loads after CH+ or CH−, from the new channel's first playback report, and only
+  the next channel in the same direction: one per change, never on focus in the list.
+- **After a channel picked from the list, only if Setup asks (added 2026-12-15).** The setting's third
+  value, *while zapping, and after a channel picked from the list*, also loads the neighbour of a
+  channel chosen another way: from the list, on entering *Watch*, on coming back to the app, or with OK
+  on a failed channel. It is the next one in the last zap's direction, CH+ until there was one. Off by
+  default.
 - **For 15 s at most.** It is let go after that, or as soon as another channel is chosen.
 - **With `PREBUFFER_MODE`.** It loads without taking the decoder. A TV that refuses it keeps one
   player.
 - **Where the provider allows two connections.** That means an M3U link, or an Xtream account whose
   last sign-in allowed two screens or more, with two free. An account not yet seen gets none.
 - **With 120 MB of memory free,** where the TV says.
+- **While the playing channel holds (added 2026-12-15).** A stall of the playing channel that begins
+  within 10 s of the preload's start lets the preload go at once. After two such stalls, or one freeze
+  of the picture as a preload starts, nothing more is loaded in advance until the app starts again or
+  the setting is changed. Setup says so, and the log records each one.
 - **When Setup allows it.** Setup → *Next channel in advance* turns it off: one connection at a time.
 
-A tune that used it records `timing.preload` (how long it was held, and whether it was ready). Compare
-switch times with the setting on and off on the same channels, and watch the playing channel's stalls
-while a preload loads.
+A tune that used it records `timing.preload` (how long it was held, and whether it was ready); a tune
+that started one records `timing.nextLoadStartedMs`. Compare switch times with the setting on and off
+on the same channels, and watch the playing channel's stalls while a preload loads: each `watched`
+record counts them (`stallsWhileLoadingNext`), and the summary adds them up per start buffer.
+
+## 7b. Switch-time validation (added 2026-12-15)
+
+The target is a range, not a figure: about 0.5 to 1 s to the visible picture for a channel loaded in
+advance, and 1.5 to 3 s or more for one from nothing, depending on the server. Report each as P50 and
+P95 of **selection to visible picture** (the calibration above), with P50 and P95 of `prepareAsync`,
+`play()` and the first playback report beside it. `npm run summary` prints them.
+
+Run 20 to 30 changes for each line below, on the Tizen 6.0 TV and a newer one, and on a 2018 to 2020
+TV when one is available:
+
+| Case | How |
+|---|---|
+| CH+/CH−, loaded in advance | Zap, waiting 3 to 8 s on each channel |
+| CH+/CH−, from nothing | The setting off, or the first change after entering *Watch* |
+| Picked from the list | OK in the list, with the setting on each of its three values |
+| Stream kinds | M3U HLS, MPEG-TS, Xtream (`.ts` and `.m3u8`), HTTP and HTTPS |
+| Networks | Strong Wi-Fi, weak Wi-Fi (far from the router), Ethernet |
+| Servers | A CDN (CloudFront, Samsung TV Plus) and a distant origin (the Maroc channels) |
+| Start buffer | 1 s and 2 s, on the same channels |
+
+**Stability, for each start buffer and network:** ten minutes on each of five channels, zapping now
+and then. Report stalls per hour, the share of time spent rebuffering, and the stalls that began
+while the next channel loaded. A start buffer under 1 s is not offered, and should not be, until
+this shows 1 s holding on weak Wi-Fi and the distant servers.
+
+**Older TVs:** check in the log that the TV kept two players (`AVPlay: two players`) and that no
+preload stopped for a freeze. A TV that froze is reported with its model and firmware.
 
 **Asking the provider why a channel did not start (added 2026-12-14).** The owner asked for Android
 MotionTV's error messages. They need the HTTP status, and AVPlay does not give it: it reports a 403,

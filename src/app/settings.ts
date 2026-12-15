@@ -25,6 +25,17 @@ export interface Settings {
    * the provider allows a second connection. Off: one connection at a time, always.
    */
   preloadNext: boolean;
+  /**
+   * With preloadNext: also after a channel chosen another way (the list, entering Watch, coming back to
+   * the app), load its neighbour in the direction of the last zap (CH+ until there was one), so that the
+   * first CH+ or CH− is quick too. Off by default: the owner's rule loads only while zapping.
+   */
+  preloadAfterPick: boolean;
+  /**
+   * Shows the time to the millisecond in a corner of Watch, for filming the screen: the frame where the
+   * new channel's picture first shows gives the time it was seen (TEST-PROTOCOL.md, calibration).
+   */
+  calibrationClock: boolean;
   /** The lab server on the same network, e.g. http://192.168.1.20:8765; empty for none. */
   labUrl: string;
   /** A public HLS stream for the AVPlay check that needs no provider. */
@@ -45,6 +56,8 @@ export var DEFAULTS: Settings = {
   xtreamFormat: 'auto',
   startBufferSeconds: START_BUFFER_S,
   preloadNext: true,
+  preloadAfterPick: false,
+  calibrationClock: false,
   labUrl: '',
   // Apple's long-standing HLS example: H.264 and AAC in MPEG-TS segments.
   referenceUrl: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8',

@@ -18,6 +18,22 @@ export function sinceNavigationStart(t: number): number | null {
   return hasPerformance ? Math.round(t) : null;
 }
 
+/** The wall clock, in ms since 1970, when the monotonic clock read [t]. */
+export function wallMsAt(t: number): number {
+  return Date.now() - (now() - t);
+}
+
+/** "13:04:05.123": the UTC time of day at [ms] since 1970, as the calibration clock shows it. */
+export function utcClockText(ms: number): string {
+  var d = new Date(ms);
+  var milli = d.getUTCMilliseconds();
+  return two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()) + ':' + two(d.getUTCSeconds()) + '.' + (milli < 10 ? '00' : milli < 100 ? '0' : '') + milli;
+}
+
+function two(n: number): string {
+  return n < 10 ? '0' + n : String(n);
+}
+
 export function wallTime(): string {
   return new Date().toISOString();
 }

@@ -436,6 +436,11 @@ export class AvPlayer {
     }, 0);
   }
 
+  /** Lets go of the channel loaded in advance, if any, freeing its connection: the playing channel needs it. */
+  cancelPreload(reason: string): void {
+    this.dropPreload(reason);
+  }
+
   /** Lets go of the preload, if any, and closes its player. */
   private dropPreload(reason: string): void {
     var p = this.preloaded;

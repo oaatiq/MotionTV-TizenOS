@@ -21,8 +21,10 @@ function FakePlayer() {
   this.tunes = [];
   this.stops = 0;
   this.preloads = [];
+  this.cancels = [];
 }
 FakePlayer.prototype.preload = function (settings) { this.preloads.push(settings.url); return true; };
+FakePlayer.prototype.cancelPreload = function (reason) { this.cancels.push(reason); };
 FakePlayer.prototype.canPreload = function () { return true; };
 FakePlayer.prototype.tune = function (settings, sink) {
   var tune = { id: this.tunes.length + 1, url: settings.url, buffer: settings.buffer, sink: sink, at: clock.t };
@@ -344,24 +346,136 @@ var NEXT = {
   }
 };
 
-test('while zapping, the next channel is loaded in advance once the one on plays, and only once', function () {
+test('while zapping, the next channel is loaded in advance at the first playback report, and only once', function () {
   var s = setup();
   try {
     s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    say(s.player, 'buffering-start');
+    advance(2000);
+    assert.deepEqual(s.player.preloads, [], 'not before the first report');
     say(s.player, 'playtime', 0);
-    assert.deepEqual(s.player.preloads, [], 'not before the picture moves');
+    assert.deepEqual(s.player.preloads, [], "not from inside AVPlay's own callback");
+    advance(0);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8'], 'on the next turn, before the play time moves');
     plays(s.player, 3000);
     assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8']);
   } finally { done(); }
 });
 
-test('a play time that never moves still gets the next channel loaded, a second after the first report', function () {
+test('a play time that never moves gets the next channel loaded all the same', function () {
   var s = setup();
   try {
     s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
     say(s.player, 'playtime', 0);
     advance(2000);
     assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8']);
+  } finally { done(); }
+});
+
+test('a channel that fails at once after its first report gets nothing loaded', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    say(s.player, 'playtime', 0);
+    say(s.player, 'error', { stage: 'playback', code: 'PLAYER_ERROR_CONNECTION_FAILED', detail: 'x' });
+    advance(0);
+    assert.deepEqual(s.player.preloads, []);
+  } finally { done(); }
+});
+
+test('a stall while the next channel loads lets it go; a second one stops loading in advance until Setup allows it again', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 2000);
+    assert.equal(s.player.preloads.length, 1);
+    say(s.player, 'buffering-start');
+    assert.equal(s.player.cancels.length, 1, 'the next channel is let go at once');
+    assert.equal(s.playback.preloadPaused(), null, 'one stall does not stop it');
+    say(s.player, 'buffering-complete');
+    plays(s.player, 1000);
+
+    s.playback.play(NEXT, clock.t, 'switch', null, CHANNEL);
+    plays(s.player, 2000);
+    assert.equal(s.player.preloads.length, 2);
+    say(s.player, 'buffering-start');
+    assert.equal(s.player.cancels.length, 2);
+    assert.match(s.playback.preloadPaused(), /stalled 2 times/);
+    say(s.player, 'buffering-complete');
+    plays(s.player, 1000);
+
+    s.playback.play(CHANNEL, clock.t, 'switch', null, NEXT);
+    plays(s.player, 3000);
+    assert.equal(s.player.preloads.length, 2, 'nothing more is loaded in advance');
+
+    s.playback.preloadAgain();
+    assert.equal(s.playback.preloadPaused(), null);
+    s.playback.play(NEXT, clock.t, 'switch', null, CHANNEL);
+    plays(s.player, 3000);
+    assert.equal(s.player.preloads.length, 3, 'loaded again once Setup allows it');
+  } finally { done(); }
+});
+
+test('once a stall has let the next channel go, a second stall of the same channel is not put down to it', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 2000);
+    say(s.player, 'buffering-start');
+    say(s.player, 'buffering-complete');
+    plays(s.player, 1000);
+    say(s.player, 'buffering-start');
+    assert.equal(s.player.cancels.length, 1);
+    assert.equal(s.playback.preloadPaused(), null);
+    say(s.player, 'buffering-complete');
+    plays(s.player, 1000);
+    s.playback.play(NEXT, clock.t, 'list', null, null);
+    var watched = records.allResults().filter(function (r) { return r.kind === 'watched'; }).pop();
+    assert.equal(watched.rebuffers, 2);
+    assert.equal(watched.stallsWhileLoadingNext, 1);
+  } finally { done(); }
+});
+
+test('a stall long after the next channel started loading is not put down to it', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 12000);
+    say(s.player, 'buffering-start');
+    assert.deepEqual(s.player.cancels, []);
+    say(s.player, 'buffering-complete');
+    plays(s.player, 1000);
+    s.playback.play(NEXT, clock.t, 'list', null, null);
+    var watched = records.allResults().filter(function (r) { return r.kind === 'watched'; }).pop();
+    assert.equal(watched.nextLoaded, true);
+    assert.equal(watched.rebuffers, 1);
+    assert.equal(watched.stallsWhileLoadingNext, 0);
+  } finally { done(); }
+});
+
+test('a picture that freezes as the next channel loads stops loading in advance at once', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 1000);
+    assert.equal(s.player.preloads.length, 1);
+    advance(recovery.FROZEN_MS + 2000);
+    assert.equal(s.player.cancels.length, 1);
+    assert.match(s.playback.preloadPaused(), /froze/);
+  } finally { done(); }
+});
+
+test('a tune record keeps the buffers used, when the next channel started loading, and the wall clock for calibration', function () {
+  var s = setup();
+  try {
+    s.playback.entered();
+    s.playback.play(CHANNEL, 1000, 'start', null, NEXT);
+    advance(400);
+    plays(s.player, 3000);
+    var last = records.allResults().filter(function (r) { return r.kind === 'tune'; }).pop();
+    assert.deepEqual(last.timing.buffer, { play: 1, resume: 3 });
+    assert.equal(last.timing.nextLoadStartedMs, 400);
+    assert.equal(last.timing.firstReportWallMs - last.timing.selectedWallMs, 400);
   } finally { done(); }
 });
 
