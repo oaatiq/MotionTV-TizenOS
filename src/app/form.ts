@@ -24,6 +24,8 @@ export interface FormField {
   max?: number;
   /** Width in px. */
   width?: number;
+  /** An icon (svg) at the start of the box. */
+  icon?: string;
   set: (value: string) => void;
   /** The keyboard's Done, after [set]. */
   done?: () => void;
@@ -176,19 +178,21 @@ export class Form {
       inner = '<span class="mtv-field-placeholder">' + esc(f.placeholder || '') + '</span>';
     }
     return '<div class="mtv-field"' + (f.width ? ' style="width:' + f.width + 'px"' : '') + '><div class="mtv-field-label">' + esc(f.label) + '</div>' +
-      '<div class="mtv-field-box' + (focused || typing ? ' focus' : '') + '">' + inner + '</div></div>';
+      '<div class="mtv-field-box' + (focused || typing ? ' focus' : '') + (focused ? '" id="mtv-focus' : '') + '">' +
+      (f.icon ? '<span class="mtv-field-icon">' + f.icon + '</span>' : '') + inner + '</div></div>';
   }
 
-  /** A button (FluxButton); [beside]: in a row with the one before. */
-  button(id: string, text: string, ok: () => void, beside?: boolean): string {
+  /** A button (FluxButton); [beside]: in a row with the one before; [icon]: an svg before its text. */
+  button(id: string, text: string, ok: () => void, beside?: boolean, icon?: string): string {
     var focused = this.at(id, ok, beside);
-    return '<span class="mtv-btn' + (focused ? ' focus' : '') + '">' + esc(text) + '</span>';
+    return '<span class="mtv-btn' + (focused ? ' focus" id="mtv-focus' : '') + '">' +
+      (icon ? '<span class="mtv-btn-icon">' + icon + '</span>' : '') + esc(text) + '</span>';
   }
 
   /** An on-or-off line (FluxToggleRow): its label, and ON or OFF. */
   toggle(id: string, label: string, on: boolean, flip: () => void, width?: number): string {
     var focused = this.at(id, flip);
-    return '<div class="mtv-toggle' + (focused ? ' focus' : '') + '"' + (width ? ' style="width:' + width + 'px"' : '') + '><span class="mtv-toggle-label">' + esc(label) + '</span>' +
+    return '<div class="mtv-toggle' + (focused ? ' focus" id="mtv-focus' : '') + '"' + (width ? ' style="width:' + width + 'px"' : '') + '><span class="mtv-toggle-label">' + esc(label) + '</span>' +
       '<span class="mtv-toggle-state' + (on ? ' on' : '') + '">' + (on ? 'ON' : 'OFF') + '</span></div>';
   }
 }
