@@ -12,6 +12,7 @@ import { boot } from './boot';
 import { makeShell } from './shell';
 import { show, refresh, currentScreen } from './screen';
 import * as ui from './ui';
+import { useSetupProvider } from './playlists';
 
 var app = boot();
 var playback = app.playback;
@@ -27,7 +28,7 @@ function goHome(): void {
 home = new ui.HomeScreen({
   watch: function () { return watch; },
   tests: function (phase) { testsShown = new ui.TestsScreen(phase, goHome); return testsShown; },
-  setup: function () { return new ui.SetupScreen(goHome, function () { watch.invalidate(); }); },
+  setup: function () { return new ui.SetupScreen(goHome, function () { useSetupProvider(); watch.invalidate(); }); },
   results: function () { return new ui.ResultsScreen(goHome); },
   device: function () {
     return new ui.InfoScreen('Device inventory', function () {
@@ -57,7 +58,7 @@ function playReference(url: string): Promise<any> {
     userAgent: null, referer: null, idName: null, tvgName: null, guideShiftMin: null
   };
   playback.entered();
-  playback.play({ number: 0, name: 'Reference stream', group: 'AVPlay check', entry: entry, key: 'reference' }, now(), 'reference', 'P0-03');
+  playback.play({ stableId: 'reference', number: 0, name: 'Reference stream', group: 'AVPlay check', entry: entry, key: 'reference' }, now(), 'reference', 'P0-03');
   // Waited out until AVPlay itself says whether it plays, so that a failure keeps AVPlay's own code.
   // Whether it was quick enough (20 s) is the check's to judge.
   return playback.outcome(TEST_START_LIMIT_MS + 1000).then(function (r) {

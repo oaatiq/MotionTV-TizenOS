@@ -35,12 +35,41 @@ GROUPS.forEach(function (g) {
   });
 });
 
+// An Xtream Codes panel with one account (anna / secret99) and four live channels in two categories.
+var PANEL_USER = 'anna';
+var PANEL_PASS = 'secret99';
+var PANEL_CATEGORIES = [{ category_id: '1', category_name: 'Kids' }, { category_id: '2', category_name: 'Music' }];
+var PANEL_STREAMS = [
+  { name: 'Cartoons', stream_id: 101, category_id: '1' }, { name: 'Puppets', stream_id: 102, category_id: '1' },
+  { name: 'Hits', stream_id: 201, category_id: '2' }, { name: 'Classics', stream_id: 202, category_id: '2' }
+];
+
+function panel(req, res) {
+  var q = {};
+  (req.url.split('?')[1] || '').split('&').forEach(function (pair) {
+    var kv = pair.split('=');
+    if (kv[0]) q[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || '');
+  });
+  var json = function (body) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify(body));
+  };
+  if (q.username !== PANEL_USER || q.password !== PANEL_PASS) return json({ user_info: { auth: 0 } });
+  if (q.action === 'get_live_categories') return json(PANEL_CATEGORIES);
+  if (q.action === 'get_live_streams') return json(PANEL_STREAMS);
+  return json({
+    user_info: { auth: 1, status: 'Active', exp_date: String(Math.floor(Date.now() / 1000) + 90 * 86400), max_connections: '2', active_cons: '0', allowed_output_formats: ['m3u8', 'ts'] },
+    server_info: { url: '127.0.0.1', port: String(PORT) }
+  });
+}
+
 var TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
 var configDelayMs = 0;
 
 function serve() {
   var server = http.createServer(function (req, res) {
     var rel = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html';
+    if (rel === 'panel/player_api.php') return panel(req, res);
     if (rel === 'journeys.m3u') {
       res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl', 'Access-Control-Allow-Origin': '*' });
       res.end(PLAYLIST);
@@ -162,19 +191,41 @@ async function main() {
     await key('Enter', 400);
     check(await hasText(/Welcome to MotionTV/), 'OK with no channels opens Settings, on Playlists while there is none');
 
-    // ---- J-16 (interim, phase B): a link typed in Settings › Playlists ----
-    console.log('J-16  A playlist link typed in Settings › Playlists (interim form until phase D)');
-    await key('ArrowDown');
-    await key('Enter', 400); // the link's field: the TV keyboard's dialog
-    check(await page.evaluate(function () { return document.activeElement && document.activeElement.id === 'edit'; }), 'OK on the link: the keyboard\'s field has the focus');
-    await page.keyboard.type(BASE + '/journeys.m3u');
+    // ---- J-16 (Settings › Playlists › A link, until the quick setup of phase D) ----
+    console.log('J-16  A playlist link typed in Settings › Playlists › A link');
+    check(/mtv-add-tile focus[^]*?A link/.test(await html()), 'the first way to add, A link, has the focus');
+    await key('Enter', 400);
+    check(await hasText(/Settings\s+›\s+Playlists\s+›/) && await hasText(/Type a playlist link/) && await hasText(/Back: Playlists/),
+      'A link: "Type a playlist link", under Settings › Playlists ›');
+    await key('Enter', 400); // into the field: the TV's keyboard
+    check(await page.evaluate(function () { return document.activeElement && document.activeElement.id === 'edit'; }), 'OK on the field: it takes the typing');
+    await page.keyboard.type('127.0.0.1:18791/journeys.m3u');
     await key('Enter', 400);
     check(await hasText(/127\.0\.0\.1:18791\/journeys\.m3u/), 'the link is kept and shown');
-    await remote(KEY.back);
-    check(await hasText(/“127\.0\.0\.1”/), 'the menu names the playlist in use');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 600);
+    check(await hasText(/Not added\s+That is not a playlist link: a playlist link starts with http:\/\/ or https:\/\/\. Nothing was changed\./),
+      'a link without http://: "Not added … Nothing was changed."');
+    await shot('tizen-C01-not-added.png');
+    await key('ArrowUp');
+    await key('ArrowUp');
+    await key('Enter', 400);
+    await page.keyboard.press('Home');
+    await page.keyboard.type('http://');
+    await key('Enter', 400);
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 100);
+    await waitForText(/Added “127\.0\.0\.1”/);
+    var added = await text();
+    check(/Your channels are ready\./.test(added) && /12 channels/.test(added) && /TV starts in \d s/.test(added) && /To stay in Settings, press Back\./.test(added),
+      'Added “127.0.0.1”: "Your channels are ready.", 12 channels, "TV starts in N s"');
+    check(/mtv-btn focus[^]*?Watch now/.test(await html()), 'Watch now has the focus');
+    await shot('tizen-C02-added.png');
     var before = await opened();
-    await remote(KEY.back, 1500);
-    check((await opened()) > before && /\/live\/c1\.m3u8$/.test(await lastOpened()), 'leaving Settings: TV loads the channels and plays the first');
+    await wait(5600);
+    check((await opened()) > before && /\/live\/c1\.m3u8$/.test(await lastOpened()), 'TV starts by itself after 5 s, on the first channel');
     check(/class="banner"/.test(await html()), 'with its banner');
     await shot('tizen-B05-banner.png');
 
@@ -272,6 +323,103 @@ async function main() {
     await key('ArrowDown');
     await key('Enter', 600);
     check(!(await hasText(/MotionTV Settings/)), 'Back to TV');
+
+    // ---- J-12: favorites ----
+    console.log('J-12  Add and remove favorites');
+    await key('Enter', 400);
+    var name = await page.evaluate(function () {
+      var row = document.querySelector('.mtv-chans .mtv-row.focus .mtv-name') || document.querySelectorAll('.mtv-row.focus .mtv-name')[0];
+      return row ? row.textContent : '';
+    });
+    var said = function (words) {
+      return new RegExp('\u2068?' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\u2069? ' + words);
+    };
+    await holdOk(700);
+    check(await hasText(said('added to Favorites')) && /mtv-row focus[^]*?mtv-star">★</.test(await html()),
+      'OK held on a channel: ★ and "“name” added to Favorites"');
+    await shot('tizen-C03-favorite.png');
+    check(/mtv-list/.test(await html()), 'the list stays open');
+    await key('ArrowLeft', 300);
+    for (var u = 0; u < 6; u++) await key('ArrowUp', 80);
+    await wait(300);
+    check(await hasText(/Favorites\s+1/), 'Favorites counts it');
+    await key('ArrowRight', 300);
+    await holdOk(700);
+    check(await hasText(said('removed from Favorites')) && await hasText(/No favorite channels yet\./),
+      'held again in Favorites: removed, "No favorite channels yet."');
+    await remote(KEY.back, 400);
+
+    // ---- J-02, J-03 (Settings › Playlists › A login, until the quick setup of phase D) ----
+    console.log('J-02 J-03  A provider login in Settings › Playlists › A login');
+    await remote(KEY.menu, 300);
+    await key('Enter', 400);
+    await key('ArrowRight');
+    await key('Enter', 400);
+    check(await hasText(/Provider login/) && await hasText(/The server address, user name and password your provider gave you for apps\./),
+      'A login: "Provider login", with what to type');
+    await key('Enter', 300);
+    await page.keyboard.type('127.0.0.1:18791/panel');
+    await key('Enter', 300);
+    await key('ArrowDown');
+    await key('Enter', 300);
+    await page.keyboard.type(PANEL_USER);
+    await key('Enter', 300);
+    for (var d = 0; d < 4; d++) await key('ArrowDown');
+    await key('Enter', 600);
+    check(await hasText(/Not added\s+Enter the user name and password your provider gave you\. Nothing was changed\./), 'no password: "Enter the user name and password your provider gave you."');
+    for (var w = 0; w < 3; w++) await key('ArrowUp');
+    await key('Enter', 300);
+    await page.keyboard.type(PANEL_PASS);
+    await key('Enter', 300);
+    check(/mtv-field-value">••••••••</.test(await html()), 'the password shows as dots');
+    await shot('tizen-C04-login.png');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 100);
+    await waitForText(/Added “127\.0\.0\.1 \(2\)”/);
+    added = await text();
+    check(/Saved\. It is not in use yet\./.test(added) && /4 channels/.test(added) && /TV keeps showing “127\.0\.0\.1” until you choose Use this playlist\./.test(added),
+      'a second playlist: Added, "Saved. It is not in use yet.", 4 channels, TV keeps showing the first');
+    check(/mtv-btn focus[^]*?Use this playlist/.test(await html()), 'Use this playlist has the focus');
+    await shot('tizen-C05-added-not-in-use.png');
+    await key('Enter', 100);
+    await waitForText(/Your channels are ready\./);
+    check(/mtv-btn focus[^]*?Watch now/.test(await html()), 'Use this playlist: in use, "Your channels are ready.", Watch now');
+    before = await opened();
+    await wait(5600);
+    check((await opened()) > before && /\/panel\/live\/anna\/secret99\/101\.(m3u8|ts)$/.test(await lastOpened()), 'TV starts on the account\'s first channel');
+
+    // ---- J-16, again: Saved playlists, Already saved, and switching back ----
+    console.log('J-16  Saved playlists, Already saved, Use this playlist');
+    await remote(KEY.menu, 300);
+    check(await hasText(/Saved playlists\s+2/), 'the menu counts the saved playlists');
+    await key('Enter', 400);
+    var list = await text();
+    check(/Saved playlists/.test(list) && /127\.0\.0\.1 \(2\)\s+IN USE\s+Xtream login · 4 channels · updated today/.test(list) && /Active until/.test(list),
+      'Saved playlists: the login in use, outlined, with its channels and "Active until …"');
+    check(/127\.0\.0\.1\s+M3U link\s+Not in use\s+Use this playlist/.test(list), 'the link, with "Not in use" and Use this playlist');
+    await key('Enter', 400);
+    await key('Enter', 300);
+    await page.keyboard.type('http://127.0.0.1:18791/journeys.m3u');
+    await key('Enter', 300);
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 100);
+    await waitForText(/Already saved/);
+    check(await hasText(/This playlist is saved already, as “127\.0\.0\.1”\./), 'the same link again: "Already saved"');
+    await remote(KEY.back, 300);
+    await key('ArrowDown');
+    check(/mtv-pl-row focus[^]*?127\.0\.0\.1</.test(await html()), '▼: the first saved playlist, the link');
+    await key('ArrowDown');
+    check(/mtv-pl-use focus/.test(await html()), '▼ again: its Use this playlist');
+    await shot('tizen-C06-saved-playlists.png');
+    await key('Enter', 100);
+    await waitForText(/Now using “127\.0\.0\.1”/);
+    check(/mtv-btn focus[^]*?Watch now/.test(await html()), '"Now using “127.0.0.1”", Watch now');
+    await shot('tizen-C07-now-using.png');
+    await key('Enter', 600);
+    check(/\/live\/c\d+\.m3u8$/.test(await lastOpened()), 'Watch now: TV on the link\'s channels again');
 
     // ---- J-14, J-04: exit and relaunch ----
     console.log('J-14 J-04  Exit and relaunch');

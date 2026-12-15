@@ -8,6 +8,7 @@ import { collectInventory, isTizen, Inventory } from '../platform/device';
 import { now } from '../platform/clock';
 import * as records from './records';
 import { importLocalConfig, settings } from './settings';
+import { migrateSingleProvider } from './playlists';
 import { secondConnectionAllowed, explainRefusal } from './sources';
 import { Playback } from './playback';
 import * as screen from './screen';
@@ -140,9 +141,12 @@ export function boot(): App {
   records.info('Started', { build: w.MOTIONTV_BUILD || null, flavour: flavour(), keys: keys });
   var configured = importLocalConfig().then(function (note) {
     records.info(note);
-    screen.refresh();
   }, function (e) {
     records.error('config.local.json not applied', { error: String(e) });
+  }).then(function () {
+    // The single provider of earlier versions becomes the first saved playlist, once.
+    records.info(migrateSingleProvider());
+    screen.refresh();
   });
   collectInventory().then(function (inv) {
     inventory = inv;

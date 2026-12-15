@@ -39,10 +39,13 @@ export function makeShell(app: App, options: { backWithoutChannels?: () => void 
       records.info('Leaving: Exit MotionTV in Settings');
       app.exit();
     },
-    providerChanged: function () { watch.invalidate(); },
     channelOn: function () { return watch.channelOn(); },
     channels: function () { return { count: watch.channelCount(), loading: watch.isLoading() }; },
-    loadNote: function () { return watch.loadNote(); }
+    loadNote: function () { return watch.loadNote(); },
+    flow: {
+      current: function () { return watch.currentChannels(); },
+      loaded: function () { return watch.hasChannels(); }
+    }
   });
   var starting = new StartingScreen(watch, function () { show(watch); });
   app.watch(watch);

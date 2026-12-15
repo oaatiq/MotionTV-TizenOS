@@ -13,7 +13,7 @@ var settings = require('../build/app/settings');
 page.fake(false);
 
 function channel(n, name) {
-  return { number: n, name: name, group: 'News', key: name + '#News', entry: { url: 'http://x/' + n, logo: null } };
+  return { stableId: name + '#News', number: n, name: name, group: 'News', key: name + '#News', entry: { url: 'http://x/' + n, logo: null } };
 }
 
 function setup(afterPick) {
@@ -48,7 +48,9 @@ function pick(watch, moves) {
   watch.key('ok', 'down', false, t);
   watch.key('ok', 'up', false, t + 50);
   for (var i = 0; i < Math.abs(moves); i++) watch.key(moves > 0 ? 'down' : 'up', 'down', false, t + 100 + i);
+  // OK on a channel acts on letting go, as Android's RemoteOk (held past 500 ms: a favorite).
   watch.key('ok', 'down', false, t + 200);
+  watch.key('ok', 'up', false, t + 250);
   page.advance(200);
 }
 

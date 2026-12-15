@@ -13,7 +13,7 @@ var live = require('../build/app/live');
 page.fake(false);
 
 function channel(n, name, group) {
-  return { number: n, name: name, group: group || 'News', key: name + '#' + (group || 'News'), entry: { url: 'http://x/' + n, logo: null } };
+  return { stableId: name + '#' + (group || 'News'), number: n, name: name, group: group || 'News', key: name + '#' + (group || 'News'), entry: { url: 'http://x/' + n, logo: null } };
 }
 
 function setup(options) {
@@ -236,12 +236,13 @@ test('moving through the categories shows the focused one\'s channels once the f
     assert.equal(s.watch.column, 'categories');
     s.watch.key('down', 'down', false, page.clock.t);
     page.advance(100);
-    assert.equal(s.watch.shownCat, 0, 'not yet');
+    // Favorites, All channels, then News (where the list opened), Sport, Films.
+    assert.equal(s.watch.shownCat, 2, 'not yet');
     s.watch.key('down', 'down', false, page.clock.t);
     page.advance(100);
-    assert.equal(s.watch.shownCat, 0, 'the wait starts again at each step');
+    assert.equal(s.watch.shownCat, 2, 'the wait starts again at each step');
     page.advance(60);
-    assert.equal(s.watch.shownCat, 2);
+    assert.equal(s.watch.shownCat, 4);
     assert.match(s.watch.render(), /mtv-title">Films</);
   } finally { page.fake(false); }
 });
@@ -271,14 +272,14 @@ test('back in a category, the focus is on the channel last focused there while t
     page.advance(200);
     press(s.watch, 'right');
     press(s.watch, 'down');
-    assert.equal(s.watch.channels[s.watch.categories[1].members[s.watch.focus]].name, 'Seven');
+    assert.equal(s.watch.channels[s.watch.categories[3].members[s.watch.focus]].name, 'Seven');
     press(s.watch, 'left');
     press(s.watch, 'up');
     page.advance(200);
     press(s.watch, 'down');
     page.advance(200);
     press(s.watch, 'right');
-    assert.equal(s.watch.channels[s.watch.categories[1].members[s.watch.focus]].name, 'Seven');
+    assert.equal(s.watch.channels[s.watch.categories[3].members[s.watch.focus]].name, 'Seven');
     press(s.watch, 'back');
     s.watch.overlay = 'none';
     press(s.watch, 'ok');
@@ -305,5 +306,59 @@ test('held arrows: a repeat is dropped while the step before is not drawn yet; a
     assert.deepEqual(seen, ['down', 'down', 'down*']);
     screen.dispatch('chdown', 'down', true, 310, {});
     assert.equal(seen.length, 4, 'only the arrows are gated');
+  } finally { page.fake(false); }
+});
+
+test('OK held in the list marks a favorite (★), said at the top; held again in Favorites, the focus moves on', function () {
+  var store = require('../build/app/playlists');
+  delete page.storage['motiontv.playlists'];
+  store.reloadForTests();
+  store.addPlaylist({
+    id: 'p1', name: 'Mine', url: 'http://provider.example/list.m3u', type: 'url', favorites: [],
+    lastChannelStableId: null, guideUrl: '', account: null, startChannelStableId: null
+  }, true);
+  var s = setup();
+  try {
+    s.watch.playlistId = 'p1';
+    s.watch.categories = [];
+    s.watch.buildCategories();
+    press(s.watch, 'ok');
+    assert.equal(s.watch.overlay, 'list');
+    var t = page.clock.t;
+    s.watch.key('ok', 'down', false, t);
+    s.watch.key('ok', 'down', true, t + 300);
+    s.watch.key('ok', 'up', false, t + 600);
+    assert.deepEqual(store.playlistById('p1').favorites, ['One#News']);
+    assert.equal(s.watch.overlay, 'list', 'a hold does not tune or close the list');
+    var html = s.watch.render();
+    assert.match(html, /⁨One⁩ added to Favorites/);
+    assert.match(html, /One<\/span>[\s\S]*?mtv-star">★</);
+    // A short press still tunes: the channel on, so the list closes.
+    press(s.watch, 'ok');
+    assert.equal(s.watch.overlay, 'none');
+    // In Favorites, the one favorite taken out: none left, the focus goes to the categories.
+    press(s.watch, 'ok');
+    press(s.watch, 'left');
+    s.watch.catFocus = 0;
+    press(s.watch, 'right');
+    assert.equal(s.watch.shownCat, 0);
+    t = page.clock.t;
+    s.watch.key('ok', 'down', false, t);
+    s.watch.key('ok', 'up', false, t + 600);
+    assert.deepEqual(store.playlistById('p1').favorites, []);
+    assert.equal(s.watch.column, 'categories');
+    assert.match(s.watch.render(), /⁨One⁩ removed from Favorites/);
+    assert.match(s.watch.render(), /No favorite channels yet\./);
+  } finally { page.fake(false); }
+});
+
+test('a release whose press was never seen does nothing', function () {
+  var s = setup();
+  try {
+    press(s.watch, 'ok');
+    var plays = s.calls.plays.length;
+    s.watch.key('ok', 'up', false, page.clock.t + 900);
+    assert.equal(s.watch.overlay, 'list');
+    assert.equal(s.calls.plays.length, plays);
   } finally { page.fake(false); }
 });

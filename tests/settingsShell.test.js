@@ -10,11 +10,17 @@ global.document.getElementById = function () { return null; };
 var screen = require('../build/app/screen');
 var shellModule = require('../build/app/shell');
 var settings = require('../build/app/settings');
+var store = require('../build/app/playlists');
+var flows = require('../build/app/playlistFlows');
 page.fake(false);
 
 function setup() {
   page.reset();
   settings.update({ source: 'm3u', m3uUrl: '', xtreamServer: '', xtreamUser: '', xtreamPassword: '', lastChannelKey: '' });
+  delete page.storage['motiontv.playlists'];
+  store.reloadForTests();
+  store.migrateSingleProvider();
+  flows.resetForTests();
   var calls = { exits: 0 };
   var view = { channel: null, status: 'idle', busy: false, busyText: '', problem: null, retry: null, notice: '', message: '', errorCode: null };
   var playback = { view: function () { return view; }, play: function () {}, stop: function () {}, entered: function () {} };
@@ -102,28 +108,15 @@ test('Back from the menu, and Back to TV, leave Settings for TV', function () {
   } finally { page.fake(false); }
 });
 
-test('a link typed in Playlists: TV loads it on leaving Settings, and keeps trying when it fails', function () {
+test('a saved playlist that will not load: TV says it keeps trying, and Settings › Playlists says why', function () {
   var s = setup();
   try {
+    // Saved earlier, and in use. In Node there is nothing to download it with: each load fails.
+    store.addPlaylist({
+      id: 'p1', name: 'provider.example', url: 'http://provider.example/list.m3u', type: 'url', favorites: [],
+      lastChannelStableId: null, guideUrl: '', account: null, startChannelStableId: null
+    }, true);
     s.shell.route();
-    page.advance(100);
-    var admin = s.shell.admin;
-    // The TV keyboard's dialog, as the screen draws it: an input whose value is typed.
-    var input = { value: 'http://provider.example/list.m3u', focus: function () {}, blur: function () {}, setSelectionRange: function () {} };
-    global.document.getElementById = function (id) { return id === 'edit' ? input : null; };
-    press('down');
-    press('ok');
-    assert.equal(admin.editingKey, 'm3uUrl');
-    admin.key('done', 'down', false, page.clock.t, {});
-    page.advance(100);
-    global.document.getElementById = function () { return null; };
-    assert.equal(settings.settings().m3uUrl, 'http://provider.example/list.m3u');
-    assert.match(s.root.innerHTML, /http:\/\/provider\.example\/list\.m3u/);
-    press('back');
-    assert.match(s.root.innerHTML, /“provider\.example”/);
-    press('back');
-    assert.equal(screen.currentScreen(), s.shell.watch);
-    // In Node there is nothing to download it with: the load fails, and TV says it keeps trying.
     var watch = s.shell.watch;
     function settle() {
       return new Promise(function (resolve) { setImmediate(resolve); }).then(function () {
@@ -132,6 +125,7 @@ test('a link typed in Playlists: TV loads it on leaving Settings, and keeps tryi
       }).then(function () { page.advance(100); });
     }
     return settle().then(function () {
+      assert.equal(screen.currentScreen(), watch, 'the start-up screen gives way to TV once the load has failed');
       assert.match(s.root.innerHTML, /Can't load the channels/);
       assert.match(s.root.innerHTML, /MotionTV keeps trying/);
       assert.equal(watch.retryWait, 30000, 'tried again in 15 s, then 30 s');
@@ -142,8 +136,10 @@ test('a link typed in Playlists: TV loads it on leaving Settings, and keeps tryi
       press('ok');
       assert.equal(screen.currentScreen(), s.shell.admin);
       assert.match(s.root.innerHTML, /mtv-menu-row focus/, 'a playlist is set: Settings opens on its menu');
+      assert.match(s.root.innerHTML, /mtv-menu-value">provider\.example</);
       press('ok');
-      assert.match(s.root.innerHTML, /mtv-form-message">[^<]*XMLHttpRequest/, 'Playlists says why');
+      assert.match(s.root.innerHTML, /mtv-pl-message">[^<]*XMLHttpRequest/, 'Playlists says why');
+      assert.match(s.root.innerHTML, /provider\.example[\s\S]*IN USE/);
     }).then(function () { page.fake(false); }, function (e) { page.fake(false); throw e; });
   } catch (e) { page.fake(false); throw e; }
 });

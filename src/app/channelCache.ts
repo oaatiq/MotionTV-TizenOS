@@ -1,7 +1,6 @@
 // The channel list as last loaded, kept on the TV (IndexedDB) so that Watch starts from it at once
 // instead of downloading and reading the whole playlist on every start. One list is kept: that of the
-// provider set in Setup, recognised by a fingerprint of its settings, so a list is never shown for
-// another provider. Every failure here is quiet and harmless: without a saved list, the app downloads
+// saved playlist in use, recognised by its id, so a list is never shown for another playlist. Every failure here is quiet and harmless: without a saved list, the app downloads
 // as it always did.
 
 import { M3uEntry } from '../core/m3u';
@@ -13,12 +12,17 @@ var KEY = 'current';
 var GIVE_UP_MS = 3000;
 
 export interface SavedList {
-  /** The fingerprint of the provider settings the list came from. */
+  /** The saved playlist the list came from (its id, as Android's PlaylistCache keeps playlistId). */
   source: string;
   /** Date.now() when it was saved. */
   savedAt: number;
   message: string;
   entries: M3uEntry[];
+  /** Each entry's identity and number, so that numbers, favorites and the last channel survive a restart. */
+  stableIds?: string[];
+  numbers?: number[];
+  /** The programme guides the playlist names. */
+  guideUrls?: string[];
 }
 
 function database(): Promise<IDBDatabase | null> {

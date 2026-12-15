@@ -461,7 +461,7 @@ export function refusalHint(signIn: SignIn): string | null {
 var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /** "12 March 2027", in the TV's time zone. */
-function longDate(ms: number): string {
+export function longDate(ms: number): string {
   var d = new Date(ms);
   return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
 }

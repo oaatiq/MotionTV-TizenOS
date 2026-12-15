@@ -24,9 +24,11 @@ import { StepRun, HeldZapPace, stepFrom, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from
 import { BUSY_GRACE_MS } from '../core/recovery';
 import { otherVersion, Versioned } from '../core/channelVersions';
 import { Channel, LoadResult, loadForWatch, hasSource } from './sources';
+import { activePlaylist, setLastChannel, toggleFavorite, favoritesOnly, takeLegacyLastChannel } from './playlists';
+import { groupsOf } from '../core/lineup';
 import { PlaybackView } from './playback';
 import { problemIcon } from './icons';
-import { settings, update } from './settings';
+import { settings } from './settings';
 import * as records from './records';
 import { developerBuild } from './flavour';
 import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, currentScreen, getDeps, rootElement } from './screen';
@@ -52,10 +54,21 @@ var NETWORK_SETTLE_MS = 3000;
 var LIST_ROWS = 8;
 
 /** A category of the channel list: its name and its channels' places in the whole list. */
-interface Category { name: string; members: number[]; }
+/** [key]: BROWSE_FAVORITES, BROWSE_ALL or the group's own name, as Android keys its categories. */
+interface Category { key: string; name: string; members: number[]; }
 
 /** The last channel focused in the list, and the category it was focused in (ChannelListOverlay's ListPlace). */
 interface ListPlace { category: string; key: string; }
+
+/** Keys of the two built-in categories at the top of the column (AppViewModel BROWSE_FAVORITES, BROWSE_ALL). */
+var BROWSE_FAVORITES = '\u0000favorites';
+var BROWSE_ALL = '\u0000all';
+
+/**
+ * OK held this long on a channel in the list toggles its favorite, on letting go (the system's
+ * long-press time Android's RemoteOk uses: 400 ms from Android 12, 500 ms before; 500 ms here).
+ */
+var FAVORITE_HOLD_MS = 500;
 
 function clock(): string {
   var d = new Date();
@@ -162,6 +175,8 @@ export class WatchScreen implements Screen {
   /** See-through to the video only when there are channels; a message alone gets the dark page. */
   get transparent(): boolean { return this.channels.length > 0; }
   private channels: Channel[] = [];
+  /** The saved playlist [channels] are from: favorites and the last channel are kept for it. */
+  private playlistId: string | null = null;
   private loaded = false;
   private loading = false;
   /** A provider is set, but no channels could be loaded: tried again by itself (firstLoadFailed). */
@@ -188,6 +203,9 @@ export class WatchScreen implements Screen {
   private bannerTimer: any = null;
   private okDownAt = 0;
   private okWatchdog: any = null;
+  /** OK down on a channel in the list, for tap or hold (0: no press the list saw). */
+  private listOkDownAt = 0;
+  private listOkWatchdog: any = null;
   private hold = new HoldHint();
   private stepRun = new StepRun(QUICK_STEP_MS);
   private pace = new HeldZapPace();
@@ -257,6 +275,11 @@ export class WatchScreen implements Screen {
     return this.failed ? this.loadMessage : '';
   }
 
+  /** The channels TV has (a refresh in Settings keeps their numbers). */
+  currentChannels(): Channel[] {
+    return this.channels;
+  }
+
   /** How many channels TV has. */
   channelCount(): number {
     return this.channels.length;
@@ -297,7 +320,8 @@ export class WatchScreen implements Screen {
     this.numberEntry = '';
     setCalibrationClock(settings().calibrationClock);
     getDeps().playback.entered();
-    if (!this.loaded) this.load();
+    // A load that failed is tried again on its own schedule (firstLoadFailed), not each time TV opens.
+    if (!this.loaded && !this.failed) this.load();
     else if (this.channels.length) this.tune(this.currentIndex >= 0 ? this.currentIndex : 0, now(), 'start');
   }
 
@@ -355,14 +379,18 @@ export class WatchScreen implements Screen {
       refresh();
     }, function (fresh) {
       if (generation === self.generation) self.freshList(fresh);
+    }, function () {
+      return generation === self.generation ? self.channels : [];
     }).then(function (result) {
       if (generation !== self.generation) return;
       self.loading = false;
       self.loaded = result.ok && result.channels.length > 0;
       self.channels = result.channels;
+      self.playlistId = result.playlistId;
       self.categories = [];
       self.buildCategories();
       self.loadMessage = result.message;
+      if (self.loaded) self.takeLegacyLastChannel();
       if (self.loaded) {
         self.failed = false;
         self.retryWait = FIRST_LOAD_RETRY_MS;
@@ -404,11 +432,32 @@ export class WatchScreen implements Screen {
     this.retryTimer = setTimeout(function () { self.load(); }, wait);
   }
 
-  /** The channel TV starts on: the one last watched, else the first. */
+  /**
+   * The channel TV starts on (StartChannel.startChannelOf): the playlist's own last channel, else the
+   * first. "When MotionTV opens: a chosen channel" comes with Preferences (phase D).
+   */
   private startIndex(): number {
-    var last = settings().lastChannelKey;
-    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].key === last) return i;
+    var p = activePlaylist();
+    var last = p ? p.lastChannelStableId : null;
+    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].stableId === last) return i;
     return 0;
+  }
+
+  /**
+   * The single-provider app kept its last channel as "name#group": the first list loaded after the
+   * move to saved playlists finds that channel and keeps it as the playlist's last channel, so TV
+   * starts on the same channel after the update (Android REQ-UPD-002).
+   */
+  private takeLegacyLastChannel(): void {
+    var key = takeLegacyLastChannel();
+    if (key === null || !this.playlistId) return;
+    for (var i = 0; i < this.channels.length; i++) {
+      var c = this.channels[i];
+      if (c.name + '#' + (c.group || '') === key) {
+        setLastChannel(this.playlistId, c.stableId);
+        return;
+      }
+    }
   }
 
   /**
@@ -428,7 +477,7 @@ export class WatchScreen implements Screen {
     if (this.currentIndex < 0) this.currentIndex = 0;
     if (this.overlay === 'list') {
       // The open list follows the channel on, as when it was opened.
-      this.catFocus = this.shownCat = this.categoryOf(this.currentIndex);
+      this.catFocus = this.shownCat = this.startCategory();
       this.focusIn(this.shownCat);
     }
     this.loadMessage = fresh.message;
@@ -477,7 +526,10 @@ export class WatchScreen implements Screen {
       getDeps().playback.play(channel, selectedAt, reason, null, next);
     });
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(function () { update({ lastChannelKey: channel.key }); }, LAST_CHANNEL_SAVE_DELAY_MS);
+    var playlistId = this.playlistId;
+    this.saveTimer = setTimeout(function () {
+      if (playlistId) setLastChannel(playlistId, channel.stableId);
+    }, LAST_CHANNEL_SAVE_DELAY_MS);
   }
 
   /** The banner, for its time (AppViewModel.showChannelInfo): only over the picture. */
@@ -617,22 +669,51 @@ export class WatchScreen implements Screen {
   // ---- the channel list (ChannelListOverlay) ----
 
   /** Categories in the order the provider lists them; channels with none share one. */
+  /**
+   * Favorites (always first, with its count, even at 0), All channels, then the playlist's groups in
+   * the order they first appear; a channel with no group is in All channels only (ChannelListOverlay).
+   */
   private buildCategories(): void {
-    var at: { [name: string]: number } = {};
-    this.categories = [];
-    for (var i = 0; i < this.channels.length; i++) {
-      var name = this.channels[i].group || 'Other channels';
-      if (!Object.prototype.hasOwnProperty.call(at, name)) {
-        at[name] = this.categories.length;
-        this.categories.push({ name: name, members: [] });
-      }
-      this.categories[at[name]].members.push(i);
-    }
+    var all: number[] = [];
+    for (var i = 0; i < this.channels.length; i++) all.push(i);
+    this.categories = [
+      { key: BROWSE_FAVORITES, name: 'Favorites', members: this.favoriteMembers() },
+      { key: BROWSE_ALL, name: 'All channels', members: all }
+    ];
+    var groups = groupsOf(this.channels);
+    for (var g = 0; g < groups.length; g++) this.categories.push({ key: groups[g].name, name: groups[g].name, members: groups[g].members });
   }
 
-  private categoryOf(index: number): number {
-    for (var c = 0; c < this.categories.length; c++) if (this.categories[c].members.indexOf(index) >= 0) return c;
-    return 0;
+  /** The playlist's favorites, in channel order. */
+  private favoriteMembers(): number[] {
+    var p = activePlaylist();
+    var favorites = p && p.id === this.playlistId ? p.favorites : [];
+    var out: number[] = [];
+    if (!favorites.length) return out;
+    for (var i = 0; i < this.channels.length; i++) if (favorites.indexOf(this.channels[i].stableId) >= 0) out.push(i);
+    return out;
+  }
+
+  private isFavorite(index: number): boolean {
+    var p = activePlaylist();
+    return !!p && p.id === this.playlistId && !!this.channels[index] && p.favorites.indexOf(this.channels[index].stableId) >= 0;
+  }
+
+  private categoryAt(key: string): number {
+    for (var c = 0; c < this.categories.length; c++) if (this.categories[c].key === key) return c;
+    return -1;
+  }
+
+  /**
+   * The category the list opens on (UiState.browseStartKey): Favorites in favorites-only mode, if this
+   * playlist has any; else the channel on's group; else All channels.
+   */
+  private startCategory(): number {
+    var fav = this.categoryAt(BROWSE_FAVORITES);
+    if (favoritesOnly() && fav >= 0 && this.categories[fav].members.length) return fav;
+    var on = this.channels[this.currentIndex >= 0 ? this.currentIndex : 0];
+    var group = on && on.group && on.group.replace(/\s+/g, '') !== '' ? this.categoryAt(on.group) : -1;
+    return group >= 0 ? group : this.categoryAt(BROWSE_ALL);
   }
 
   /**
@@ -642,7 +723,7 @@ export class WatchScreen implements Screen {
   private focusIn(c: number): void {
     var members = this.categories[c].members;
     var back = -1;
-    if (this.place && this.place.category === this.categories[c].name) {
+    if (this.place && this.place.category === this.categories[c].key) {
       for (var i = 0; i < members.length; i++) if (this.channels[members[i]].key === this.place.key) back = i;
     }
     var on = members.indexOf(this.currentIndex);
@@ -655,7 +736,7 @@ export class WatchScreen implements Screen {
   private remember(): void {
     var members = this.categories[this.shownCat] ? this.categories[this.shownCat].members : [];
     var index = members[this.focus];
-    if (index !== undefined) this.place = { category: this.categories[this.shownCat].name, key: this.channels[index].key };
+    if (index !== undefined) this.place = { category: this.categories[this.shownCat].key, key: this.channels[index].key };
   }
 
   private openList(): void {
@@ -665,8 +746,11 @@ export class WatchScreen implements Screen {
     this.column = 'channels';
     this.bannerUntil = 0;
     this.place = null;
-    this.catFocus = this.shownCat = this.categoryOf(this.currentIndex >= 0 ? this.currentIndex : 0);
+    this.listOkDownAt = 0;
+    this.catFocus = this.shownCat = this.startCategory();
     this.focusIn(this.shownCat);
+    // A category the list opens on with no channels (Favorites) leaves the focus on the categories.
+    if (!this.categories[this.shownCat].members.length) this.column = 'categories';
     refresh();
   }
 
@@ -792,6 +876,7 @@ export class WatchScreen implements Screen {
   // As MotionTV's channel list: ▲ ▼ move the focus and never tune; OK tunes; ◀ goes to the
   // categories and on to Settings, ▶ back; moving through the categories shows each one's channels.
   private listKey(k: Key, phase: 'down' | 'up', repeat: boolean, t: number): boolean {
+    if (k === 'ok' && this.column === 'channels') return this.channelOk(phase, repeat, t);
     if (phase !== 'down') return true;
     var first = !repeat;
     if (k === 'back') {
@@ -824,22 +909,81 @@ export class WatchScreen implements Screen {
       } else if (k === 'left') {
         this.column = 'categories';
         this.catFocus = this.shownCat;
-      } else if (k === 'ok') {
-        if (!first) return true;
-        var index = members[this.focus];
-        var view = getDeps().playback.view();
-        if (index === this.currentIndex && view.status !== 'failed' && view.status !== 'idle') {
-          // The channel already on: the list closes and its banner shows.
-          this.closeOverlay();
-          this.showBanner();
-        } else {
-          this.tune(index, t, 'list');
-        }
-        return true;
       }
     }
     refresh();
     return true;
+  }
+
+  /**
+   * OK on a channel in the list, as Android's RemoteOk: let go at once, it is watched; held past the
+   * long-press time, its favorite is toggled. Both on letting go; a release whose press the list never
+   * saw (the OK that opened it) does nothing. Should the TV never send the key-up, the release is taken
+   * from the repeats stopping.
+   */
+  private channelOk(phase: 'down' | 'up', repeat: boolean, t: number): boolean {
+    if (phase === 'down') {
+      if (!repeat) this.listOkDownAt = t;
+      if (this.listOkDownAt) {
+        clearTimeout(this.listOkWatchdog);
+        var self = this;
+        var seenAt = t;
+        this.listOkWatchdog = setTimeout(function () { if (self.listOkDownAt) self.channelOkReleased(seenAt); }, 700);
+      }
+      return true;
+    }
+    this.channelOkReleased(t);
+    return true;
+  }
+
+  private channelOkReleased(t: number): void {
+    clearTimeout(this.listOkWatchdog);
+    var since = this.listOkDownAt;
+    this.listOkDownAt = 0;
+    if (!since || this.overlay !== 'list' || this.column !== 'channels') return;
+    var members = this.categories[this.shownCat].members;
+    var index = members[this.focus];
+    if (index === undefined) return;
+    if (t - since >= FAVORITE_HOLD_MS) {
+      this.toggleFavorite(index);
+      return;
+    }
+    var view = getDeps().playback.view();
+    if (index === this.currentIndex && view.status !== 'failed' && view.status !== 'idle') {
+      // The channel already on: the list closes and its banner shows.
+      this.closeOverlay();
+      this.showBanner();
+    } else {
+      this.tune(index, t, 'list');
+    }
+  }
+
+  /**
+   * Hold OK on a channel: in or out of Favorites, said at the top (AppViewModel.toggleFavorite with
+   * announce). In Favorites, a channel taken out leaves the focus on the one that takes its place (the
+   * one before, for the last), or with none left on Favorites in the categories.
+   */
+  private toggleFavorite(index: number): void {
+    if (!this.playlistId) return;
+    var channel = this.channels[index];
+    var was = this.isFavorite(index);
+    // The name set apart, so that an Arabic one does not carry the words after it to its side.
+    var name = '\u2068' + channel.name + '\u2069';
+    toggleFavorite(this.playlistId, channel.stableId);
+    var fav = this.categoryAt(BROWSE_FAVORITES);
+    if (fav >= 0) this.categories[fav].members = this.favoriteMembers();
+    if (this.shownCat === fav && was) {
+      var left = this.categories[fav].members.length;
+      if (!left) {
+        this.column = 'categories';
+        this.catFocus = fav;
+        this.place = null;
+      } else {
+        this.focus = Math.min(this.focus, left - 1);
+        this.remember();
+      }
+    }
+    this.showTransient(was ? name + ' removed from Favorites' : name + ' added to Favorites');
   }
 
   render(): string {
@@ -884,8 +1028,11 @@ export class WatchScreen implements Screen {
     for (var i = top; i < Math.min(n, top + LIST_ROWS); i++) {
       var index = cat.members[i];
       html += '<div class="mtv-row' + (this.column === 'channels' && i === this.focus ? ' focus' : '') + '"><span class="mtv-mark">' + (index === this.currentIndex ? '▸' : '') +
-        '</span><span class="mtv-num">' + this.channels[index].number + '</span><span class="mtv-name">' + esc(this.channels[index].name) + '</span></div>';
+        '</span><span class="mtv-num">' + this.channels[index].number + '</span><span class="mtv-name">' + esc(this.channels[index].name) + '</span>' +
+        (this.isFavorite(index) ? '<span class="mtv-star">★</span>' : '') + '</div>';
     }
+    // A category with nothing in it (ChannelListOverlay's empty texts; search comes with phase D).
+    if (!n) html += '<div class="mtv-empty-cat">' + (cat.key === BROWSE_FAVORITES ? 'No favorite channels yet.' : 'No channels.') + '</div>';
     var hints = this.column === 'channels' ? 'OK: watch • ◀: categories • Back: leave'
       : this.column === 'categories' ? 'OK: open • ◀: settings • Back: leave' : 'OK: settings • ▶: categories • Back: leave';
     return html + '</div><div class="mtv-hints">' + hints + '</div></div>';

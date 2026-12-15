@@ -12,7 +12,7 @@ var live = require('../build/app/live');
 page.fake(false);
 
 function channel(n, name) {
-  return { number: n, name: name, group: 'News', key: name + '#News', entry: { url: 'http://x/' + n, logo: null } };
+  return { stableId: name + '#News', number: n, name: name, group: 'News', key: name + '#News', entry: { url: 'http://x/' + n, logo: null } };
 }
 
 function setup() {

@@ -24,10 +24,22 @@ var secrets: string[] = [];
  * blank every number in a timing.
  */
 export function setSecrets(values: string[]): void {
+  setSecretGroup('settings', values);
+}
+
+/** The values each part of the app has given, by part: Setup's provider, the saved playlists. */
+var groups: { [name: string]: string[] } = {};
+
+/** Replaces the values [name] gave with [values]; every group's values are blanked. */
+export function setSecretGroup(name: string, values: string[]): void {
+  groups[name] = values.slice();
   secrets = [];
-  for (var i = 0; i < values.length; i++) {
-    var v = values[i];
-    if (v && v.length >= 4 && secrets.indexOf(v) < 0) secrets.push(v);
+  for (var g in groups) {
+    if (!Object.prototype.hasOwnProperty.call(groups, g)) continue;
+    for (var i = 0; i < groups[g].length; i++) {
+      var v = groups[g][i];
+      if (v && v.length >= 4 && secrets.indexOf(v) < 0) secrets.push(v);
+    }
   }
   // Longest first, so that a password containing the user name is blanked whole.
   secrets.sort(function (a, b) { return b.length - a.length; });
