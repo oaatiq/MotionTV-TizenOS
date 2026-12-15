@@ -6,11 +6,10 @@
 #   - a push to main that changes the app: the packages are built and kept as the run's artifact,
 #     with no release, so a packaging problem shows before a release is made.
 #
-# The packages are signed with a Tizen author certificate made for the run and thrown away, and
-# Tizen's public distributor certificate. A Samsung TV installs only a package signed with a
-# Samsung certificate for that TV, so each tester's installer (Apps2Samsung) or Tizen Studio signs
-# it again. No provider details are ever packaged: tools/package.sh refuses when
-# app/config.local.json exists (MOTIONTV_RELEASE=1), and the check step looks again in each .wgt.
+# The workflow produces unsigned .wgt archives for Apps2Samsung or Tizen Studio to sign with a
+# Samsung certificate for the target TV. No provider details are ever packaged:
+# tools/package.sh refuses when app/config.local.json exists (MOTIONTV_RELEASE=1), and the check
+# step looks again in each .wgt.
 
 name: Release .wgt
 
@@ -43,10 +42,6 @@ concurrency:
   group: release-wgt-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  # Tried in this order: the first one download.tizen.org serves is used.
-  TIZEN_STUDIO_VERSIONS: '6.1 6.0 5.6 5.5'
-
 jobs:
   wgt:
     runs-on: ubuntu-22.04
@@ -72,10 +67,10 @@ jobs:
             *)                   FULL=""; PUBLISH=false; PRE=false ;;
           esac
           if [ -n "$FULL" ]; then
-            NUM="${FULL%%-*}"
-            if ! printf '%s' "$NUM" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            if ! printf '%s' "$FULL" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
               echo "::error::'$FULL' is not a version (x.y.z or x.y.z-suffix)"; exit 1
             fi
+            NUM="${FULL%%-*}"
             if [ "$NUM" != "$FULL" ]; then PRE=true; fi
             NAME="$FULL"
           else
@@ -96,55 +91,11 @@ jobs:
           npm ci
           npm test
 
-      - name: Install the Tizen CLI
-        run: |
-          set -euo pipefail
-          BIN="$RUNNER_TEMP/tizen-web-cli.bin"
-          for v in $TIZEN_STUDIO_VERSIONS; do
-            rm -f "$BIN"
-            URL="https://download.tizen.org/sdk/Installer/tizen-studio_${v}/web-cli_Tizen_Studio_${v}_ubuntu-64.bin"
-            if curl -fsSL --retry 3 -o "$BIN" "$URL"; then echo "Tizen Studio $v CLI: $URL"; break; fi
-            echo "Not available: $URL"
-          done
-          if [ ! -s "$BIN" ]; then echo "::error::No Tizen Studio CLI found for: $TIZEN_STUDIO_VERSIONS"; exit 1; fi
-          chmod +x "$BIN"
-          "$BIN" --accept-license "$HOME/tizen-studio"
-          echo "$HOME/tizen-studio/tools/ide/bin" >> "$GITHUB_PATH"
-          echo "$HOME/tizen-studio/tools" >> "$GITHUB_PATH"
-
-      - name: Make a signing profile for this run
-        run: |
-          set -euo pipefail
-          tizen version
-          PW="$(openssl rand -hex 16)"
-          echo "::add-mask::$PW"
-          tizen certificate -a MotionTV -p "$PW" -n "MotionTV release build" -o MotionTV -f motiontv-release
-          P12="$(find "$HOME" -name motiontv-release.p12 -print -quit)"
-          if [ -z "$P12" ]; then echo "::error::tizen certificate made no motiontv-release.p12"; exit 1; fi
-          tizen security-profiles add -n MotionTV -a "$P12" -p "$PW"
-          PROFILES="$(find "$HOME/tizen-studio-data" -name profiles.xml -print -quit)"
-          if [ -z "$PROFILES" ]; then echo "::error::No profiles.xml after security-profiles add"; exit 1; fi
-          tizen cli-config "profiles.path=$PROFILES"
-          # With no desktop keyring the CLI cannot read the password files it wrote, so the profile
-          # gets the passwords themselves: this run's author password, and the public one of Tizen's
-          # distributor certificate.
-          AUTHOR_PW="$PW" node -e '
-            var fs = require("fs"), file = process.argv[1], xml = fs.readFileSync(file, "utf8");
-            xml = xml.replace(/<profileitem\b[^>]*>/g, function (tag) {
-              var d = /distributor="(\d)"/.exec(tag);
-              if (!d || !/key="[^"]+"/.test(tag)) return tag;
-              var pw = d[1] === "0" ? process.env.AUTHOR_PW : d[1] === "1" ? "tizenpkcs12passfor" : null;
-              return pw === null ? tag : tag.replace(/password="[^"]*"/, "password=\"" + pw + "\"");
-            });
-            fs.writeFileSync(file, xml);
-          ' "$PROFILES"
-          tizen security-profiles list
-
       - name: Package both builds
         env:
           MOTIONTV_VERSION: ${{ steps.version.outputs.number }}
           MOTIONTV_RELEASE: '1'
-          TIZEN_PROFILE: MotionTV
+          MOTIONTV_UNSIGNED: '1'
           NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
@@ -159,15 +110,26 @@ jobs:
           set -euo pipefail
           for f in release/*.wgt; do
             echo "== $f"
+            SIZE="$(stat -c '%s' "$f")"
+            if [ "$SIZE" -lt 1024 ]; then echo "::error::$f is unexpectedly small ($SIZE bytes)"; exit 1; fi
+            echo "$SIZE bytes"
+            unzip -tq "$f"
             unzip -Z1 "$f" | tee "$RUNNER_TEMP/list.txt"
-            for need in config.xml index.html icon.png css/app.css js/app.js js/build-info.js author-signature.xml signature1.xml; do
+            for need in config.xml index.html icon.png css/app.css js/app.js js/build-info.js; do
               grep -qxF "$need" "$RUNNER_TEMP/list.txt" || { echo "::error::$f has no $need"; exit 1; }
             done
+            if grep -Eq '(^|/)(author-signature|signature[0-9]+)\.xml$' "$RUNNER_TEMP/list.txt"; then
+              echo "::error::$f must be unsigned for target-specific Samsung signing"; exit 1
+            fi
             if grep -q 'config\.local\.json' "$RUNNER_TEMP/list.txt"; then
               echo "::error::$f contains config.local.json (credentials)"; exit 1
             fi
+            unzip -p "$f" config.xml > "$RUNNER_TEMP/config.xml"
+            grep -q '<widget ' "$RUNNER_TEMP/config.xml"
+            grep -q '<tizen:application ' "$RUNNER_TEMP/config.xml"
+            grep -q '<tizen:profile name="tv-samsung"' "$RUNNER_TEMP/config.xml"
             unzip -p "$f" js/build-info.js
-            unzip -p "$f" config.xml | grep -E '<widget|version=|<name>'
+            grep -E '<widget|version=|<name>' "$RUNNER_TEMP/config.xml"
           done
           (cd release && sha256sum *.wgt > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
@@ -203,9 +165,8 @@ jobs:
 
           The TV must be in Developer Mode with your computer's IP address (README, "Install on a TV").
 
-          These packages are signed with a Tizen certificate made for this build only. A Samsung TV
-          installs an app only when it is signed with a Samsung certificate made for that TV, so the
-          package is signed again for yours:
+          These .wgt files are unsigned. A Samsung TV installs an app only when it is signed with a
+          Samsung certificate made for that TV, so sign the package for yours:
 
           - with **Apps2Samsung** (Windows): use its option to install your own .wgt and choose
             \`MotionTV-$FULL.wgt\`; it makes the certificate for your TV and signs the package;
