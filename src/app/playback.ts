@@ -172,6 +172,13 @@ export class Playback {
   private ticker: any = null;
   private retryTimer: any = null;
   private healTimer: any = null;
+  /**
+   * How the last background try failed ("code|problem|answer"), and how many have since the tries
+   * were used up: a try that fails as the last one did is not written again (FluxTV's failAndKeepTrying),
+   * so that a channel left failing overnight does not fill the records with the same line every 30 s.
+   */
+  private healFailure: string | null = null;
+  private healRounds = 0;
   private busyTimer: any = null;
   private noticeTimer: any = null;
   private shownNotice = '';
@@ -244,6 +251,8 @@ export class Playback {
       this.lostPicture = false;
       this.retry = null;
       this.limitReported = false;
+      this.healFailure = null;
+      this.healRounds = 0;
     }
     // A try made once the tries were used up runs under the problem shown, until the picture comes.
     var healing = reason === 'auto-heal';
@@ -292,6 +301,8 @@ export class Playback {
     this.retry = null;
     this.limitReported = false;
     this.accountHint = null;
+    this.healFailure = null;
+    this.healRounds = 0;
     this.waitingForNetwork = false;
     this.status = 'idle';
     this.message = '';
@@ -435,6 +446,9 @@ export class Playback {
       this.retry = null;
       this.limitReported = false;
       this.accountHint = null;
+      if (this.healRounds) records.info(tune.channel.name + ' plays again after ' + this.healRounds + ' background tries');
+      this.healFailure = null;
+      this.healRounds = 0;
       this.lostPicture = false;
       this.screensaver(false);
       this.onChange();
@@ -511,9 +525,16 @@ export class Playback {
     }
     var hadPicture = tune.firstPlaytimeAt !== null;
     if (hadPicture) this.lostPicture = true;
-    records.error('Playback failed on ' + tune.channel.name, { code: code, detail: detail, target: safeTarget(tune.address) });
-    if (!tune.recorded) this.record(tune, 'failed', 'FAIL', code);
-    else records.addRaw({ kind: 'playback-error', at: wallTime(), channel: tune.channel.name, code: code, detail: detail, afterMs: Math.round(t - tune.tuneAt) });
+    // A background try that fails with the same code as the last one is counted, not written again.
+    var again = tune.reason === 'auto-heal' && this.healFailure !== null && this.healFailure.indexOf(code + '|') === 0;
+    if (again) {
+      tune.recorded = true;
+      tune.outcome = 'failed';
+    } else {
+      records.error('Playback failed on ' + tune.channel.name, { code: code, detail: detail, target: safeTarget(tune.address) });
+      if (!tune.recorded) this.record(tune, 'failed', 'FAIL', code);
+      else records.addRaw({ kind: 'playback-error', at: wallTime(), channel: tune.channel.name, code: code, detail: detail, afterMs: Math.round(t - tune.tuneAt) });
+    }
     if (hadPicture || !this.online || !asksProvider(code)) {
       this.release(tune);
       this.decide(tune, code, null, t);
@@ -526,12 +547,7 @@ export class Playback {
       if (self.tune !== tune) return;
       self.player.stop();
       self.ask(tune.address, function (answer) {
-        if (self.tune !== tune) return;
-        records.addRaw({
-          kind: 'provider-answer', at: wallTime(), channel: tune.channel.name, code: code,
-          answer: answer.kind, status: answer.status || null, reason: answer.reason || null
-        });
-        self.decide(tune, code, answer, t);
+        if (self.tune === tune) self.decide(tune, code, answer, t);
       });
     }, 0);
   }
@@ -541,10 +557,18 @@ export class Playback {
     var f = mapFailure(code, answer, this.online);
     var hadPicture = tune.firstPlaytimeAt !== null;
     this.limitReported = f.problem === 'refused' && f.limit;
-    records.warn('Why ' + tune.channel.name + ' failed: ' + f.problem, {
-      code: code, answer: answer ? answer.kind + (answer.status ? ' ' + answer.status : '') : 'not asked',
-      screenLimit: this.limitReported || undefined
-    });
+    var said = answer ? answer.kind + (answer.status ? ' ' + answer.status : '') : 'not asked';
+    var note = code + '|' + f.problem + '|' + said;
+    var again = tune.reason === 'auto-heal' && note === this.healFailure;
+    if (!again) {
+      if (answer) {
+        records.addRaw({
+          kind: 'provider-answer', at: wallTime(), channel: tune.channel.name, code: code,
+          answer: answer.kind, status: answer.status || null, reason: answer.reason || null
+        });
+      }
+      records.warn('Why ' + tune.channel.name + ' failed: ' + f.problem, { code: code, answer: said, screenLimit: this.limitReported || undefined });
+    }
     if (f.problem === 'refused') this.askAccount(tune);
     if (tune.testId) {
       this.show('failed', f.problem);
@@ -570,7 +594,10 @@ export class Playback {
     }
     this.retry = null;
     if (heals(f.problem)) {
-      records.error('Tries used up on ' + tune.channel.name, { code: code, problem: f.problem, tries: this.policy.attempt });
+      if (tune.reason === 'auto-heal') this.healRounds++;
+      if (this.healFailure === null) records.error('Tries used up on ' + tune.channel.name, { code: code, problem: f.problem, tries: this.policy.attempt });
+      else if (!again) records.error('Still not playing ' + tune.channel.name + ' after ' + this.healRounds + ' background tries', { code: code, problem: f.problem, answer: said });
+      this.healFailure = note;
       var self = this;
       this.healTimer = setTimeout(function () {
         self.healTimer = null;

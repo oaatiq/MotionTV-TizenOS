@@ -592,3 +592,42 @@ test("a person's own change of channel starts afresh: no reason carried over", f
     assert.equal(s.playback.view().problem, null);
   } finally { done(); }
 });
+
+test('a channel left failing is tried every 30 s, but a try that fails as the last one did is not written again', function () {
+  var answer = [404, 'Not Found', 'Not Found'];
+  var s = setup(true, answer);
+  function count(kind) { return records.allResults().filter(function (r) { return r.kind === kind && r.channel === 'Seven'; }).length; }
+  var tunesBefore = count('tune');
+  var answersBefore = count('provider-answer');
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    cannotOpen(s.player);
+    advance(1000);
+    cannotOpen(s.player);
+    advance(2000);
+    cannotOpen(s.player);
+    assert.equal(s.playback.view().status, 'failed');
+    var tunes = count('tune');
+    var answers = count('provider-answer');
+    assert.equal(tunes - tunesBefore, 3);
+    for (var round = 0; round < 5; round++) {
+      advance(30100);
+      cannotOpen(s.player);
+    }
+    assert.equal(s.player.tunes.length, 8, 'still tried every 30 s');
+    assert.equal(count('tune'), tunes, 'a background try that fails as the last try did is not written again');
+    assert.equal(count('provider-answer'), answers);
+    assert.equal(s.playback.view().problem.kind, 'gone');
+    // A change is written: the provider now answers 503.
+    answer[0] = 503;
+    advance(30100);
+    cannotOpen(s.player);
+    assert.equal(count('provider-answer'), answers + 1);
+    assert.equal(s.playback.view().problem.kind, 'unavailable');
+    assert.ok(records.allLog().some(function (l) { return /Still not playing Seven after 6 background tries/.test(l.message); }));
+    advance(30100);
+    plays(s.player, 1000);
+    assert.equal(s.playback.view().status, 'playing');
+    assert.ok(records.allLog().some(function (l) { return /plays again after 6 background tries/.test(l.message); }));
+  } finally { done(); }
+});

@@ -158,8 +158,29 @@ status, an ended subscription, or every screen in use, in Android's words.
   their timing, the order of release and request, the account hint, and the version matching.
 - The screens, rendered with the app's stylesheet, in a desktop browser.
 
-**Not verified on the TV** (it was off): the new screens and notices on screen, and Chromium 47's
-layout of them; a real provider's refusal end to end; the account check after a refusal.
+**Checked on the test TV (2026-12-15),** with test channels answered by a local server and the
+real list (1,274 channels, an M3U link):
+
+| The channel | What the TV did |
+|---|---|
+| 458 with "max connections" | Dots and "The channel is not coming through. Trying again…" with the padlock, all six tries; then "Reconnecting…" with "The provider refused this channel. The provider says the subscription's screen limit is reached." Checked by eye: nothing overlaps. |
+| 401 | The same tries and screen; the hint says the provider did not say why. |
+| 404, missing "Arryadia HD" | Two quiet tries (the dots alone), then "The provider does not have this channel." with "OK Watch 3 · Arryadia": OK played Arryadia 2 s later. |
+| Empty answer | Not on: "This channel is not on right now." with "OK Back to" the channel before, after 3.5 s. |
+| HTML page | "The channel is not coming through. Trying again…", as Android says for a page. |
+| No such host | "Connection interrupted. Trying again…" with the faint Wi-Fi icon. |
+| Télé Maroc, really dead | The provider answers 200 with a stream that AVPlay cannot open: "Connection interrupted", then "The connection to this channel keeps failing." |
+
+The account check after a refusal was not reached: the TV's provider is an M3U link with no Xtream
+account in it, so there is no account to ask.
+
+**Found on the TV and fixed:** a channel left failing was tried again every 30 s, and every try wrote
+its tune, the provider's answer and three log lines again. The records keep the last 1,500 results
+and 600 log lines, so a TV left on a dead channel lost all of its other log within the hour, and its
+other results within six, and saved them to storage every 30 s meanwhile. As FluxTV's `failAndKeepTrying` does, a background try that
+fails as the last try did is now counted, not written: a change of cause is written ("Still not
+playing … after N background tries"), and so is the channel coming back ("… plays again after N
+background tries"). On the TV, 3 background tries in 112 s wrote nothing.
 
 ## 1. The test TV
 
