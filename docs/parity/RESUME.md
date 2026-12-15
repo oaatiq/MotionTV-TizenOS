@@ -25,7 +25,12 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
 Phase D leftovers (in the matrix as NOT IMPLEMENTED or PARTIAL), none needing a TV:
 - the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30);
 - the marquee for long names and programme titles (UX-33);
-- the list header's connection badge (UX-21);
+- the list header's connection badge (UX-21). Android: `ChannelListOverlay.kt` 456–459 draws
+  `ConnectionBadge(connection, background = FluxSurfaceVariant)` under the header (12 dp gap; padding
+  20 × 12 dp, radius 12 dp, icon 32 dp, label 22 sp SemiBold; `StreamNotices.kt` 228), and the
+  columns below shrink to fit. Tizen: the words are `view.notice` (`playback.ts`), shown today only
+  over the picture (`live.ts`, the top-right corner); `.mtv-body` is fixed at top 166 px and height
+  779 px, so the body and `listLayout()`'s heights must move down with the badge;
 - the short EPG for a channel the guide lacks (D-02 b; `readShortEpg` exists, unused).
 
 Phase E (visual refinement), which needs the Android references first:
