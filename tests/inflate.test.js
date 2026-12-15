@@ -94,3 +94,32 @@ test('UTF-8 text: two-, three- and four-byte characters, and a bad byte read as 
   var long = guideText(400);
   assert.equal(inflate.utf8Text(bytes(Buffer.from(long, 'utf8'))), long);
 });
+
+test('unpacked as it arrives, in pieces of any size, with the same bytes as at once', function () {
+  var text = Buffer.from(guideText(4000), 'utf8');
+  var packed = bytes(zlib.gzipSync(text));
+  [1, 7, 1000, 4096, 65536].forEach(function (size) {
+    var stream = new inflate.InflateStream(true, 50 * 1024 * 1024);
+    var parts = [];
+    for (var at = 0; at < packed.length; at += size) {
+      stream.push(packed.subarray(at, at + size));
+      for (var part = stream.pull(); part.length; part = stream.pull()) parts.push(Buffer.from(part));
+    }
+    stream.end();
+    while (!stream.done()) parts.push(Buffer.from(stream.pull()));
+    sameBytes(bytes(Buffer.concat(parts)), bytes(text), 'pieces of ' + size);
+    assert.equal(stream.unpacked(), text.length);
+  });
+});
+
+test('text from pieces: a character cut in two waits for its other half; windows-1252 when set', function () {
+  var text = 'Émission – « spécial » 📺 末 ok';
+  var data = bytes(Buffer.from(text, 'utf8'));
+  for (var cut = 1; cut < data.length; cut++) {
+    var t = new inflate.TextStream();
+    assert.equal(t.text(data.subarray(0, cut), false) + t.text(data.subarray(cut), true), text, 'cut at ' + cut);
+  }
+  var latin = new inflate.TextStream();
+  latin.latin1 = true;
+  assert.equal(latin.text(new Uint8Array([0x4d, 0xe9, 0x74, 0xe9, 0x6f, 0x20, 0x80, 0x93]), true), 'Météo €“');
+});
