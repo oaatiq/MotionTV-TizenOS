@@ -48,8 +48,9 @@ desktop browser with a mock of the TV's APIs. Every result that matters must com
 | `tools/probe-lab/lab.py` | The lab server the tests talk to (Python 3.7+, no packages) |
 | `tools/probe-lab/summary.py` | Turns exported results into Markdown tables for the G1 review |
 | `tools/package.sh` | Builds and signs the `.wgt`, with a chosen `<access>` variant |
-| `dev/` | A mock of the TV's APIs and the browser smoke test |
+| `dev/` | A mock of the TV's APIs, the browser smoke test and the parity screen captures |
 | `docs/TEST-PROTOCOL.md` | How to run phases 0 and 1 on the TVs and decide gate G1 |
+| `docs/parity/` | Android TV UX parity, phase A: the Android UX reference, the parity matrix, platform limitations and the roadmap |
 
 ## Build and test
 

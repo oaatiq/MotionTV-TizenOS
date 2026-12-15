@@ -1,0 +1,139 @@
+# 3. Differences, platform limitations and implementation roadmap
+
+## 3.1 Differences, by what they break
+
+Each line names the matrix rows (doc 02) it covers. P0 changes a journey (steps, screens, keys);
+P1 changes what the viewer sees on a screen that exists; P2 is visual refinement.
+
+| # | Difference | Rows | Priority |
+|---|---|---|---|
+| GAP-01 | The app opens on the "MotionTV Probe" developer menu instead of Live TV / quick setup / Settings: every journey has an extra screen and an extra OK | UX-01, NAV-29, 2.1 | P0 |
+| GAP-02 | No quick setup (CHOOSE, SIGN_IN, LINK, Loading, All set, Not added); provider details are rows of a developer Setup list, saved as typed, and loaded only when Watch opens | UX-03..10, IPTV-05 | P0 |
+| GAP-03 | No Android Settings: no PIN gate, menu, Playlists, Channels & favorites, Preferences, viewer Diagnostics, Back to TV / Exit rows; Back from Setup goes back to the probe | UX-40..46, NAV-24..26 | P0 |
+| GAP-04 | One source instead of saved playlists; no Use this playlist, refresh, rename, delete, edit, account check, viewer switching | IPTV-01, IPTV-06, IPTV-07, IPTV-17, IPTV-18 | P0 |
+| GAP-05 | Channel numbers are positions (`i + 1` of the playlist, and the row shows the position inside its category); identity is name + group, so favorites and the last channel would follow the wrong channel after a playlist change | UX-25, IPTV-09, IPTV-10 | P0 (defect) |
+| GAP-06 | No favorites: no Favorites / All channels categories, no hold-OK toggle, no ★, no "Show only favorite channels" | UX-23, UX-30, FOCUS-10, SET-02, SET-03 | P0 |
+| GAP-07 | CH± in the list pages the focus instead of zapping and closing the list | NAV-17 | P0 |
+| GAP-08 | No number entry, no PRE-CH, no Guide, no media next / previous (keys not registered) | NAV-08, NAV-18, NAV-19, NAV-21, UX-17 | P0 |
+| GAP-09 | Focus return and pacing in the list: no per-list last-focused channel, no 140 ms category preview, held ◀ runs into the rail | FOCUS-03, FOCUS-04, FOCUS-06 | P0 |
+| GAP-10 | No More panel, no search field; Back has no "close More" / "clear search" steps | UX-37..39, FOCUS-11, FOCUS-12, NAV-15, NAV-16 | P0 |
+| GAP-11 | Back on the picture with no channels goes to the probe menu (Android: nothing); OK with no channels and hold-OK open the probe Setup | NAV-10, NAV-12, NAV-13 | P0 |
+| GAP-12 | No starting screen, no 20 s first-load wait, no retry schedule; failure words are the probe's | UX-02, IPTV-13, IPTV-08, UX-11 | P0 |
+| GAP-13 | No TV guide: no Now/Next in the banner, no programme lines in the list, no More guide | IPTV-14, UX-27, UX-38, UX-39, SET-06 | P1 (blocked on D-02) |
+| GAP-14 | Banner: full-width, no logo, badge, clock card, guide; shows the probe's codec and timing line | UX-12, UX-13, UX-52 | P1 |
+| GAP-15 | Rows: no logos, badges, tidy names, ★, More chip, marquee; playing row has no background; focus has no white outline | UX-26..34 | P1 |
+| GAP-16 | Hint strip and empty texts differ from Android's exact words | UX-35, UX-36 | P1 |
+| GAP-17 | No hold-for-Settings ring, no transient messages | UX-18, UX-19 | P1 |
+| GAP-18 | Busy dots show at once on a tune (Android waits 1.5 s) | PLAY-04 | P1 |
+| GAP-19 | Start channel and last channel are one per app, not per playlist; no "When MotionTV opens" | PLAY-01, PLAY-02, SET-12 | P1 |
+| GAP-20 | No text size, tidy capitals, maximum quality, refresh interval (fixed 1 h vs 12 h), PIN | SET-04, SET-05, SET-07, SET-09, SET-13, UX-48 | P1 |
+| GAP-21 | Developer settings (lab, reference stream, buffer, preload, calibration clock) sit beside the viewer's | SET-16, UX-52 | P1 |
+| GAP-22 | Geometry and type are close but not equal (list title 57 vs 60 px, rows 90 vs ≈ 100 px, panel alpha 0.90 vs 0.95, typeface) | UX-20, UX-21, UX-24, UX-26, UX-49, UX-50 | P2 |
+
+## 3.2 Platform limitation register
+
+"Certainty" says how sure the limitation is: **documented** (platform documentation or this repo's
+TV measurements), **believed** (known behaviour not yet checked on the test TV), **unknown**. None of
+the alternatives below is adopted: each needs approval (decisions in §3.3).
+
+| ID | Android behaviour | Tizen constraint | Certainty | Alternatives | Recommendation |
+|---|---|---|---|---|---|
+| LIM-01 | Phone setup: the TV runs a web server on the home network; the phone scans a QR code (or types host:port and a code) and sends the login or link (`setup/PhoneSetupServer.kt`); it is the quick setup's first page | A Tizen web application has no API to listen on a TCP port | believed for web apps; hybrid options unknown | (a) a hybrid package with a native or .NET service application that serves HTTP, if Samsung allows it for this app's privilege level; (b) Samsung's multiscreen (Smart View / MSF) channel between a phone web page and the TV app, if still supported on the target years and reachable from a phone browser; (c) a rendezvous relay where the phone page encrypts for a key the TV shows in the QR code, so the relay never sees the credentials (optional, never needed to watch); (d) no phone setup: the quick setup starts on CHOOSE | Spike (a) and (b) on the test TV before choosing. Do not ship a START page that cannot work; do not drop it silently either (spec §3) |
+| LIM-02 | — | Screenshots: an app cannot capture the AVPlay video plane, and a desktop browser has none; the Android Play captures are from an older build | documented (this repo: video plane under `#root`) | web layer from the TV's Web Inspector and from Playwright at 1920 × 1080; photos for transitions with video | Compare geometry on the web layer; recapture Android references from the baseline commit (doc 04, R-list) |
+| LIM-03 | Text entry with the Android TV system keyboard | Samsung's system keyboard (IME) looks and behaves differently (Done 65376, Cancel 65385) | documented | none that keeps a system keyboard; a drawn keyboard would be a new pattern (forbidden, spec §17.3) | Accept the system keyboard as a platform difference; keep the field flow (OK opens, Done closes, focus stays) |
+| LIM-04 | Roboto (Android's default sans-serif) | Tizen's fonts differ (SamsungOne here); glyph widths change line breaks and fit | documented | bundle Roboto (Apache 2.0) in the package; or keep SamsungOne and tune sizes by measurement | Bundle Roboto after measuring its first-paint cost on a 2017–2019 TV |
+| LIM-05 | Digits, PRE-CH, Guide, Menu/Settings and media keys as in §1.2 | Keys must be registered (`tvinputdevice`); remotes differ by model year (the Smart Remote has no digit keys); Menu belongs to the TV | believed; per-model support to read from `getSupportedKeys()` | register every Android key the TV offers; Settings stays reachable by hold OK and the rail as on Android | Register all; record which the test TVs offer; accept Menu as unavailable where the TV keeps it |
+| LIM-06 | TV guide: XMLTV from the playlist, the Xtream account or a set link, read on the device with a memory guard | Chromium 47–76 on 2017–2021 TVs has no streaming decompression; an XHR holds the whole file; guides run 10–200 MB; this repo's PRODUCTION-READINESS says never parse a full XMLTV on the TV and suggests a server, which spec §17.11 forbids as a requirement | documented (PRODUCTION-READINESS §4.3) | (a) on the TV, bounded: ranged downloads fed to a streaming inflater (for example pako, MIT) and an incremental reader that keeps only the lineup's channels and a window of hours; (b) the Xtream account's short EPG for the banner and More (per channel, on demand); (c) an optional helper service, never required | (a) for any guide link, (b) as a complement for Xtream; behind a memory and time gate measured on the lowest-memory test TV |
+| LIM-07 | Maximum quality (Auto / 720p / 1080p) | AVPlay offers bitrate limits for adaptive streams (`setStreamingProperty`); a fixed-rate TS stream cannot be capped by either platform | believed | AVPlay bitrate cap from the chosen height | Implement and verify on TV; same scope as Android (adaptive streams) |
+| LIM-08 | Even volume (on by default): a loudness leveller in the player | AVPlay is a hardware pipeline; the app gets no audio samples | believed | none on the TV | Leave the row out and say so in this register (needs approval: the Preferences list then differs) |
+| LIM-09 | Match refresh rate (off by default in MotionTV) | the app cannot set the panel's refresh rate; the TV's own picture settings do | believed | none | Leave the row out (approval) |
+| LIM-10 | "Source is a local file" | Reading USB storage needs the filesystem privilege and a different path model | believed | `tizen.filesystem` with the read privilege | Decide in phase C; rarely used on a TV |
+| LIM-11 | Movies and Series (rail, All set chips and buttons) for Xtream accounts | outside this programme's scope (spec scope line) | — | implement later; or show nothing | Show nothing for now and keep it listed here as a visible difference (approval) |
+| LIM-12 | Updates: "Google Play" | Samsung's app store updates the app | — | the same row with Samsung's wording | Reword the value only (approval) |
+| LIM-13 | Back with no channels does nothing; Back in the list leaves without a question | Samsung's app certification has rules for Back at the first level | unknown (check the current certification checklist) | keep Android; or leave on Back at the no-channels screen | Keep Android unless certification requires otherwise |
+| LIM-14 | TV standby closes Settings when channels exist | Tizen may suspend or end the app on standby; telling standby from Home needs a platform signal | unknown | power or visibility signals, to be measured | Measure on the test TV, then propose |
+| LIM-15 | Paused by the system (another app's sound): "Paused", OK resumes | Tizen hides or ends the app instead | believed | nothing to do if no such pause exists | Verify; drop the row if Tizen never pauses AVPlay for another app |
+| LIM-16 | Start with the TV (on by default) | third-party apps cannot start themselves when the TV turns on; some models offer the TV's own "Autorun Last App" setting | believed | point to the TV's own setting in the row's text | Replace the switch by guidance (approval) |
+
+## 3.3 Decisions needed before or during phase B
+
+| ID | Question | Options | Recommended |
+|---|---|---|---|
+| D-01 | Phone setup (LIM-01) | spike (a)/(b) first · adopt (c) relay · adopt (d) no phone setup | Spike (a) and (b) on the TV in phase B; decide after |
+| D-02 | TV guide (LIM-06) | (a) on-TV bounded reader · (b) Xtream short EPG · (c) optional helper | (a) + (b), measured |
+| D-03 | Typeface (LIM-04) | bundle Roboto · keep SamsungOne | Bundle Roboto, measured |
+| D-04 | Preferences that cannot work (LIM-08, LIM-09, LIM-16) | leave out · show with an explanation | Leave out Even volume and Match refresh rate; Start with the TV becomes guidance |
+| D-05 | Movies / Series (LIM-11) | out of scope now · implement | Out of scope now |
+| D-06 | Updates wording (LIM-12) | Samsung wording · leave out the row | Samsung wording |
+| D-07 | Where the probe's developer screens go (GAP-01, GAP-21) | hidden entry in the shipped app (e.g. a long press of a colour key on Diagnostics) · a separate developer build | A separate developer build from the same source, so the shipped app has Android's hierarchy only |
+| D-08 | Android reference captures (LIM-02) | recapture from `69d97c83` on the Play AVD (you, or a machine with an Android emulator) · accept the Play captures as approximate | Recapture; the Play captures disagree with the source (doc 04) |
+
+## 3.4 Implementation roadmap
+
+Ordered by dependency; each phase ends with evidence, not with a claim. Rows refer to doc 02.
+
+### Phase B — navigation foundation (P0 journeys)
+
+1. **App shell with Android's modes.** STARTING → WELCOME / ADMIN / EASY as `AppViewModel.start`;
+   the probe menu leaves the shipped path (D-07). Rows UX-01, UX-02, NAV-29, 2.1.
+2. **Remote map as §1.2.** Register digits, PreviousChannel, Guide, MediaTrackNext/Previous where
+   offered; CH± zap and close every overlay; Back rules per screen; never take volume, Home or Exit.
+   Rows NAV-08, NAV-13..21, GAP-07, GAP-08, GAP-11.
+3. **Focus model of the list**: `ListPlace` (last focused per list), 140 ms preview, ◀ fresh-press
+   guard into the rail, focus return to the shown category, arrow repeats gated to frames.
+   Rows FOCUS-02..08, NAV-05.
+4. **Overlays**: number entry (4 digits, 2.5 s), hold-for-Settings ring (400 ms / 2 s), transient
+   messages, busy dots after 1.5 s. Rows UX-17..19, PLAY-04.
+5. **Spikes** for D-01 (phone setup) and LIM-05 / LIM-13 / LIM-14 on the test TV.
+
+Evidence: journeys J-06, J-08, J-10, J-11 pass in the desktop journey runner; key support recorded
+on the TV.
+
+### Phase C — IPTV sources
+
+1. **Data model as `SettingsRepository`**: saved playlists, active id, per-playlist favorites, last
+   channel, start channel, guide link; one-time migration of the probe's record (credentials kept
+   local and redacted as now). Rows SET-01..03, SET-17, IPTV-01.
+2. **Lineup as `ChannelRepository`**: stable ids, duplicates dropped, numbers kept across refreshes,
+   groups, Favorites / All channels. Port with unit tests against the Android cases. Rows UX-23,
+   UX-25, IPTV-09..11.
+3. **Add flows** with Android's words: Checking → Added / Already saved / Not added; sign-in form
+   problems; `describeProblem`; default names; demo playlist. Rows IPTV-02, IPTV-05..08, IPTV-16.
+4. **Loading as Android**: 20 s first wait, retry schedule, refresh interval, cache. Rows IPTV-12,
+   IPTV-13.
+5. **Guide** per D-02, with its memory gate. Row IPTV-14.
+
+Evidence: J-02, J-03, J-16 in the runner against the probe lab's mock panel; an Xtream and an M3U
+account on the TV.
+
+### Phase D — Live TV UI and Settings screens
+
+1. List components: `ChannelRow` (one and two lines, ▶, number, logo, badge, ★, More chip, marquee),
+   `CategoryRow`, rail, header, hint strip with Android's words, empty texts, search field.
+2. More panel and gap cards; banner with logo, badge, Now/Next; clock card; no-channels hint.
+3. Quick setup pages (CHOOSE, SIGN_IN, LINK, Loading, All set) and START per D-01.
+4. Settings: PIN gate, menu with detail panel, Playlists and its sections, Channels & favorites,
+   Preferences (per D-04), viewer Diagnostics, Updates (D-06). Text size 100 / 125 / 150 %.
+5. Keep `src/app/playback.ts` and the AVPlay controller as they are: the UI calls the same
+   `Playback` interface; preload stays optional, invisible and off the focus path.
+
+Evidence: all journeys in the runner; screenshots of every screen at 1920 × 1080.
+
+### Phase E — visual refinement
+
+Recapture the Android references (D-08), apply D-03, measure each component against its Android
+capture (positions, sizes, line breaks, colours), fix, and record the result in the screenshot
+report. No row density increase and no font reduction to fit more rows (spec §4.2).
+
+### Phase F — validation on Samsung TVs
+
+Run J-01..J-16 on the physical TVs (at least the 2021 UA55AU7000 already measured, and one 2017–2019
+model), with the remote, recording each step; fill the final parity report (doc 04 §4.3). A row
+becomes IDENTICAL only with that evidence.
+
+### What stays as it is
+
+`src/core/*` (ports of Android's parsing, recovery, steps, channel versions, redaction), the AVPlay
+controller and preload in `src/app/playback.ts`, the channel cache, and the probe's measurement
+tools (moved to the developer build per D-07). The spec's rule that playback optimisation never
+changes navigation is kept by leaving the controller's interface unchanged.
