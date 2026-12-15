@@ -149,8 +149,14 @@ test('another channel chosen lets the preload go and opens on the player in use'
     s.player.preload(settings('http://x/two.m3u8'));
     s.b.prepared();
     s.log.length = 0;
-    s.player.tune(settings('http://x/nine.m3u8'), s.sink);
-    assert.deepEqual(s.log.slice(0, 5), ['B stop', 'B close', 'A stop', 'A close', 'A open http://x/nine.m3u8']);
+    var tune = s.player.tune(settings('http://x/nine.m3u8'), s.sink);
+    assert.deepEqual(s.log, ['A stop', 'A close', 'A open http://x/nine.m3u8', 'A prepareAsync'], 'the chosen channel first');
+    assert.equal(s.b.state, 'READY');
+    page.advance(0);
+    assert.deepEqual(s.log.slice(4), ['B stop', 'B close'], 'then the preload, on the next turn');
+    assert.equal(s.b.state, 'NONE');
+    s.a.prepared();
+    assert.deepEqual(names(s.signals, tune).slice(-3), ['prepared', 'play-called', 'stream-info']);
   } finally { done(); }
 });
 

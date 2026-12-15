@@ -72,6 +72,17 @@ test('while zapping, the next channel the same way is the one loaded in advance'
   } finally { done(); }
 });
 
+test('a step of a quick run that is still waiting for its frame is never handed to AVPlay', function () {
+  var s = setup(false);
+  try {
+    var before = s.plays.length;
+    s.watch.key('chup', 'down', false, page.clock.t);
+    s.watch.key('chup', 'down', false, page.clock.t + 50);
+    page.advance(2000);
+    assert.deepEqual(s.plays.slice(before), [{ name: 'Four', reason: 'switch-run', next: 'One' }], 'only the channel the run stopped on');
+  } finally { done(); }
+});
+
 test('by default, a channel picked from the list, or the first after entering Watch, gets nothing loaded', function () {
   var s = setup(false);
   try {

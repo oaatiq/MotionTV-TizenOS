@@ -233,6 +233,14 @@ step does what can be done without the TV. Every value below is a judgment until
   - The provider rule still applies: M3U links, and Xtream accounts with two free screens.
   - Off by default: it opens a second connection the owner's rule did not allow
     (TEST-PROTOCOL.md section 7a).
+- **A preload not used is closed after the change, not before.** When the viewer picks another
+  channel than the one loaded (CH− after CH+, or the list), the new channel is opened first and the
+  unused preload's player closed on the next turn. Its stop and close (0.1 to 0.3 s) leave the change.
+  There are still two connections at most. Whether AVPlay starts preparing one player while it closes
+  the other is for the TV to show.
+- **A quick run hands AVPlay nothing it has passed.** A second press of CH+ or CH− that comes before
+  the first step's banner is painted cancels that step, so its channel is never opened and closed for
+  nothing. The run tunes the channel it stops on, as before.
 - **The visible picture, measured.** Setup → *Calibration clock* shows the time to the millisecond
   at the top left of Watch, redrawn every frame. Film the screen, read the clock in the first frame
   with the banner and in the first frame with the new picture, and `npm run summary` matches each

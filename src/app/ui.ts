@@ -1001,7 +1001,9 @@ export class WatchScreen implements Screen {
       this.tune(next, t, 'switch', direction);
       return;
     }
-    // One of a quick run: shown, and tuned only once the run stops.
+    // One of a quick run: shown, and tuned only once the run stops. A step still waiting for its frame
+    // is not handed to AVPlay: the viewer has gone past it, and opening it would only close it again.
+    this.pendingPlay = null;
     this.currentIndex = next;
     this.showBanner();
     clearTimeout(this.runTimer);

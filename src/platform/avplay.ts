@@ -282,7 +282,9 @@ export class AvPlayer {
         this.takePreload(p, tune);
         return tune;
       }
-      this.dropPreload(p.url !== settings.url ? 'another channel was chosen' : p.failed ? 'it had failed: ' + p.failed : 'held ' + Math.round(age) + ' ms');
+      // Its player is closed once the chosen channel has been handed to AVPlay, not before: its stop and
+      // close (0.1 to 0.3 s on the test TV) stay out of the change. Still two connections at most.
+      this.dropPreload(p.url !== settings.url ? 'another channel was chosen' : p.failed ? 'it had failed: ' + p.failed : 'held ' + Math.round(age) + ' ms', true);
     }
 
     var av = this.active as AVPlay;
@@ -441,14 +443,19 @@ export class AvPlayer {
     this.dropPreload(reason);
   }
 
-  /** Lets go of the preload, if any, and closes its player. */
-  private dropPreload(reason: string): void {
+  /** Lets go of the preload, if any, and closes its player: at once, or on the next turn with [closeLater]. */
+  private dropPreload(reason: string, closeLater?: boolean): void {
     var p = this.preloaded;
     if (!p) return;
     this.preloaded = null;
     clearTimeout(this.preloadTimer);
     p.session.ended = true;
-    if (p.session.player !== this.active) this.halt(p.session.player);
+    var av = p.session.player;
+    if (av !== this.active) {
+      var self = this;
+      if (closeLater) setTimeout(function () { self.closeIdle(av); }, 0);
+      else this.halt(av);
+    }
     this.note('Preload let go: ' + reason);
   }
 
