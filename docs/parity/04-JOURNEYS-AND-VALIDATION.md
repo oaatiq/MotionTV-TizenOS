@@ -104,6 +104,7 @@ Added in Settings › Playlists › A link) are no longer taken: J-16 now goes t
 | `tizen-D15-quick-setup-loading.jpg` | Loading your channels, "Step 2 of 3" | R-03 |
 | `tizen-D16-quick-setup-all-set.jpg` | All set, 12 live channels, TV in 5 s, Watch live TV now focused | R-04 |
 | `tizen-D17-list-no-network.jpg` | channel list with "No network connection" under the title | R-08, R-19 |
+| `tizen-D18-playlists.jpg` | Playlists over the picture, the focus on the one watched | R-20 |
 | `tizen-B02-settings-playlists-first.jpg` | Settings › Playlists, nothing saved (from More options in Settings) | R-15 (first run) |
 | `tizen-B03-settings-menu.jpg` | "MotionTV Settings" menu in Android's order, Playlists focused | A-09 |
 | `tizen-B05-banner.jpg` | the TV started by itself after All set, banner | A-06 |
@@ -121,7 +122,7 @@ Added in Settings › Playlists › A link) are no longer taken: J-16 now goes t
 | R-07 | reconnecting screen: healing, not on (way out) | R-17 | Preferences (each value) |
 | R-08 | connection notice | R-18 | Diagnostics |
 | R-09 | number entry: match and "No channel N" | R-19 | channel list: channels, categories, rail, search, empty texts; one- and two-line rows; at 100 / 125 / 150 % |
-| R-10 | hold-for-Settings ring, both texts | | |
+| R-10 | hold-for-Settings ring, both texts | R-20 | Playlists over the picture, and the rail with Playlists (Let viewers switch playlists on) |
 
 ## 4.2 End-to-end journey suite
 
@@ -172,10 +173,10 @@ following:
 - checks each step's words, focus and the stream the mock player was asked to open;
 - saves the captures listed in §4.1.
 
-Last run (phase D): **125 of 125 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
+Last run (phase D): **131 of 131 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
 J-06, J-07, J-08, J-10, J-11, J-12, J-14, J-15 and J-16 (through the quick setup), with J-02, J-03
 and J-09 partly; and the phase D sections: what is on in the list, its clock at the time service's time (the
-service answered by the runner, an hour ahead of the browser's UTC), the connection badge, More, Find a channel, the banner's
+service answered by the runner, an hour ahead of the browser's UTC), the connection badge, Playlists (Settings' switch, the rail, the chooser, a switch and back), More, Find a channel, the banner's
 Now and Next, More with no guide, and the account's guide (xmltv.php, gzipped). J-13 is not in the
 runner.
 
@@ -200,7 +201,7 @@ Its gate, from the spec's parity table:
 |---|---|---|
 | User journeys | 100 % | 0 of 16 run on a TV; on the desktop (DJ), J-04, J-05, J-06, J-07 (logic), J-08, J-10, J-11, J-12, J-14, J-15 (but the refresh interval) and J-16 pass; J-01 (D-01), J-02, J-03 and J-09 partly; J-13 not in the runner |
 | Remote-control semantics | 100 % | doc 02 §2.3: 23 of 24 key/context pairs match in code and desktop journeys (NOT TESTED on a TV); 1 PARTIAL (Back on the quick setup's first page, LIM-01) |
-| Navigation transitions | 100 % | doc 02 NAV: 26 of 30 NOT TESTED, 2 PARTIAL, 2 NOT IMPLEMENTED (NAV-27, NAV-30) |
+| Navigation transitions | 100 % | doc 02 NAV: 27 of 30 NOT TESTED, 2 PARTIAL, 1 NOT IMPLEMENTED (NAV-27) |
 | Focus behaviour | 100 % | 0 of 15 rows IDENTICAL; all 15 NOT TESTED (in code and desktop journeys, not on a TV) |
 | Screen hierarchy | 100 % | PARTIAL: Android's modes in the viewer build; the quick setup without START and PHONE (LIM-01); Settings with all its sections, Preferences without Even volume, Maximum quality and Match refresh rate (D-04); live TV only (D-05) (doc 02 §2.1) |
 | IPTV configuration journey | 100 % | J-16 passes through the quick setup, J-02 and J-03 partly (DJ); no phone setup (D-01 spike); nothing run on a TV |

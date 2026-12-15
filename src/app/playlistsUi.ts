@@ -14,7 +14,7 @@ import { Key } from '../platform/keys';
 import { loginFromLink, serverLabel } from '../core/xtream';
 import { safeTarget } from '../core/redact';
 import { esc, refresh } from './screen';
-import { SavedPlaylist, playlists, activePlaylist, playlistById, isAccountLink } from './playlists';
+import { SavedPlaylist, playlists, activePlaylist, playlistById, isAccountLink, viewerSwitching, setViewerSwitching } from './playlists';
 import { updatedAt, guideUrlsOf } from './sources';
 import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
 import * as flows from './playlistFlows';
@@ -447,6 +447,18 @@ export class PlaylistPages {
       for (var i = 0; i < saved.length; i++) html += this.savedRow(L, saved[i], !!active && active.id === saved[i].id);
       html += '</div></div>';
       html += this.switchedCard(L);
+      // Off unless chosen: the Viewer then sees the names given here, so they should say what each
+      // one is ("Sports", "Family").
+      if (saved.length >= 2) {
+        var switching = viewerSwitching();
+        html += this.toggle(L, 'viewer-switch', 'Let viewers switch playlists', switching, 0.7, function () {
+          setViewerSwitching(!viewerSwitching());
+          refresh();
+        }) +
+          '<div class="mtv-pl-small"' + width(0.8) + '>' + (switching ?
+            'The channel list has Playlists at its left, under Settings: it shows these playlists by their names, to choose from.' :
+            'Off: playlists are chosen here only. On: the channel list offers them too, by these names.') + '</div>';
+      }
       html += '<div class="mtv-pl-small">Use this playlist puts it on TV. Choose a playlist to refresh it, rename it, change it or delete it. TV shows one playlist at a time.</div>';
     }
     html += this.messages(true);

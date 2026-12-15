@@ -24,7 +24,8 @@ import { StepRun, HeldZapPace, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from '../core/
 import { BUSY_GRACE_MS } from '../core/recovery';
 import { otherVersion, Versioned } from '../core/channelVersions';
 import { Channel, LoadResult, loadForWatch, hasSource } from './sources';
-import { activePlaylist, playlistById, setLastChannel, toggleFavorite, favoritesOnly, takeLegacyLastChannel, programmeInList, tidyNames, openOnChosenChannel } from './playlists';
+import { SavedPlaylist, playlists, viewerSwitching, activePlaylist, playlistById, setLastChannel, toggleFavorite, favoritesOnly, takeLegacyLastChannel, programmeInList, tidyNames, openOnChosenChannel } from './playlists';
+import { watchPlaylist as watchSavedPlaylist, flowState } from './playlistFlows';
 import { lineupOf, stepInLineup, startChannelOf } from '../core/startChannel';
 import { guideUrlsOf } from './sources';
 import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
@@ -91,6 +92,8 @@ var FAVORITE_HOLD_MS = 500;
 
 // Material Design's "settings" icon (Apache 2.0), as MotionTV's rail shows it.
 export var GEAR = '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>';
+/** The rail's Playlists (Icons.AutoMirrored.Filled.List). */
+var LIST_ICON = '<svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>';
 
 /** A remote key and what it does, as Android MotionTV's KeyHint: "OK  Try again", "▲ ▼  Change channel". */
 function keyHint(key: string, label: string): string {
@@ -197,11 +200,17 @@ export class WatchScreen implements Screen {
   private loadMessage = '';
   private loadStep = '';
   private currentIndex = -1;
-  private overlay: 'none' | 'list' | 'number' = 'none';
+  /** What is over the picture: the channel list, the number entry, or the Viewer's Playlists. */
+  private overlay: 'none' | 'list' | 'number' | 'playlists' = 'none';
   /** In the list: the focused channel's place in the shown category. */
   private focus = 0;
   private categories: Category[] = [];
   private column: 'rail' | 'categories' | 'channels' = 'channels';
+  /** The rail's focused button: Settings, then Playlists when the Viewer may choose one. */
+  private railIndex = 0;
+  /** Playlists: the focused playlist, and why the last one chosen could not be put on (PlaylistSwitch.Failed). */
+  private chooserFocus = 0;
+  private chooserFailed = '';
   /** The category whose channels the list shows, and the one focused in the categories' column. */
   private shownCat = 0;
   private catFocus = 0;
@@ -791,6 +800,101 @@ export class WatchScreen implements Screen {
     clearTimeout(this.numberTimer);
     this.overlay = 'none';
     this.numberEntry = '';
+    this.chooserFailed = '';
+  }
+
+  // ---- Playlists (PlaylistChooser): the Viewer's choice of playlist, when Settings allows it ----
+
+  /** The saved playlists the Viewer may choose from (UiState.switchablePlaylists): none unless allowed and two or more. */
+  private switchable(): SavedPlaylist[] {
+    var saved = playlists();
+    return viewerSwitching() && saved.length >= 2 ? saved : [];
+  }
+
+  /** The rail's buttons, from the top: Settings, then Playlists when the Viewer may choose one. */
+  private railEntries(): string[] {
+    return this.switchable().length ? ['settings', 'playlists'] : ['settings'];
+  }
+
+  /** The rail's Playlists (AppViewModel.openPlaylists): the list closes, the focus on the playlist on TV. */
+  private openPlaylists(): void {
+    var list = this.switchable();
+    if (!list.length) return;
+    if (this.overlay === 'list') this.leaveList();
+    clearTimeout(this.numberTimer);
+    this.numberEntry = '';
+    this.overlay = 'playlists';
+    this.chooserFailed = '';
+    var active = activePlaylist();
+    this.chooserFocus = 0;
+    for (var i = 0; i < list.length; i++) if (active && list[i].id === active.id) this.chooserFocus = i;
+  }
+
+  /** ▲ ▼ go from playlist to playlist, OK watches the focused one, Back closes (over the picture). */
+  private chooserKey(k: Key, phase: 'down' | 'up', first: boolean): boolean {
+    if (phase !== 'down') return true;
+    var list = this.switchable();
+    if (!list.length) {
+      this.closeOverlay();
+    } else if (k === 'up' || k === 'down') {
+      this.chooserFocus = Math.max(0, Math.min(list.length - 1, this.chooserFocus + (k === 'up' ? -1 : 1)));
+    } else if (k === 'ok') {
+      if (first) this.watchPlaylist(list[Math.min(this.chooserFocus, list.length - 1)].id);
+    } else if (k === 'back') {
+      if (first) this.closeOverlay();
+    }
+    refresh();
+    return true;
+  }
+
+  /**
+   * The Viewer chose a playlist (AppViewModel.watchPlaylist). The one on TV: Playlists closes. Another:
+   * loaded first, said "Loading…" on its row; once it has loaded TV goes on with its own last channel
+   * and says "Now watching “…”". One that cannot be loaded is said in the panel while it is open, else
+   * for a moment over the picture, and TV stays as it was.
+   */
+  private watchPlaylist(id: string): void {
+    var active = activePlaylist();
+    if (active && active.id === id) {
+      this.closeOverlay();
+      return;
+    }
+    var self = this;
+    this.chooserFailed = '';
+    watchSavedPlaylist(id, { current: function () { return self.channels; }, loaded: function () { return self.loaded; } }, function (ok, message) {
+      if (ok) {
+        if (self.overlay === 'playlists') self.closeOverlay();
+        self.invalidate();
+        self.loadListeners.push(function () { self.showTransient(message); });
+        if (currentScreen() === self) self.load();
+      } else if (self.overlay === 'playlists') {
+        self.chooserFailed = message;
+      } else {
+        self.showTransient(message);
+      }
+      refresh();
+    });
+  }
+
+  /** Playlists over the picture: the saved playlists by their names, the one on TV marked, what each brings. */
+  private chooser(): string {
+    var list = this.switchable();
+    var active = activePlaylist();
+    var loading = flowState().watching;
+    var html = '<div class="mtv-chooser"><div class="mtv-chooser-panel" id="mtv-chooser-panel">' +
+      '<div class="mtv-chooser-title">Playlists</div><div class="mtv-chooser-sub">Choose what to watch.</div>';
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      var on = !!active && active.id === p.id;
+      var focused = i === this.chooserFocus;
+      var tag = loading === p.id ? 'Loading…' : on ? 'Watching now' : '';
+      // What it brings in plain words, never a link or "M3U": live TV only here (D-05, LIM-11).
+      html += '<div class="mtv-choice' + (focused ? ' focus' : '') + (on ? ' active' : '') + '"' + (focused ? ' id="mtv-choice-focus"' : '') + '>' +
+        '<div class="mtv-choice-text"><div class="mtv-choice-name" dir="auto">' + esc(p.name) + '</div><div class="mtv-choice-brings">Live TV</div></div>' +
+        (tag ? '<div class="mtv-choice-tag">' + esc(tag) + '</div>' : '') + '</div>';
+    }
+    if (this.chooserFailed) html += '<div class="mtv-chooser-failed">' + esc(this.chooserFailed) + '</div>';
+    return html + '<div class="mtv-chooser-hint">OK: watch  •  Back: close</div></div></div>';
   }
 
   // ---- the channel list (ChannelListOverlay) ----
@@ -958,6 +1062,7 @@ export class WatchScreen implements Screen {
     if (!this.categories.length) this.buildCategories();
     this.overlay = 'list';
     this.column = 'channels';
+    this.railIndex = 0;
     this.bannerUntil = 0;
     this.place = null;
     this.listOkDownAt = 0;
@@ -1146,6 +1251,7 @@ export class WatchScreen implements Screen {
     }
     if (this.overlay === 'list') return this.listKey(k, phase, repeat, t);
     if (this.overlay === 'number') return this.numberKey(k, phase, first, t);
+    if (this.overlay === 'playlists') return this.chooserKey(k, phase, first);
     switch (k) {
       case 'up':
         if (phase === 'down') this.zap(1, repeat, t);
@@ -1246,8 +1352,16 @@ export class WatchScreen implements Screen {
     }
     var step = k === 'up' ? -1 : k === 'down' ? 1 : 0;
     if (this.column === 'rail') {
+      // ▲ ▼ go from button to button of the rail, and never wander into the categories.
+      var rail = this.railEntries();
       if (k === 'right') this.toCategoriesFromRail();
-      else if (k === 'ok' && first) { this.hooks.openSettings(); return true; }
+      else if (step) this.railIndex = Math.max(0, Math.min(rail.length - 1, this.railIndex + step));
+      else if (k === 'ok' && first) {
+        if (rail[Math.min(this.railIndex, rail.length - 1)] === 'playlists') this.openPlaylists();
+        else this.hooks.openSettings();
+        refresh();
+        return true;
+      }
     } else if (this.column === 'categories') {
       if (this.onSearch) {
         if (k === 'down') this.fieldDown();
@@ -1404,6 +1518,7 @@ export class WatchScreen implements Screen {
         (notice ? '<div class="corner-notice' + (showBanner ? ' under' : '') + '">' + esc(notice) + '</div>' : '') + '</div>';
     }
     if (this.overlay === 'number') html += this.numberOverlay();
+    if (this.overlay === 'playlists') html += this.chooser();
     if (this.transient) html += '<div class="mtv-transient"><div class="mtv-transient-box">' + esc(this.transient) + '</div></div>';
     return html;
   }
@@ -1471,7 +1586,7 @@ export class WatchScreen implements Screen {
       return 'OK / ▶: open  •  ▲: find a channel  •  ◀: Settings  •  Back: exit';
     }
     // The rail's buttons are named under them: the hint need not list them again.
-    return 'OK: open Settings  •  ▶: categories  •  Back: exit';
+    return this.railEntries().length > 1 ? 'OK: open  •  ▲ ▼: move  •  ▶: categories  •  Back: exit' : 'OK: open Settings  •  ▶: categories  •  Back: exit';
   }
 
   /** The header: the shown list's name with its badge, how many channels, the time. */
@@ -1581,12 +1696,25 @@ export class WatchScreen implements Screen {
     if (more) {
       html += chans + divider + this.moreOf(list).replace('<div class="mtv-more">', '<div class="mtv-more"' + tall(L.bodyHeight) + '>');
     } else {
-      html += '<div class="mtv-rail"><div class="mtv-tile' + (this.column === 'rail' ? ' focus' : '') + '">' + GEAR + '</div>' +
-        '<div class="mtv-tile-label' + (this.column === 'rail' ? ' focus' : '') + '">Settings</div></div>' +
+      html += '<div class="mtv-rail">' + this.railButtons() + '</div>' +
         '<div class="mtv-cats">' + searchField(this.query, this.column === 'categories' && this.onSearch, this.typing) +
         '<div class="mtv-kview" id="mtv-kview"' + tall(L.categoriesHeight) + '>' + this.categoryRows() + '</div></div>' + divider + chans;
     }
     return html + '</div><div class="mtv-foot"><div class="mtv-foot-line"></div><div class="mtv-hints" id="mtv-hints">' + esc(this.hints()) + '</div></div></div>';
+  }
+
+  /** The rail's buttons, each named under it: muted until the focus reaches it (RailButton). */
+  private railButtons(): string {
+    var rail = this.railEntries();
+    var at = Math.min(this.railIndex, rail.length - 1);
+    var html = '';
+    for (var i = 0; i < rail.length; i++) {
+      var focused = this.column === 'rail' && i === at;
+      var playlistsButton = rail[i] === 'playlists';
+      html += '<div class="mtv-rail-button"><div class="mtv-tile' + (focused ? ' focus' : '') + '">' + (playlistsButton ? LIST_ICON : GEAR) + '</div>' +
+        '<div class="mtv-tile-label' + (focused ? ' focus' : '') + '">' + (playlistsButton ? 'Playlists' : 'Settings') + '</div></div>';
+    }
+    return html;
   }
 
   /**
@@ -1720,6 +1848,15 @@ export class WatchScreen implements Screen {
     setBusy(on, retry ? retry.message : on && !starting ? view.busyText : '', retry ? problemIcon(retry.problem) : '');
     this.noteNotOn(view);
     this.watchLogos();
+    if (this.overlay === 'playlists') {
+      // Playlists scrolls when there are more than the panel holds: the focused one stays in sight.
+      var panel = document.getElementById('mtv-chooser-panel');
+      var row = document.getElementById('mtv-choice-focus');
+      if (panel && row) {
+        if (row.offsetTop < panel.scrollTop) panel.scrollTop = row.offsetTop - 40;
+        else if (row.offsetTop + row.offsetHeight > panel.scrollTop + panel.clientHeight) panel.scrollTop = row.offsetTop + row.offsetHeight - panel.clientHeight + 40;
+      }
+    }
     if (this.overlay === 'list' && this.typing) {
       var input = document.getElementById('mtv-search-input') as HTMLInputElement | null;
       if (input) {

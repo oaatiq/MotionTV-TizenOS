@@ -45,9 +45,11 @@ interface State {
   switched: { playlistId: string; name: string; count: number } | null;
   /** The playlist in use, or its channels, changed: TV loads them again when Settings is left. */
   changed: boolean;
+  /** The channel list's Playlists is loading this one (PlaylistSwitch.Loading). */
+  watching: string | null;
 }
 
-var state: State = { addStatus: null, lastRefreshMessage: null, refreshing: false, step: '', switched: null, changed: false };
+var state: State = { addStatus: null, lastRefreshMessage: null, refreshing: false, step: '', switched: null, changed: false, watching: null };
 var adding = false;
 var listeners: (() => void)[] = [];
 
@@ -194,6 +196,41 @@ export function usePlaylist(id: string, hooks: FlowHooks): void {
   });
 }
 
+/**
+ * The channel list's Playlists (AppViewModel.watchPlaylist): as Use this playlist, it is loaded first
+ * and replaces the one on TV only once it has loaded, so one that will not load leaves TV as it was.
+ * [done] hears how it went: true and "Now watching “…”" once it is in use, else false and what to say.
+ * False when nothing was started: the playlist is unknown, or a load is under way (OK pressed twice
+ * must not switch twice).
+ */
+export function watchPlaylist(id: string, hooks: FlowHooks, done: (ok: boolean, message: string) => void): boolean {
+  var playlist = playlistById(id);
+  if (!playlist || state.refreshing) return false;
+  var before = activePlaylist();
+  var target = playlist;
+  state.refreshing = true;
+  state.watching = id;
+  state.step = '';
+  changed();
+  loadPlaylist(target, { old: [], loadedNow: hooks.loaded(), onStep: onLoadStep }).then(function (r) {
+    state.refreshing = false;
+    state.watching = null;
+    state.step = '';
+    if (r.ok) {
+      setActivePlaylist(target.id);
+      records.info('Now using “' + target.name + '” (' + channelsText(r.channels.length) + ')');
+      changed();
+      done(true, 'Now watching “' + target.name + '”');
+    } else {
+      // The Viewer is told plainly; why is in the records, for whoever looks after the TV.
+      records.info('Could not switch to “' + target.name + '”: ' + (r.failure ? r.failure.reason : 'not loaded'));
+      changed();
+      done(false, '“' + target.name + '” could not be loaded just now.' + (before ? ' Still watching “' + before.name + '”.' : ''));
+    }
+  });
+  return true;
+}
+
 /** Refresh the playlist in use now; its channels keep their numbers. */
 export function refreshNow(hooks: FlowHooks): void {
   var playlist = activePlaylist();
@@ -312,6 +349,6 @@ export function deletePlaylist(id: string): boolean {
 
 /** For tests: back to nothing said, nothing running. */
 export function resetForTests(): void {
-  state = { addStatus: null, lastRefreshMessage: null, refreshing: false, step: '', switched: null, changed: false };
+  state = { addStatus: null, lastRefreshMessage: null, refreshing: false, step: '', switched: null, changed: false, watching: null };
   adding = false;
 }

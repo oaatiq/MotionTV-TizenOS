@@ -86,7 +86,7 @@ by unit tests and the desktop journeys only.
 |---|---|---|
 | GAP-02 | closed in code, save for START: the quick setup (CHOOSE, SIGN_IN, LINK, Loading, All set, Not added) on a first start with no playlist and no PIN | START and "Use my phone instead" (LIM-01, the D-01 spikes) |
 | GAP-03 | closed in code: PIN gate, the menu in Android's order, Channels & favorites, Preferences, viewer Diagnostics, Back to TV / Exit rows | Diagnostics' figures beyond the last tune's (phase D notes below) |
-| GAP-04 | as after phase C | the Playlists chooser on the rail and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30); the live account check |
+| GAP-04 | closed in code: the Playlists chooser on the rail and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30, tizen-D18) | the live account check |
 | GAP-06 | closed in code: "Show only favorite channels" puts the list, CH± and the numbers within the favorites | — |
 | GAP-10 | closed in code: More, Find a channel, ▲ from the first category to the search, Back closes More and clears a search first | "Looking for “…”…" (the search runs at once) |
 | GAP-13 | closed in code for what is shown: Now/Next in the banner, programme lines in the list, More and its gap cards | the account's short EPG for channels the guide lacks (D-02 b); the measurement on the TV (phase F) |
@@ -140,8 +140,9 @@ Phase D notes, none checked on a TV yet:
   languages (`tools/placenames`), where Android reads the device's own locale data.
 - Search runs at once, on the page's one thread, so "Looking for “…”…" never shows. A remote has no
   letter keys, so a letter never starts a search.
-- Not done yet: the marquee of cut names (UX-33), the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the
-  account's short EPG for the banner and More (D-02 b).
+- Not done yet: the marquee of cut names (UX-33) and the account's short EPG for the banner and More
+  (D-02 b). Done after D5: the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18,
+  NAV-30): what each playlist brings says "Live TV" for every one, a login included (D-05).
 
 Phase C notes, none checked on a TV yet:
 
@@ -250,12 +251,12 @@ Evidence: all journeys in the runner; screenshots of every screen at 1920 × 108
 
 **Status: items 1–5 done in code, checked by unit tests and the desktop journeys only.**
 
-- `npm test` passes 293 unit tests. `npm run journeys` passes all 125 of its checks (doc 04
-  §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D16 in
+- `npm test` passes 299 unit tests. `npm run journeys` passes all 131 of its checks (doc 04
+  §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D18 in
   `screenshots/phase-d/`.
 - Item 3: START is not built (D-01, LIM-01); the quick setup starts on CHOOSE.
-- Left from items 1–4: the marquee (UX-33), the Playlists chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the short EPG fallback
-  (D-02 b). Each is in the matrix as NOT IMPLEMENTED or PARTIAL.
+- Left from items 1–4: the marquee (UX-33) and the short EPG fallback (D-02 b); the Playlists
+  chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30) is done. Each is in the matrix as NOT IMPLEMENTED or PARTIAL.
 - Item 5: `src/app/playback.ts` and the AVPlay controller are unchanged.
 
 ### Phase E — visual refinement

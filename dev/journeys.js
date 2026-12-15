@@ -696,6 +696,49 @@ async function main() {
     await key('Enter', 600);
     check(/\/live\/c\d+\.m3u8$/.test(await lastOpened()), 'Watch now: TV on the link\'s channels again');
 
+    // ---- UX-47, NAV-30, IPTV-18: the Viewer's Playlists, once Settings allows it ----
+    console.log('UX-47 NAV-30  Playlists in the channel list');
+    await remote(KEY.menu, 300);
+    await key('Enter', 400);
+    var viewerToggle = /mtv-toggle focus[^>]*><span class="mtv-toggle-label">Let viewers switch playlists<\/span><span class="mtv-toggle-state">OFF/;
+    for (var tries = 0; tries < 20 && !viewerToggle.test(await html()); tries++) await key('ArrowDown', 120);
+    check(viewerToggle.test(await html()) && await hasText(/Off: playlists are chosen here only\. On: the channel list offers them too, by these names\./),
+      'Settings › Playlists: "Let viewers switch playlists", off, with what it would do');
+    await key('Enter', 300);
+    check(await hasText(/The\s+channel\s+list\s+has\s+Playlists\s+at\s+its\s+left,\s+under\s+Settings:\s+it\s+shows\s+these\s+playlists\s+by\s+their\s+names,\s+to\s+choose\s+from\./),
+      'on: the channel list offers the playlists');
+    await remote(KEY.back, 300);
+    await remote(KEY.back, 600);
+    await key('Enter', 400);
+    await key('ArrowLeft', 200);
+    await key('ArrowLeft', 300);
+    check(/mtv-tile-label focus">Settings<[^]*?mtv-tile-label">Playlists</.test(await html()) && await hasText(/OK: open\s+•\s+▲ ▼: move\s+•\s+▶: categories\s+•\s+Back: exit/),
+      'the rail: Settings, then Playlists under it, with "▲ ▼: move"');
+    await key('ArrowDown', 200);
+    await key('Enter', 400);
+    check(/mtv-chooser"/.test(await html()) && !/mtv-list"/.test(await html()) &&
+      /mtv-choice focus active[^]*?127\.0\.0\.1<\/div><div class="mtv-choice-brings">Live TV<\/div><\/div><div class="mtv-choice-tag">Watching now</.test(await html()) &&
+      await hasText(/Playlists\s+Choose what to watch\.[^]*OK: watch\s+•\s+Back: close/),
+      'Playlists over the picture: the playlists by their names, the focus on the one watched, "Watching now"');
+    await shot('tizen-D18-playlists.png');
+    await key('ArrowDown', 200);
+    await key('Enter', 100);
+    check(await page.waitForFunction(function () { return /Now watching “127\.0\.0\.1 \(2\)”/.test(document.body.innerText); }, null, { timeout: 15000, polling: 100 })
+      .then(function () { return true; }, function () { return false; }) && !/mtv-chooser"/.test(await html()),
+      'OK on the login: loaded first, then TV on it, "Now watching “127.0.0.1 (2)”"');
+    check(!/\/live\/c\d+\.m3u8$/.test(await lastOpened()), 'TV plays a channel of the login');
+    await wait(2700);
+    await key('Enter', 400);
+    await key('ArrowLeft', 200);
+    await key('ArrowLeft', 300);
+    await key('ArrowDown', 200);
+    await key('Enter', 400);
+    await key('ArrowUp', 200);
+    await key('Enter', 100);
+    check(await page.waitForFunction(function () { return /Now watching “127\.0\.0\.1”/.test(document.body.innerText); }, null, { timeout: 15000, polling: 100 })
+      .then(function () { return true; }, function () { return false; }) && /\/live\/c\d+\.m3u8$/.test(await lastOpened()),
+      '▲ OK: back on the link\'s channels');
+
     // ---- J-14, J-04: exit and relaunch ----
     console.log('J-14 J-04  Exit and relaunch');
     var watched = await lastOpened();

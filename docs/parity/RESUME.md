@@ -1,7 +1,7 @@
 # Where the parity work stands (resume here)
 
 Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–D: 293 unit tests, 125 journey checks and the smoke run pass.
+`main` has phases A–D: 299 unit tests, 131 journey checks and the smoke run pass.
 
 ## Done
 
@@ -28,12 +28,14 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
     the "Started" record and the developer build's device facts give the zone and its offsets;
   - the exact time, checked on the internet (`src/app/netTime.ts`): the World Time API by the TV's
     zone (by its address when the zone names no place), Cloudflare's trace for the moment alone,
-    the TV's own until then. Still to confirm on a TV: that the services answer a packaged app.
+    the TV's own until then. Still to confirm on a TV: that the services answer a packaged app;
+  - the Playlists chooser on the rail and "Let viewers switch playlists" in Settings › Playlists
+    (UX-47, IPTV-18, NAV-30, tizen-D18; the matrix now 115 NOT TESTED, 18 PARTIAL, 1 DIFFERENT,
+    6 NOT IMPLEMENTED, 7 PLATFORM BLOCKED).
 
 ## Next
 
 Phase D leftovers (in the matrix as NOT IMPLEMENTED or PARTIAL), none needing a TV:
-- the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30);
 - the marquee for long names and programme titles (UX-33);
 - the short EPG for a channel the guide lacks (D-02 b; `readShortEpg` exists, unused).
 
