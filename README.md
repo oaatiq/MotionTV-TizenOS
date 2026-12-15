@@ -111,6 +111,7 @@ A `.wgt` built with it contains your credentials, so install it only on your own
 | Picture | OK | Opens the channel list. Held for 2 s: opens Setup. On a channel that failed: tries it again, or, on one the provider says is not on, goes to its other version or the channel watched before. |
 | Picture | ◀ | Shows the banner. ▶ and Info show or hide it. |
 | Picture | Back | Opens the channel list. |
+| Picture | Yellow | Sound check: when a channel plays with no sound, press it. The audio and every audio track, as AVPlay has them at that moment, go into the records, and the banner says what was found (TEST-PROTOCOL.md section 7c). |
 | List | ▲ ▼ | Moves the focus only. Nothing tunes until you press OK. |
 | List | OK | Watches the focused channel. |
 | List | Back | Leaves the app, with no question asked (as Android MotionTV). Back on the picture opened the list, so Back twice leaves. |

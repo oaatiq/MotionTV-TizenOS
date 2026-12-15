@@ -225,6 +225,35 @@ def print_tune_tables(tunes, watched, calibration):
             print("| **All** | %d | %s | %s |" % (len(matched), p50_p95([m[1] for m in matched]), p50_p95([m[2] for m in matched])))
 
 
+def print_sound(checks, watched):
+    """The audio, for "picture but no sound": each sound check (the yellow key), then each channel's audio."""
+    seen = [w for w in watched if "audioTracks" in w]
+    if not checks and not seen:
+        return
+    print("\n**Sound.** Each sound check (the yellow key in Watch), and the audio of what was watched.\n")
+    if checks:
+        print("| When | Channel | Watched | Audio now | Audio at start | Audio tracks | Changes | AVPlay events |")
+        print("|---|---|---|---|---|---|---|---|")
+        for c in sorted(checks, key=lambda r: r.get("at") or ""):
+            changes = c.get("audioChanges") or []
+            print("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                c.get("at"), c.get("channel"), "%d s" % (c["watchedMs"] // 1000) if c.get("watchedMs") is not None else "—",
+                c.get("audio") or "none", c.get("audioAtStart") or "none", "; ".join(c.get("audioTracks") or []) or "—",
+                "; ".join("%d s: %s → %s" % (x.get("afterMs", 0) // 1000, x.get("from") or "none", x.get("to") or "none") for x in changes) or "—",
+                c.get("eventCount", 0)))
+        print()
+    if seen:
+        by_channel = OrderedDict()
+        for w in seen:
+            by_channel.setdefault(w.get("channel"), []).append(w)
+        print("| Channel | Watched | More than one audio track | Audio changed | Ended with no audio |")
+        print("|---|---|---|---|---|")
+        for channel, ws in by_channel.items():
+            print("| %s | %d | %d | %d | %d |" % (
+                channel, len(ws), sum(1 for w in ws if len(w.get("audioTracks") or []) > 1),
+                sum(1 for w in ws if w.get("audioChanges")), sum(1 for w in ws if w.get("audioAtEnd") is None)))
+
+
 def cors_grade(latest):
     """The plan's grades, from the provider cases (the lab ones explain them)."""
     def result(case):
@@ -265,6 +294,7 @@ def main():
     groups = OrderedDict()
     devices = {}
     watched = {}
+    sound = {}
     for r in records:
         kind = r.get("kind")
         if kind == "device":
@@ -274,6 +304,9 @@ def main():
         if kind == "watched":
             # Earlier versions named neither the TV nor the buffer in these: the stability table leaves them out.
             watched.setdefault(r.get("tvModel") or "unknown TV", []).append(r)
+            continue
+        if kind == "sound-check":
+            sound.setdefault(r.get("tvModel") or "unknown TV", []).append(r)
             continue
         if kind not in ("test", "tune"):
             continue
@@ -326,6 +359,7 @@ def main():
             if codes:
                 print("Failure codes: " + ", ".join("%s × %d" % (k, n) for k, n in sorted(codes.items(), key=lambda x: -x[1])))
             print_tune_tables(tunes, watched.get(model, []), calibration)
+            print_sound(sound.get(model, []), watched.get(model, []))
             print("\nThese times end at AVPlay's first playback report, not a confirmed visible frame; see docs/TEST-PROTOCOL.md.\n")
     return 0
 

@@ -39,9 +39,15 @@ function serveApp() {
   return new Promise(function (resolve) { server.listen(APP_PORT, '127.0.0.1', function () { resolve(server); }); });
 }
 
+/**
+ * Whether something holds [port]: it answers, or takes the connection and says nothing within a second
+ * (a hung process, which would keep the lab from starting as surely).
+ */
 function answers(port) {
   return new Promise(function (resolve) {
-    http.get('http://127.0.0.1:' + port + '/hello', function (res) { res.resume(); resolve(true); }).on('error', function () { resolve(false); });
+    var req = http.get('http://127.0.0.1:' + port + '/hello', function (res) { res.resume(); resolve(true); });
+    req.setTimeout(1000, function () { req.destroy(); resolve(true); });
+    req.on('error', function () { resolve(false); });
   });
 }
 
@@ -66,8 +72,10 @@ async function startLab() {
     var tries = 0;
     (function poll() {
       if (lab.exitCode !== null) return reject(new Error('the lab stopped (is port ' + LAB_PORT + ' in use?):\n' + output));
-      http.get('http://127.0.0.1:' + LAB_PORT + '/hello', function (res) { res.resume(); resolve({ process: lab, output: function () { return output; } }); })
-        .on('error', function () { if (++tries > 50) reject(new Error('the lab did not start:\n' + output)); else setTimeout(poll, 100); });
+      var req = http.get('http://127.0.0.1:' + LAB_PORT + '/hello', function (res) { res.resume(); resolve({ process: lab, output: function () { return output; } }); });
+      // A request the lab takes and never answers counts as a try, so that the wait stays bounded.
+      req.setTimeout(1000, function () { req.destroy(new Error('no answer within 1 s')); });
+      req.on('error', function () { if (++tries > 50) reject(new Error('the lab did not start:\n' + output)); else setTimeout(poll, 100); });
     })();
   });
 }

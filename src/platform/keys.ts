@@ -17,7 +17,7 @@ var codes: { [code: number]: Key } = {
 };
 
 // A desktop browser's keyboard, for trying the app without a TV.
-var desktop: { [code: number]: Key } = { 27: 'back', 8: 'back', 33: 'chup', 34: 'chdown', 73: 'info', 82: 'red', 71: 'green' };
+var desktop: { [code: number]: Key } = { 27: 'back', 8: 'back', 33: 'chup', 34: 'chdown', 73: 'info', 82: 'red', 71: 'green', 89: 'yellow' };
 
 var WANTED: { [name: string]: Key } = {
   ChannelUp: 'chup', ChannelDown: 'chdown', ColorF0Red: 'red', ColorF1Green: 'green',

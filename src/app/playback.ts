@@ -29,12 +29,17 @@
 // on Android; tunes the app makes on its own are recorded with their reason and never counted as
 // start-up or switch times.
 //
+// The audio is watched, for "picture but no sound": every track the stream has, read at play(); the
+// audio playing, read again 5 s into play, every 30 s after, and on every AVPlay event; and AVPlay's
+// events themselves. A change is logged, and each 'watched' record keeps them. The yellow key in Watch
+// (soundCheck) reads it all once more, at the moment the viewer hears nothing, into a record of its own.
+//
 // Every time here ends at the first oncurrentplaytime callback after play(), confirmed when the play
 // time moves on. Samsung documents that callback as the current playback time, not as a visible frame:
 // until a filmed calibration (TEST-PROTOCOL.md) these are "time to first playback report", not
 // "time to first picture".
 
-import { AvPlayer, PlayerSignal, codecName } from '../platform/avplay';
+import { AvPlayer, PlayerSignal, StreamEntry, codecName, audioTracks, audioNow } from '../platform/avplay';
 import { now, wallTime, wallMsAt } from '../platform/clock';
 import { streamRequestFor } from '../core/streamRequest';
 import { safeTarget } from '../core/redact';
@@ -60,6 +65,22 @@ var TICK_MS = 1000;
 export var PRELOAD_BURST_MS = 10000;
 /** Stalls put down to the preload before nothing more is loaded in advance; a freeze needs only one. */
 export var PRELOAD_STALLS_TO_PAUSE = 2;
+
+/** The audio playing is read again this long after the first playback report, then every AUDIO_CHECK_EVERY_MS. */
+export var AUDIO_FIRST_CHECK_MS = 5000;
+export var AUDIO_CHECK_EVERY_MS = 30000;
+/** How many audio changes and AVPlay events one tune keeps for its records. */
+var MAX_AUDIO_CHANGES = 10;
+var MAX_EVENTS = 30;
+
+interface AudioChange {
+  /** Since the first playback report. */
+  afterMs: number;
+  from: string | null;
+  to: string | null;
+  /** What read it: 'timer', 'event <type>', 'sound check'. */
+  on: string;
+}
 
 /** Tunes the app makes on its own, not a person's choice. */
 function automatic(reason: string): boolean {
@@ -129,6 +150,14 @@ interface Tune {
   preloadLetGo: boolean;
   /** The start and resume buffers handed to AVPlay; null: the TV's own. */
   buffer: BufferPlan | null;
+  /** Every track AVPlay listed at play(); the audio playing then, now, and its changes; AVPlay's events. */
+  tracks: StreamEntry[] | null;
+  audioAtStart: string | null;
+  audio: string | null;
+  audioCheckedAt: number | null;
+  audioChanges: AudioChange[];
+  events: { afterMs: number; type: string; data: string }[];
+  eventCount: number;
   /** Set when this tune switched to a channel loaded in advance: how long it was held, and whether it was ready. */
   preload: { heldMs: number; prepared: boolean } | null;
   stall: Stall | null;
@@ -302,7 +331,8 @@ export class Playback {
       id: 0, channel: channel, reason: reason, testId: testId, selectedAt: selectedAt, tuneAt: now(),
       attempt: this.attempts[channel.key], signals: [], firstPlaytimeAt: null, firstPlaytime: null,
       lastPlaytime: null, lastProgressAt: null, advancedAt: null, steadySince: null, stall: null,
-      next: next || null, preloadAsked: false, preloadStartedAt: null, stallsWhileLoadingNext: 0, preloadLetGo: false, buffer: buffer, preload: null,
+      next: next || null, preloadAsked: false, preloadStartedAt: null, stallsWhileLoadingNext: 0, preloadLetGo: false, buffer: buffer,
+      tracks: null, audioAtStart: null, audio: null, audioCheckedAt: null, audioChanges: [], events: [], eventCount: 0, preload: null,
       preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0,
       codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, left: false, outcome: null,
       address: req.address, notSent: notSent
@@ -380,8 +410,7 @@ export class Playback {
   outcome(ms: number): Promise<{ succeeded: boolean; codec: string | null; firstReportMs: number | null; detail: string } | null> {
     var self = this;
     return new Promise(function (resolve) {
-      var timer = setTimeout(function () { resolve(null); }, ms);
-      self.waiters.push(function (t) {
+      var waiter = function (t: Tune | null): void {
         clearTimeout(timer);
         resolve(t ? {
           succeeded: t.outcome === 'played',
@@ -389,7 +418,14 @@ export class Playback {
           firstReportMs: t.firstPlaytimeAt !== null ? Math.round(t.firstPlaytimeAt - t.tuneAt) : null,
           detail: t.outcome === 'played' ? 'played' : (t.errorCode || t.outcome || 'unknown') + (t.errorDetail ? ' (' + t.errorDetail + ')' : '')
         } : null);
-      });
+      };
+      // Past [ms], the waiter goes too: nothing is kept for a record that never came.
+      var timer = setTimeout(function () {
+        var at = self.waiters.indexOf(waiter);
+        if (at >= 0) self.waiters.splice(at, 1);
+        resolve(null);
+      }, ms);
+      self.waiters.push(waiter);
     });
   }
 
@@ -412,6 +448,13 @@ export class Playback {
       case 'stream-info':
         tune.streams = s.data;
         tune.codec = codecName(s.data);
+        tune.audio = tune.audioAtStart = audioNow(s.data);
+        break;
+      case 'track-info':
+        this.tracksRead(tune, s.data);
+        break;
+      case 'event':
+        this.avplayEvent(tune, s);
         break;
       case 'preload-used':
         tune.preload = { heldMs: s.data.heldMs, prepared: s.data.prepared };
@@ -549,6 +592,74 @@ export class Playback {
     }
   }
 
+  /** AVPlay listed every track at play(): a stream with more than one audio track, or none, is noted. */
+  private tracksRead(tune: Tune, tracks: StreamEntry[]): void {
+    tune.tracks = tracks;
+    var audio = audioTracks(tracks);
+    if (audio.length > 1) {
+      records.info(tune.channel.name + ' has ' + audio.length + ' audio tracks', { tracks: audio, playing: tune.audio });
+    } else if (!tune.audio && !audio.length) {
+      records.warn(tune.channel.name + ': AVPlay reports no audio track', { tracks: tracks.length, codec: tune.codec });
+    }
+  }
+
+  /** AVPlay's onevent: kept for the records; once the channel plays, the audio is read again after it. */
+  private avplayEvent(tune: Tune, s: PlayerSignal): void {
+    tune.eventCount++;
+    var type = s.data && s.data.type !== undefined ? String(s.data.type) : '?';
+    if (tune.events.length < MAX_EVENTS) {
+      var data = s.data && s.data.data !== undefined && s.data.data !== null ? String(s.data.data) : '';
+      tune.events.push({ afterMs: Math.round(s.at - tune.tuneAt), type: type, data: data.slice(0, 160) });
+    }
+    if (tune.firstPlaytimeAt === null) return;
+    // On the next turn: not from inside AVPlay's own callback.
+    var self = this;
+    setTimeout(function () { self.checkAudio(tune, 'event ' + type); }, 0);
+  }
+
+  /** Reads the audio playing again, and notes it if it changed. Not during a stall, when AVPlay may say nothing. */
+  private checkAudio(tune: Tune, on: string): void {
+    if (this.tune !== tune || tune.errorCode !== null || tune.firstPlaytimeAt === null || tune.stall) return;
+    var t = now();
+    tune.audioCheckedAt = t;
+    var streams = this.player.streamInfo();
+    if (streams.length === 1 && streams[0].type === 'error') return;
+    this.noteAudio(tune, audioNow(streams), on, t);
+  }
+
+  private noteAudio(tune: Tune, audio: string | null, on: string, t: number): void {
+    if (audio === tune.audio) return;
+    var change: AudioChange = { afterMs: Math.round(t - (tune.firstPlaytimeAt as number)), from: tune.audio, to: audio, on: on };
+    if (tune.audioChanges.length < MAX_AUDIO_CHANGES) tune.audioChanges.push(change);
+    tune.audio = audio;
+    records.warn('Audio changed on ' + tune.channel.name + ' after ' + Math.round(change.afterMs / 1000) + ' s', change);
+  }
+
+  /**
+   * The viewer hears no sound now (the yellow key in Watch): the audio and every track, as AVPlay has
+   * them at this moment, go into a 'sound-check' record with what this tune saw of its audio so far.
+   * Returns what the banner says, or null with no channel on.
+   */
+  soundCheck(): string | null {
+    var tune = this.tune;
+    if (!tune) return null;
+    var t = now();
+    var streams = this.player.streamInfo();
+    var tracks = this.player.trackInfo();
+    var read = !(streams.length === 1 && streams[0].type === 'error');
+    var audio = read ? audioNow(streams) : tune.audio;
+    if (read && tune.firstPlaytimeAt !== null && !tune.stall && tune.errorCode === null) this.noteAudio(tune, audio, 'sound check', t);
+    var all = audioTracks(tracks.length ? tracks : tune.tracks || []);
+    records.addRaw({
+      kind: 'sound-check', at: wallTime(), tvModel: records.deviceSummary().tvModel, channel: tune.channel.name,
+      status: this.status, watchedMs: tune.firstPlaytimeAt !== null ? Math.round(t - tune.firstPlaytimeAt) : null,
+      codec: tune.codec, audio: audio, audioAtStart: tune.audioAtStart, audioTracks: all, audioChanges: tune.audioChanges,
+      events: tune.events.slice(-10), eventCount: tune.eventCount, streams: streams, tracks: tracks
+    });
+    records.warn('Sound check on ' + tune.channel.name, { audio: audio, tracks: all, changes: tune.audioChanges.length });
+    return 'Sound check noted: ' + (audio || 'AVPlay reports no audio') + (all.length > 1 ? ' · ' + all.length + ' audio tracks' : '');
+  }
+
   /** Every second while a tune is on: its start, its stalls, its play time, the count of tries, the notices. */
   private tick(tune: Tune): void {
     var t = now();
@@ -560,6 +671,9 @@ export class Playback {
       return;
     }
     if (!tune.recorded && t - tune.firstPlaytimeAt >= CONFIRM_WITHIN_MS) this.record(tune, 'played', 'PASS', null);
+    if (tune.audioCheckedAt === null ? t - tune.firstPlaytimeAt >= AUDIO_FIRST_CHECK_MS : t - tune.audioCheckedAt >= AUDIO_CHECK_EVERY_MS) {
+      this.checkAudio(tune, 'timer');
+    }
     if (this.policy.attempt > 0 && tune.steadySince !== null && t - tune.steadySince >= STABLE_PLAYBACK_MS) {
       records.info('Steady again after ' + this.policy.attempt + ' tries: ' + tune.channel.name);
       this.policy.reset();
@@ -752,6 +866,9 @@ export class Playback {
         rebuffers: tune.rebuffers, rebufferMs: Math.round(tune.rebufferMs + (tune.stall ? t - tune.stall.since : 0)),
         // Whether the next channel was loaded in advance meanwhile, and the stalls that began while it loaded.
         nextLoaded: tune.preloadStartedAt !== null, stallsWhileLoadingNext: tune.stallsWhileLoadingNext,
+        // The audio: as it started, as it ended, every audio track the stream had, and each change seen.
+        audioAtStart: tune.audioAtStart, audioAtEnd: tune.audio, audioTracks: audioTracks(tune.tracks || []),
+        audioChanges: tune.audioChanges, events: tune.events, eventCount: tune.eventCount,
         laterError: tune.errorCode
       });
     }
@@ -811,7 +928,8 @@ export class Playback {
         errorDetail: tune.errorDetail,
         signals: tune.signals
       },
-      streams: tune.streams
+      streams: tune.streams,
+      tracks: tune.tracks
     };
     records.addTune(record);
     if (outcome === 'played') {

@@ -63,6 +63,8 @@ export interface TuneRecord {
   measurement: string;
   timing: any;
   streams: any;
+  /** Every track AVPlay listed at play() (getTotalTrackInfo), playing or not. */
+  tracks: any;
 }
 
 export interface LogLine {

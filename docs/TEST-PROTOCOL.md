@@ -299,6 +299,39 @@ status and the status line's words. It records neither the address nor what the 
 After a refusal, an Xtream account is signed in to again, at most once every 30 min, to say why
 (Android MotionTV does the same by reloading its playlist).
 
+## 7c. Picture but no sound (added 2026-12-15)
+
+Some channels (Chada TV was the first reported) sometimes play with no sound. The app now watches the
+audio of every channel so that the cause shows in the records:
+
+- **At the start:** every track the stream has (`getTotalTrackInfo`), and the audio playing. A stream
+  with more than one audio track is noted in the log; one with none, warned.
+- **While it plays:** the audio playing is read again 5 s into play, every 30 s after, and after every
+  AVPlay event, but not during a stall. A change is logged ("Audio changed on … after N s").
+- **In each `watched` record:** the audio at the start and at the end, every audio track, each change,
+  and AVPlay's events (the first 30, with their count).
+- **The yellow key in *Watch*:** a sound check. Press it when you hear nothing. It reads the audio
+  and the tracks at that moment into a `sound-check` record, and the banner says what it found.
+
+When it happens:
+
+1. Press yellow, and note whether the sound was missing from the start or went partway through.
+2. Change channel and come back. Does the sound return?
+3. If you can, play the same channel on another player (Android MotionTV, VLC) at the same moment.
+4. Export, and run `npm run summary`: its *Sound* table lists each sound check and each channel's audio.
+
+How to read it:
+
+| What the records show | Likely cause | Fixable in the app |
+|---|---|---|
+| More than one audio track, and the silent sessions play another one than the good ones | AVPlay picks a silent track | Yes: choose the track that has sound |
+| No audio, or an audio format the good sessions don't have | A format the TV cannot play, sometimes served | Sometimes: another track or variant, where there is one |
+| The audio changes partway, after an AVPlay event | A switch between HLS variants with different audio | Possibly: a fixed variant, at a cost to adaptive quality |
+| The same audio as the good sessions, and silent on the other player too | The source itself | No |
+
+Not established: whether AVPlay reports a variant switch as an event, and whether its stream
+information follows such a switch. The first silent sessions recorded will say.
+
 ## 8. Gate G1 decision
 
 Fill in one row per test ID and per TV, using the provider cases. The lab cases explain them.

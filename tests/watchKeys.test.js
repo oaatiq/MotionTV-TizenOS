@@ -17,10 +17,14 @@ function channel(n, name) {
 function setup() {
   page.reset();
   var exits = { n: 0 };
+  var checks = { n: 0 };
   var view = { channel: null, status: 'playing', busy: false, busyText: '', problem: null, retry: null, notice: '', message: '', errorCode: null };
   var root = { innerHTML: '', className: '', querySelectorAll: function () { return []; } };
   var deps = {
-    playback: { view: function () { return view; }, play: function () {}, stop: function () {}, entered: function () {} },
+    playback: {
+      view: function () { return view; }, play: function () {}, stop: function () {}, entered: function () {},
+      soundCheck: function () { checks.n++; return 'Sound check noted: #1 AAC 2ch ara'; }
+    },
     inventory: function () { return null; },
     context: {},
     exit: function () { exits.n++; }
@@ -30,7 +34,7 @@ function setup() {
   ui.start(root, deps, { render: function () { return ''; }, key: function () { return false; } });
   watch.channels = [channel(1, 'One'), channel(2, 'Two')];
   watch.currentIndex = 0;
-  return { watch: watch, exits: exits, home: function () { return home; } };
+  return { watch: watch, exits: exits, checks: checks, home: function () { return home; } };
 }
 
 test('Back on the picture opens the channel list; Back again leaves the app, with no question', function () {
@@ -66,5 +70,16 @@ test('Back leaves from any column of the list', function () {
     assert.equal(s.watch.column, 'categories');
     s.watch.key('back', 'down', false, 1400);
     assert.equal(s.exits.n, 1);
+  } finally { page.fake(false); }
+});
+
+test('yellow on the picture makes a sound check, once per press, and the banner says what it found', function () {
+  var s = setup();
+  try {
+    s.watch.key('yellow', 'down', false, 1000);
+    s.watch.key('yellow', 'down', true, 1100);
+    s.watch.key('yellow', 'up', false, 1200);
+    assert.equal(s.checks.n, 1);
+    assert.match(s.watch.render(), /Sound check noted: #1 AAC 2ch ara/);
   } finally { page.fake(false); }
 });

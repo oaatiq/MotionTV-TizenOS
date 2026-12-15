@@ -25,6 +25,9 @@ function FakePlayer() {
 }
 FakePlayer.prototype.preload = function (settings) { this.preloads.push(settings.url); return true; };
 FakePlayer.prototype.cancelPreload = function (reason) { this.cancels.push(reason); };
+/** What AVPlay says is playing, and every track, when asked; set by the test. */
+FakePlayer.prototype.streamInfo = function () { return this.streams || []; };
+FakePlayer.prototype.trackInfo = function () { return this.tracks || []; };
 FakePlayer.prototype.canPreload = function () { return true; };
 FakePlayer.prototype.tune = function (settings, sink) {
   var tune = { id: this.tunes.length + 1, url: settings.url, buffer: settings.buffer, sink: sink, at: clock.t };
@@ -834,5 +837,120 @@ test('after the network comes back, the background tries made before it are not 
     plays(s.player, 1000);
     assert.equal(s.playback.view().status, 'playing');
     assert.equal(lines(/plays again after/), 0);
+  } finally { done(); }
+});
+
+// ---- the audio, for "picture but no sound" ----
+
+var VIDEO = { type: 'VIDEO', index: 0, info: { fourCC: 'H264' } };
+var AAC = { type: 'AUDIO', index: 1, info: { fourCC: 'AAC', channels: '2', language: 'ara' } };
+var AC3 = { type: 'AUDIO', index: 2, info: { fourCC: 'AC3', channels: '6', language: 'fre' } };
+
+/** The latest tune starts as AVPlay would say it: the streams playing, then every track. */
+function started(player, streams, tracks) {
+  player.streams = streams;
+  player.tracks = tracks;
+  say(player, 'stream-info', streams);
+  say(player, 'track-info', tracks);
+}
+
+function lastOf(kind) {
+  return records.allResults().filter(function (r) { return r.kind === kind; }).pop();
+}
+
+test('a stream with two audio tracks is said so, and its tracks kept in the tune record', function () {
+  var s = setup(false);
+  records.clearAll();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    started(s.player, [VIDEO, AAC], [VIDEO, AAC, AC3]);
+    plays(s.player, 3000);
+    var line = records.allLog().filter(function (l) { return /Seven has 2 audio tracks/.test(l.message); })[0];
+    assert.deepEqual(line.data, { tracks: ['#1 AAC 2ch ara', '#2 AC3 6ch fre'], playing: '#1 AAC 2ch ara' });
+    assert.equal(lastOf('tune').tracks.length, 3);
+  } finally { done(); }
+});
+
+test('a channel whose sound goes is noted when the audio is read again, and its watched record says so', function () {
+  var s = setup(false);
+  records.clearAll();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    started(s.player, [VIDEO, AAC], [VIDEO, AAC]);
+    plays(s.player, 3000);
+    s.player.streams = [VIDEO];
+    plays(s.player, 3000);
+    var line = records.allLog().filter(function (l) { return /^Audio changed on Seven after 5 s/.test(l.message); })[0];
+    assert.ok(line, 'read again 5 s into play');
+    assert.deepEqual(line.data, { afterMs: 5000, from: '#1 AAC 2ch ara', to: null, on: 'timer' });
+    s.playback.play(NEXT, clock.t, 'switch', null);
+    var watched = lastOf('watched');
+    assert.equal(watched.audioAtStart, '#1 AAC 2ch ara');
+    assert.equal(watched.audioAtEnd, null);
+    assert.deepEqual(watched.audioTracks, ['#1 AAC 2ch ara']);
+    assert.equal(watched.audioChanges.length, 1);
+  } finally { done(); }
+});
+
+test("AVPlay's events are kept, and the audio is read again after each one; not during a stall", function () {
+  var s = setup(false);
+  records.clearAll();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    started(s.player, [VIDEO, AAC], [VIDEO, AAC, AC3]);
+    plays(s.player, 6000);
+    s.player.streams = [VIDEO, AC3];
+    say(s.player, 'event', { type: 'PLAYER_MSG_BITRATE_CHANGE', data: '1200000' });
+    advance(0);
+    var changes = function () { return records.allLog().filter(function (l) { return /^Audio changed on Seven/.test(l.message); }); };
+    assert.equal(changes().length, 1);
+    assert.deepEqual(changes()[0].data.to, '#2 AC3 6ch fre');
+    assert.equal(changes()[0].data.on, 'event PLAYER_MSG_BITRATE_CHANGE');
+
+    say(s.player, 'buffering-start');
+    s.player.streams = [VIDEO];
+    say(s.player, 'event', { type: 'PLAYER_MSG_RESOLUTION_CHANGED', data: '' });
+    advance(0);
+    assert.equal(changes().length, 1, 'what AVPlay says while buffering is not taken for a change');
+    say(s.player, 'buffering-complete');
+    s.player.streams = [VIDEO, AC3];
+
+    s.playback.play(NEXT, clock.t, 'switch', null);
+    var watched = lastOf('watched');
+    assert.equal(watched.eventCount, 2);
+    assert.deepEqual(watched.events.map(function (e) { return e.type; }), ['PLAYER_MSG_BITRATE_CHANGE', 'PLAYER_MSG_RESOLUTION_CHANGED']);
+    assert.equal(watched.events[0].data, '1200000');
+  } finally { done(); }
+});
+
+test('a sound check reads the audio now and keeps it, with what the channel saw of its audio', function () {
+  var s = setup(false);
+  records.clearAll();
+  try {
+    assert.equal(s.playback.soundCheck(), null, 'nothing on');
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    started(s.player, [VIDEO, AAC], [VIDEO, AAC, AC3]);
+    plays(s.player, 2000);
+    assert.equal(s.playback.soundCheck(), 'Sound check noted: #1 AAC 2ch ara · 2 audio tracks');
+    var check = lastOf('sound-check');
+    assert.equal(check.channel, 'Seven');
+    assert.equal(check.audio, '#1 AAC 2ch ara');
+    assert.deepEqual(check.audioTracks, ['#1 AAC 2ch ara', '#2 AC3 6ch fre']);
+    assert.equal(check.watchedMs, 2000);
+    s.player.streams = [VIDEO];
+    assert.equal(s.playback.soundCheck(), 'Sound check noted: AVPlay reports no audio · 2 audio tracks');
+    assert.equal(lastOf('sound-check').audioChanges[0].on, 'sound check');
+  } finally { done(); }
+});
+
+test('a wait for the outcome that times out leaves nothing behind', async function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'reference', 'P0-03');
+    var waiting = s.playback.outcome(5000);
+    assert.equal(s.playback.waiters.length, 1);
+    advance(5000);
+    assert.equal(await waiting, null);
+    assert.equal(s.playback.waiters.length, 0);
   } finally { done(); }
 });

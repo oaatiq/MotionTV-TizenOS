@@ -325,6 +325,9 @@ export class AvPlayer {
       return;
     }
     this.emit(tune, 'stream-info', this.streamInfo());
+    // Every track the stream has, not only those playing: a second audio track is the first thing to
+    // look for when a channel plays with no sound.
+    this.emit(tune, 'track-info', this.trackInfo());
   }
 
   /**
@@ -427,7 +430,9 @@ export class AvPlayer {
     var p = this.preloaded;
     if (!p || p.session !== session || p.failed) return;
     p.failed = code;
-    this.note('Preload failed', { code: code });
+    // With the memory free then, to tell a preload that failed for want of it from one the provider refused.
+    var free = freeMemory();
+    this.note('Preload failed', { code: code, freeMB: free !== null ? Math.round(free / 1048576) : null });
     var self = this;
     // Not from inside AVPlay's own callback.
     setTimeout(function () {
@@ -459,27 +464,85 @@ export class AvPlayer {
     this.note('Preload let go: ' + reason);
   }
 
-  /** The playing streams as AVPlay describes them: type and its extra_info (codec, size, language…). */
-  streamInfo(): { type: string; info: any }[] {
-    var out: { type: string; info: any }[] = [];
+  /** The playing streams as AVPlay describes them: type, index and extra_info (codec, size, language…). */
+  streamInfo(): StreamEntry[] {
     var av = this.active;
-    if (!av || !av.getCurrentStreamInfo) return out;
-    try {
-      var list = av.getCurrentStreamInfo();
-      for (var i = 0; i < list.length; i++) {
-        var info: any = list[i].extra_info;
-        try {
-          info = JSON.parse(list[i].extra_info);
-        } catch (e) {
-          // kept as the text it was
-        }
-        out.push({ type: String(list[i].type), info: info });
-      }
-    } catch (e) {
-      out.push({ type: 'error', info: describe(e) });
-    }
-    return out;
+    return av && av.getCurrentStreamInfo ? entries(function () { return (av as AVPlay).getCurrentStreamInfo!(); }) : [];
   }
+
+  /** Every track of the playing stream (getTotalTrackInfo), playing or not; [] where the TV has no such call. */
+  trackInfo(): StreamEntry[] {
+    var av = this.active;
+    return av && av.getTotalTrackInfo ? entries(function () { return (av as AVPlay).getTotalTrackInfo!(); }) : [];
+  }
+}
+
+/** One stream or track as AVPlay describes it; extra_info is parsed when it is JSON. */
+export interface StreamEntry {
+  type: string;
+  index: number | null;
+  info: any;
+}
+
+function entries(read: () => AVPlayStreamInfo[]): StreamEntry[] {
+  var out: StreamEntry[] = [];
+  try {
+    var list = read() || [];
+    for (var i = 0; i < list.length; i++) {
+      var info: any = list[i].extra_info;
+      try {
+        info = JSON.parse(list[i].extra_info);
+      } catch (e) {
+        // kept as the text it was
+      }
+      out.push({ type: String(list[i].type), index: typeof list[i].index === 'number' ? list[i].index : null, info: info });
+    }
+  } catch (e) {
+    out.push({ type: 'error', index: null, info: describe(e) });
+  }
+  return out;
+}
+
+function field(info: any, names: string[]): string | null {
+  if (!info || typeof info !== 'object') return null;
+  for (var i = 0; i < names.length; i++) {
+    var v = info[names[i]];
+    if (v !== undefined && v !== null && String(v) !== '') return String(v);
+  }
+  return null;
+}
+
+/**
+ * The audio tracks among [streams], each as one line: "#1 AAC 2ch 48000 Hz ara". AVPlay's extra_info
+ * names vary with the firmware, so each part is taken where it is found and left out where it is not.
+ */
+export function audioTracks(streams: StreamEntry[]): string[] {
+  var out: string[] = [];
+  for (var i = 0; i < streams.length; i++) {
+    if (streams[i].type !== 'AUDIO') continue;
+    var info = streams[i].info;
+    var parts: string[] = [];
+    if (streams[i].index !== null) parts.push('#' + streams[i].index);
+    var codec = field(info, ['fourCC', 'FourCC', 'codec']);
+    if (codec) parts.push(codec.toUpperCase());
+    var channels = field(info, ['channels', 'channel']);
+    if (channels) parts.push(channels + 'ch');
+    var rate = field(info, ['sample_rate', 'samplerate', 'sampleRate']);
+    if (rate) parts.push(rate + ' Hz');
+    var language = field(info, ['language', 'lang']);
+    if (language) parts.push(language);
+    if (parts.length <= (streams[i].index !== null ? 1 : 0) && info !== null && info !== undefined) {
+      parts.push(typeof info === 'string' ? info.slice(0, 60) : JSON.stringify(info).slice(0, 60));
+    }
+    out.push(parts.join(' ') || 'audio');
+  }
+  return out;
+}
+
+/** The audio playing, as audioTracks says it, or null when AVPlay reports none. */
+export function audioNow(streams: StreamEntry[]): string | null {
+  var list = audioTracks(streams);
+  return list.length ? list[0] : null;
 }
 
 /** Bytes of memory free, when the TV says; null otherwise. */

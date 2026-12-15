@@ -4,7 +4,8 @@
 //
 // Watch keeps Android MotionTV's remote rules (MainActivity.handleRemoteKey, AppViewModel.step):
 //   on the picture  ▲ CH+ next channel, ▼ CH− previous, ◀ the banner, ▶ and Info show or hide it,
-//                   OK the channel list (held 2 s: Setup), Back the channel list
+//                   OK the channel list (held 2 s: Setup), Back the channel list,
+//                   yellow a sound check (the audio as AVPlay has it now, in the records)
 //   in the list     ▲ ▼ move the focus and never tune, CH+ CH− a page, OK tunes the focused channel
 //                   (the one already on just closes the list), Back leaves the app, at once
 //                   (EasyModeScreen's BackHandler: the list is the last stop)
@@ -820,6 +821,9 @@ export class WatchScreen implements Screen {
   private generation = 0;
   /** The way the viewer last zapped (1: CH+, -1: CH−): the neighbour loaded after a pick from the list. */
   private lastDirection = 1;
+  /** What the last sound check said, shown in the banner until [soundNoteUntil]. */
+  private soundNote = '';
+  private soundNoteUntil = 0;
   /** The channel last handed to the player, and the one before it: the way back from a channel not on. */
   private playedIndex = -1;
   private previousIndex = -1;
@@ -1081,6 +1085,16 @@ export class WatchScreen implements Screen {
       case 'left':
         if (first) this.showBanner();
         return true;
+      case 'yellow':
+        if (first) {
+          var said = deps.playback.soundCheck();
+          if (said) {
+            this.soundNote = said;
+            this.soundNoteUntil = now() + BANNER_MS;
+            this.showBanner();
+          }
+        }
+        return true;
       case 'right': case 'info':
         if (first) {
           if (now() < this.bannerUntil) { this.bannerUntil = 0; refresh(); } else this.showBanner();
@@ -1193,7 +1207,7 @@ export class WatchScreen implements Screen {
     // Not twice: a retry and the reconnecting screen show the connection's reason themselves.
     if (view.notice && !this.listOpen && !problem && !view.retry) html += '<div class="corner-notice">' + esc(view.notice) + '</div>';
     if (shownChannel && !this.listOpen && now() < this.bannerUntil && !problem) {
-      var status = mine && (view.status === 'playing' || view.status === 'stalled') ? view.message : '';
+      var status = now() < this.soundNoteUntil ? this.soundNote : mine && (view.status === 'playing' || view.status === 'stalled') ? view.message : '';
       html += '<div class="banner"><span class="num">' + shownChannel.number + '</span><div class="what"><div class="name">' + esc(shownChannel.name) + '</div>' +
         '<div class="group">' + esc(shownChannel.group || '') + '</div>' + (status ? '<div class="status">' + esc(status) + '</div>' : '') + '</div></div>';
     }

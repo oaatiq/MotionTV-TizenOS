@@ -93,7 +93,7 @@ test('a change to the loaded channel stops the first player and plays the second
     s.log.length = 0;
     var tune = s.player.tune(settings('http://x/two.m3u8'), s.sink);
     assert.deepEqual(s.log, ['A stop', 'B play'], 'no open, no prepare: only a stop and a play');
-    assert.deepEqual(names(s.signals, tune), ['closed-previous', 'preload-used', 'prepared', 'play-called', 'stream-info']);
+    assert.deepEqual(names(s.signals, tune), ['closed-previous', 'preload-used', 'prepared', 'play-called', 'stream-info', 'track-info']);
     var used = s.signals.filter(function (x) { return x.name === 'preload-used'; })[0].data;
     assert.deepEqual(used, { heldMs: 5000, prepared: true });
     // The new channel's callbacks reach the tune; the old player's are dropped.
@@ -156,7 +156,7 @@ test('another channel chosen lets the preload go and opens on the player in use'
     assert.deepEqual(s.log.slice(4), ['B stop', 'B close'], 'then the preload, on the next turn');
     assert.equal(s.b.state, 'NONE');
     s.a.prepared();
-    assert.deepEqual(names(s.signals, tune).slice(-3), ['prepared', 'play-called', 'stream-info']);
+    assert.deepEqual(names(s.signals, tune).slice(-4), ['prepared', 'play-called', 'stream-info', 'track-info']);
   } finally { done(); }
 });
 
@@ -246,5 +246,25 @@ test('stopping playback lets the preload go and closes both players', function (
     assert.equal(s.b.state, 'NONE');
     page.advance(60000);
     assert.equal(s.a.state, 'NONE');
+  } finally { done(); }
+});
+
+test('every audio track is listed at play(), each said in one line', function () {
+  var s = setup();
+  try {
+    s.a.getCurrentStreamInfo = function () {
+      return [{ index: 0, type: 'VIDEO', extra_info: '{"fourCC":"H264"}' }, { index: 1, type: 'AUDIO', extra_info: '{"fourCC":"aac","channels":"2","sample_rate":"48000","language":"ara"}' }];
+    };
+    s.a.getTotalTrackInfo = function () {
+      return [{ index: 0, type: 'VIDEO', extra_info: '{"fourCC":"H264"}' }, { index: 1, type: 'AUDIO', extra_info: '{"fourCC":"aac","channels":"2","sample_rate":"48000","language":"ara"}' },
+        { index: 2, type: 'AUDIO', extra_info: '{"fourCC":"ac3","channels":"6","language":"fre"}' }];
+    };
+    var tune = s.player.tune(settings('http://x/one.m3u8'), s.sink);
+    s.a.prepared();
+    var tracks = s.signals.filter(function (x) { return x.tune === tune && x.name === 'track-info'; })[0].data;
+    assert.deepEqual(avplay.audioTracks(tracks), ['#1 AAC 2ch 48000 Hz ara', '#2 AC3 6ch fre']);
+    assert.equal(avplay.audioNow(s.player.streamInfo()), '#1 AAC 2ch 48000 Hz ara');
+    assert.equal(avplay.audioNow([{ type: 'VIDEO', index: 0, info: {} }]), null, 'no audio');
+    assert.deepEqual(avplay.audioTracks([{ type: 'AUDIO', index: null, info: { other: 'x' } }]), ['{"other":"x"}'], 'unknown fields kept as written');
   } finally { done(); }
 });

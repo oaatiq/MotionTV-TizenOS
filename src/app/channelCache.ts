@@ -47,13 +47,23 @@ function database(): Promise<IDBDatabase | null> {
           if (!open.result.objectStoreNames.contains(STORE)) open.result.createObjectStore(STORE);
         } catch (e) { /* end() hears of it through onerror */ }
       };
-      open.onsuccess = function () { end(open.result); };
+      open.onsuccess = function () {
+        var db = open.result;
+        // A later version of this app that changes the database must not be held up by this connection.
+        db.onversionchange = function () { try { db.close(); } catch (e) { /* closed already */ } };
+        end(db);
+      };
       open.onerror = function () { end(null); };
       open.onblocked = function () { end(null); };
     } catch (e) {
       end(null);
     }
   });
+}
+
+/** Closes [db] once its transaction is over (IndexedDB waits for it): one connection per read or write, none kept. */
+function release(db: IDBDatabase | null): void {
+  try { if (db) db.close(); } catch (e) { /* closed already */ }
 }
 
 /** The saved list for [source], or null: none, another provider's, or no storage. */
@@ -65,6 +75,7 @@ export function readSaved(source: string): Promise<SavedList | null> {
       function end(v: SavedList | null): void {
         if (done) return;
         done = true;
+        release(db);
         resolve(v);
       }
       setTimeout(function () { end(null); }, GIVE_UP_MS);
@@ -91,6 +102,7 @@ export function save(list: SavedList): Promise<boolean> {
       function end(v: boolean): void {
         if (done) return;
         done = true;
+        release(db);
         resolve(v);
       }
       setTimeout(function () { end(false); }, GIVE_UP_MS * 3);

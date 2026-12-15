@@ -79,3 +79,17 @@ test('a filmed calibration is matched to its tunes by the banner, and gives the 
   assert.match(out, /\| CH\+\/CH−, loaded in advance \| 1 \| 1020 \/ 1020 \| 520 \/ 520 \|/);
   assert.match(out, /\| CH\+\/CH−, from nothing \| 1 \| 3600 \/ 3600 \| 600 \/ 600 \|/);
 });
+
+test('sound checks and the audio of each watched channel', { skip: skip }, function () {
+  var out = run([
+    tune(1, 'switch', 2000, false, ONE),
+    { kind: 'sound-check', tvModel: 'UA55AU7000', at: '2026-12-15T18:10:00.000Z', channel: 'Chada TV', watchedMs: 65000,
+      audio: null, audioAtStart: '#1 AAC 2ch ara', audioTracks: ['#1 AAC 2ch ara', '#2 AAC 2ch'], eventCount: 3,
+      audioChanges: [{ afterMs: 35000, from: '#1 AAC 2ch ara', to: null, on: 'timer' }] },
+    { kind: 'watched', tvModel: 'UA55AU7000', channel: 'Chada TV', audioTracks: ['#1 AAC 2ch ara', '#2 AAC 2ch'], audioAtEnd: null,
+      audioChanges: [{ afterMs: 35000, from: '#1 AAC 2ch ara', to: null, on: 'timer' }] },
+    { kind: 'watched', tvModel: 'UA55AU7000', channel: 'Chada TV', audioTracks: ['#1 AAC 2ch ara'], audioAtEnd: '#1 AAC 2ch ara', audioChanges: [] }
+  ]);
+  assert.match(out, /\| 2026-12-15T18:10:00\.000Z \| Chada TV \| 65 s \| none \| #1 AAC 2ch ara \| #1 AAC 2ch ara; #2 AAC 2ch \| 35 s: #1 AAC 2ch ara → none \| 3 \|/);
+  assert.match(out, /\| Chada TV \| 2 \| 1 \| 1 \| 1 \|/);
+});
