@@ -122,6 +122,7 @@ the alternatives below is adopted: each needs approval (decisions in §3.3).
 | LIM-15 | Paused by the system (another app's sound): "Paused", OK resumes | Tizen hides or ends the app instead | believed | nothing to do if no such pause exists | Verify; drop the row if Tizen never pauses AVPlay for another app |
 | LIM-16 | Start with the TV (on by default) | third-party apps cannot start themselves when the TV turns on; some models offer the TV's own "Autorun Last App" setting | believed | point to the TV's own setting in the row's text | Replace the switch by guidance (approval) |
 | LIM-17 | "Opens on" a chosen channel: shown each time MotionTV opens, "from the TV's home screen or when the TV turns on or wakes" | Tizen tells a return to the app only by the page becoming visible again, which may also follow the TV's own menus or overlays | believed | (a) every return counts as opening (in code now, as Android's words say); (b) only a relaunch counts, so a return from an overlay keeps the channel that was on | Measure on the test TV which returns make the page visible again, then choose (approval) |
+| LIM-18 | Times (clocks, the guide, the history) in the device's time zone, whose rules Android updates with the system | A web app's `Date` uses the web engine's zone, which a TV can have on another zone than its clock settings; and a TV's own zone data can be older than a country's rules: Morocco went back to GMT for good on 20 September 2026, and a TV with older data keeps GMT+1, an hour ahead (seen by a tester in Casablanca, Dec 2026) | observed on a tester's TV (Dec 2026) | (a) the TV's zone from `tizen.time` (a moment put in it with `TZDate.toLocalTimezone()`, else the TV's offset now), the web engine's only without it, and rules newer than the TV's data applied over it (`NEWER_RULES`: Africa/Casablanca and Africa/El_Aaiun on GMT from 2026-09-20 01:00 UTC); in code now, `src/platform/timeFormat.ts`; (b) the web engine's `Date` as before | Keep (a), and add a rule when a country changes its zone again. A TV whose clock was set by hand to make up for old data has its UTC an hour off, which no zone rule corrects: keep the TV's clock on Auto. The "Started" record and the developer build's device facts give the TV's zone, what its data says, the offset shown and the engine's (`time.*`; `tvTimezone`, `tvZoneDataSaysMin`, `tvOffsetMin`, `newerZoneRule`) |
 
 Phase D notes, none checked on a TV yet:
 
@@ -249,7 +250,7 @@ Evidence: all journeys in the runner; screenshots of every screen at 1920 × 108
 
 **Status: items 1–5 done in code, checked by unit tests and the desktop journeys only.**
 
-- `npm test` passes 275 unit tests. `npm run journeys` passes all 124 of its checks (doc 04
+- `npm test` passes 282 unit tests. `npm run journeys` passes all 124 of its checks (doc 04
   §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D16 in
   `screenshots/phase-d/`.
 - Item 3: START is not built (D-01, LIM-01); the quick setup starts on CHOOSE.

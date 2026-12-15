@@ -14,6 +14,7 @@ import { Playback } from './playback';
 import * as screen from './screen';
 import { WatchScreen } from './live';
 import { flavour } from './flavour';
+import { timeZoneFacts } from '../platform/timeFormat';
 
 export interface App {
   playback: Playback;
@@ -138,7 +139,8 @@ export function boot(): App {
     });
   });
 
-  records.info('Started', { build: w.MOTIONTV_BUILD || null, flavour: flavour(), keys: keys });
+  // The TV's zone and the web engine's, which can differ: the times shown follow the TV's (timeFormat).
+  records.info('Started', { build: w.MOTIONTV_BUILD || null, flavour: flavour(), keys: keys, time: timeZoneFacts() });
   var configured = importLocalConfig().then(function (note) {
     records.info(note);
   }, function (e) {

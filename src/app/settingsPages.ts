@@ -10,6 +10,7 @@
 // itself opens the last app when it turns on (D-04).
 
 import { Key } from '../platform/keys';
+import { tvTime } from '../platform/timeFormat';
 import { Channel } from './sources';
 import {
   activePlaylist, playlistById, favoritesOnly, setFavoritesOnly, toggleFavorite, textSizePercent, setTextSizePercent,
@@ -712,9 +713,10 @@ function two(n: number): string { return (n < 10 ? '0' : '') + n; }
 
 /** Diagnostics' history: to the second, as a log is read ("12-15 17:43:05"). */
 function historyTime(at: string): string {
-  var d = new Date(at);
-  if (isNaN(d.getTime())) return at;
-  return two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()) + ':' + two(d.getSeconds());
+  var ms = new Date(at).getTime();
+  if (isNaN(ms)) return at;
+  var d = tvTime(ms);
+  return two(d.getUTCMonth() + 1) + '-' + two(d.getUTCDate()) + ' ' + two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()) + ':' + two(d.getUTCSeconds());
 }
 
 /** The stream facts AVPlay gave when the channel last played: its tune record. */

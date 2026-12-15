@@ -3,6 +3,7 @@
 // "TV" is Android's thisDevice on a television.
 
 import { AccountProblem, XtreamAccount, parseServer, longDate } from '../core/xtream';
+import { tvTime } from '../platform/timeFormat';
 
 var DEVICE = 'TV';
 
@@ -119,21 +120,21 @@ var DAY_MS = 24 * 3600 * 1000;
 
 /** "12 Mar 2027", as Android's medium date reads. */
 export function mediumDate(ms: number): string {
-  var d = new Date(ms);
-  return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  var d = tvTime(ms);
+  return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
 }
 
 /** "04:38". */
 export function shortTime(ms: number): string {
-  var d = new Date(ms);
+  var d = tvTime(ms);
   var two = function (n: number): string { return n < 10 ? '0' + n : String(n); };
-  return two(d.getHours()) + ':' + two(d.getMinutes());
+  return two(d.getUTCHours()) + ':' + two(d.getUTCMinutes());
 }
 
 /** Calendar days from [fromMs] to [toMs] on this TV's clock: 0 on the same day, 1 on the next. */
 export function daysBetween(fromMs: number, toMs: number): number {
   function day(ms: number): number {
-    return Math.floor((ms - new Date(ms).getTimezoneOffset() * 60000) / DAY_MS);
+    return Math.floor(tvTime(ms).getTime() / DAY_MS);
   }
   return day(toMs) - day(fromMs);
 }

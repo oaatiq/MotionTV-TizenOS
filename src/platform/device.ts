@@ -5,6 +5,8 @@
 // Left out on purpose: the DUID and MAC addresses (they identify the set), the Wi-Fi network's
 // name and the TV's IP address.
 
+import { timeZoneFacts } from './timeFormat';
+
 export interface DeviceSummary {
   platform: string;
   tvModel: string | null;
@@ -114,6 +116,11 @@ export function collectInventory(): Promise<Inventory> {
   values['window.inner'] = window.innerWidth + 'x' + window.innerHeight;
   values['screen'] = screen.width + 'x' + screen.height + ' @' + (window.devicePixelRatio || 1);
   values['timezoneOffsetMin'] = String(new Date().getTimezoneOffset());
+  var zone = timeZoneFacts();
+  values['tvTimezone'] = zone.tv === null ? 'unknown' : zone.tv;
+  values['tvOffsetMin'] = String(zone.tvOffsetMin);
+  values['tvZoneDataSaysMin'] = zone.tvSaysMin === null ? 'unknown' : String(zone.tvSaysMin);
+  values['newerZoneRule'] = zone.newerRule ? 'yes' : 'no';
   values['wallClock'] = new Date().toISOString();
   values['build.access'] = buildAccess();
   var build = w.MOTIONTV_BUILD;

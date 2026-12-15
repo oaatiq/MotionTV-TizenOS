@@ -8,6 +8,7 @@
 import { M3uEntry } from './m3u';
 import { Programme, cleanTitle } from './xmltv';
 import { utf8Text } from './inflate';
+import { tvTime } from '../platform/timeFormat';
 import {
   HttpUrl, parseHttpUrl, queryParameter, withPath, encodeQueryComponent
 } from './url';
@@ -469,8 +470,8 @@ var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'A
 
 /** "12 March 2027", in the TV's time zone. */
 export function longDate(ms: number): string {
-  var d = new Date(ms);
-  return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+  var d = tvTime(ms);
+  return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
 }
 
 // ---- the account's short guide (D-02 b) ----

@@ -1,7 +1,7 @@
 # Where the parity work stands (resume here)
 
 Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–D: 275 unit tests, 124 journey checks and the smoke run pass.
+`main` has phases A–D: 282 unit tests, 124 journey checks and the smoke run pass.
 
 ## Done
 
@@ -22,6 +22,10 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
   - after D5: the connection badge under the list's title (UX-21, tizen-D17), and the release
     workflow (`.github/workflows/release-wgt.yml`, `tools/ci-package.sh`) that builds both `.wgt`
     packages on GitHub and publishes them for testers.
+  - the times shown follow the TV's own time zone (`tizen.time`), not the web engine's, and rules
+    newer than the TV's data win over it: Morocco has been on GMT since 20 September 2026, which a
+    tester in Casablanca saw as GMT+1 (LIM-18, `src/platform/timeFormat.ts` `tvTime`, `NEWER_RULES`);
+    the "Started" record and the developer build's device facts give the zone and its offsets.
 
 ## Next
 
