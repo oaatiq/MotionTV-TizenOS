@@ -1,0 +1,230 @@
+# Builds MotionTV's .wgt packages (the viewer build and the developer build) and puts them on a
+# GitHub release, for testers who install with Apps2Samsung or Tizen Studio.
+#
+#   - a tag v<x.y.z> (or v<x.y.z>-<suffix>, a pre-release) pushed: a release with that name;
+#   - Actions › "Release .wgt" › Run workflow, with a version: the same, tagged on that commit;
+#   - a push to main that changes the app: the packages are built and kept as the run's artifact,
+#     with no release, so a packaging problem shows before a release is made.
+#
+# The packages are signed with a Tizen author certificate made for the run and thrown away, and
+# Tizen's public distributor certificate. A Samsung TV installs only a package signed with a
+# Samsung certificate for that TV, so each tester's installer (Apps2Samsung) or Tizen Studio signs
+# it again. No provider details are ever packaged: tools/package.sh refuses when
+# app/config.local.json exists (MOTIONTV_RELEASE=1), and the check step looks again in each .wgt.
+
+name: Release .wgt
+
+on:
+  push:
+    tags: ['v[0-9]*']
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'app/**'
+      - 'tools/package.sh'
+      - 'tools/bundle.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/release-wgt.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, as x.y.z or x.y.z-suffix (the release is tagged v<version>)'
+        required: true
+      prerelease:
+        description: 'Mark the release as a pre-release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-wgt-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Tried in this order: the first one download.tizen.org serves is used.
+  TIZEN_STUDIO_VERSIONS: '6.1 6.0 5.6 5.5'
+
+jobs:
+  wgt:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Work out the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF_TYPE" in
+            workflow_dispatch:*) FULL="$INPUT_VERSION"; PUBLISH=true; PRE="$INPUT_PRERELEASE" ;;
+            push:tag)            FULL="${GITHUB_REF_NAME#v}"; PUBLISH=true; PRE=false ;;
+            *)                   FULL=""; PUBLISH=false; PRE=false ;;
+          esac
+          if [ -n "$FULL" ]; then
+            NUM="${FULL%%-*}"
+            if ! printf '%s' "$NUM" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::'$FULL' is not a version (x.y.z or x.y.z-suffix)"; exit 1
+            fi
+            if [ "$NUM" != "$FULL" ]; then PRE=true; fi
+            NAME="$FULL"
+          else
+            NUM=""
+            NAME="$(git rev-parse --short HEAD)"
+          fi
+          {
+            echo "full=$FULL"
+            echo "number=$NUM"
+            echo "name=$NAME"
+            echo "publish=$PUBLISH"
+            echo "prerelease=$PRE"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version: ${FULL:-none (build only)}; files named $NAME; publish: $PUBLISH; pre-release: $PRE"
+
+      - name: Install and test
+        run: |
+          npm ci
+          npm test
+
+      - name: Install the Tizen CLI
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/tizen-web-cli.bin"
+          for v in $TIZEN_STUDIO_VERSIONS; do
+            rm -f "$BIN"
+            URL="https://download.tizen.org/sdk/Installer/tizen-studio_${v}/web-cli_Tizen_Studio_${v}_ubuntu-64.bin"
+            if curl -fsSL --retry 3 -o "$BIN" "$URL"; then echo "Tizen Studio $v CLI: $URL"; break; fi
+            echo "Not available: $URL"
+          done
+          if [ ! -s "$BIN" ]; then echo "::error::No Tizen Studio CLI found for: $TIZEN_STUDIO_VERSIONS"; exit 1; fi
+          chmod +x "$BIN"
+          "$BIN" --accept-license "$HOME/tizen-studio"
+          echo "$HOME/tizen-studio/tools/ide/bin" >> "$GITHUB_PATH"
+          echo "$HOME/tizen-studio/tools" >> "$GITHUB_PATH"
+
+      - name: Make a signing profile for this run
+        run: |
+          set -euo pipefail
+          tizen version
+          PW="$(openssl rand -hex 16)"
+          echo "::add-mask::$PW"
+          tizen certificate -a MotionTV -p "$PW" -n "MotionTV release build" -o MotionTV -f motiontv-release
+          P12="$(find "$HOME" -name motiontv-release.p12 -print -quit)"
+          if [ -z "$P12" ]; then echo "::error::tizen certificate made no motiontv-release.p12"; exit 1; fi
+          tizen security-profiles add -n MotionTV -a "$P12" -p "$PW"
+          PROFILES="$(find "$HOME/tizen-studio-data" -name profiles.xml -print -quit)"
+          if [ -z "$PROFILES" ]; then echo "::error::No profiles.xml after security-profiles add"; exit 1; fi
+          tizen cli-config "profiles.path=$PROFILES"
+          # With no desktop keyring the CLI cannot read the password files it wrote, so the profile
+          # gets the passwords themselves: this run's author password, and the public one of Tizen's
+          # distributor certificate.
+          AUTHOR_PW="$PW" node -e '
+            var fs = require("fs"), file = process.argv[1], xml = fs.readFileSync(file, "utf8");
+            xml = xml.replace(/<profileitem\b[^>]*>/g, function (tag) {
+              var d = /distributor="(\d)"/.exec(tag);
+              if (!d || !/key="[^"]+"/.test(tag)) return tag;
+              var pw = d[1] === "0" ? process.env.AUTHOR_PW : d[1] === "1" ? "tizenpkcs12passfor" : null;
+              return pw === null ? tag : tag.replace(/password="[^"]*"/, "password=\"" + pw + "\"");
+            });
+            fs.writeFileSync(file, xml);
+          ' "$PROFILES"
+          tizen security-profiles list
+
+      - name: Package both builds
+        env:
+          MOTIONTV_VERSION: ${{ steps.version.outputs.number }}
+          MOTIONTV_RELEASE: '1'
+          TIZEN_PROFILE: MotionTV
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          MOTIONTV_FLAVOUR=viewer bash tools/package.sh
+          MOTIONTV_FLAVOUR=developer bash tools/package.sh
+          mkdir -p release
+          mv dist/MotionTV-all.wgt "release/MotionTV-$NAME.wgt"
+          mv dist/MotionTVProbe-all.wgt "release/MotionTV-Probe-$NAME.wgt"
+
+      - name: Check the packages
+        run: |
+          set -euo pipefail
+          for f in release/*.wgt; do
+            echo "== $f"
+            unzip -Z1 "$f" | tee "$RUNNER_TEMP/list.txt"
+            for need in config.xml index.html icon.png css/app.css js/app.js js/build-info.js author-signature.xml signature1.xml; do
+              grep -qxF "$need" "$RUNNER_TEMP/list.txt" || { echo "::error::$f has no $need"; exit 1; }
+            done
+            if grep -q 'config\.local\.json' "$RUNNER_TEMP/list.txt"; then
+              echo "::error::$f contains config.local.json (credentials)"; exit 1
+            fi
+            unzip -p "$f" js/build-info.js
+            unzip -p "$f" config.xml | grep -E '<widget|version=|<name>'
+          done
+          (cd release && sha256sum *.wgt > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motiontv-wgt-${{ steps.version.outputs.name }}
+          path: release/
+          retention-days: 30
+
+      - name: Publish the release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL: ${{ steps.version.outputs.full }}
+          PRE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          TAG="v$FULL"
+          SHORT="$(git rev-parse --short HEAD)"
+          NOTES="$RUNNER_TEMP/notes.md"
+          cat > "$NOTES" <<EOF
+          MotionTV for Samsung TVs (Tizen), version $FULL, built from $SHORT.
+
+          ### Files
+
+          - \`MotionTV-$FULL.wgt\`: MotionTV, the viewer build. Install this one.
+          - \`MotionTV-Probe-$FULL.wgt\`: the developer build, with the probe's test and measurement
+            screens first (docs/TEST-PROTOCOL.md). Both builds have the same application id, so
+            installing one replaces the other.
+          - \`SHA256SUMS.txt\`: the files' checksums.
+
+          ### Installing
+
+          The TV must be in Developer Mode with your computer's IP address (README, "Install on a TV").
+
+          These packages are signed with a Tizen certificate made for this build only. A Samsung TV
+          installs an app only when it is signed with a Samsung certificate made for that TV, so the
+          package is signed again for yours:
+
+          - with **Apps2Samsung** (Windows): use its option to install your own .wgt and choose
+            \`MotionTV-$FULL.wgt\`; it makes the certificate for your TV and signs the package;
+          - with **Tizen Studio**: build and sign it with your own Samsung certificate profile, as the
+            README's "Install on a TV" says.
+
+          No provider details are in these packages: add your playlist on the TV after installing.
+
+          ### Status
+
+          MotionTV's screens and remote follow Android MotionTV's (docs/parity). They have been checked
+          with unit tests and desktop journeys only, not yet on a Samsung TV: please report what you see.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            FLAGS=()
+            if [ "$PRE" = true ]; then FLAGS+=(--prerelease); fi
+            gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "MotionTV $FULL" \
+              --notes-file "$NOTES" "${FLAGS[@]}"
+          fi
+          gh release view "$TAG" --json url,assets --jq '.url, (.assets[].name)'

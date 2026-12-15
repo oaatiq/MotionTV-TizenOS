@@ -55,6 +55,7 @@ matters must come from the TVs.
 | `tools/probe-lab/summary.py` | Turns exported results into Markdown tables for the G1 review |
 | `tools/bundle.js` | Bundles one build: only the modules its entry reaches |
 | `tools/package.sh` | Builds and signs the `.wgt`, for the chosen build and `<access>` variant |
+| `.github/workflows/release-wgt.yml` | Builds both `.wgt` packages on GitHub and publishes them on a release |
 | `dev/` | A mock of the TV's APIs, the browser smoke test, the desktop journeys and the parity screen captures |
 | `docs/TEST-PROTOCOL.md` | How to run phases 0 and 1 on the TVs and decide gate G1 |
 | `docs/parity/` | Android TV UX parity: the Android UX reference, the parity matrix, platform limitations, the roadmap and the journeys (phases A and B) |
@@ -95,6 +96,45 @@ Both need Playwright with Chromium. `npm run smoke` also needs python3. It runs 
 and shows that the app runs, and that the instruments correctly classify a CORS refusal in a browser
 that enforces CORS. `npm run journeys` runs the viewer build through the parity journeys with the
 TV's key codes (docs/parity/04 §4.2.1). Neither proves anything about a TV.
+
+## Install a release (testers)
+
+Each [release](https://github.com/oaatiq/MotionTV-TizenOS/releases) has two packages, built by
+GitHub Actions (`.github/workflows/release-wgt.yml`):
+
+- `MotionTV-<version>.wgt`: MotionTV, the viewer build. Install this one.
+- `MotionTV-Probe-<version>.wgt`: the developer build, with the probe's test screens first.
+  It has the same application id, so it replaces MotionTV on the TV, and the other way round.
+
+The packages are signed with a Tizen certificate made for that build only. A Samsung TV installs an
+app only when it is signed with a Samsung certificate made for that TV, so the package has to be
+signed again for yours:
+
+- **With Apps2Samsung (Windows):** turn on Developer Mode on the TV (step 1 below), then use
+  Apps2Samsung's option to install your own `.wgt` and choose `MotionTV-<version>.wgt`. It makes the
+  certificate for your TV and signs the package.
+- **With Tizen Studio:** follow "Install on a TV" below, which builds and signs from the source.
+
+No provider details are in a release: add your playlist on the TV after installing.
+
+### Making a release
+
+Either push a tag:
+
+```bash
+git tag v0.2.0
+```
+
+```bash
+git push origin v0.2.0
+```
+
+or, in GitHub, open Actions › *Release .wgt* › *Run workflow* and give the version (`0.2.0`). The
+workflow runs the unit tests, packages both builds with the version in `config.xml`, checks that
+each `.wgt` is signed and holds no `config.local.json`, and publishes the release with
+`SHA256SUMS.txt`. A version with a suffix (`0.2.0-beta.1`) is published as a pre-release. A push to
+`main` that changes the app builds the packages too, without a release: they are on that run's
+page as an artifact for 30 days.
 
 ## Install on a TV
 

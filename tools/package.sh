@@ -19,6 +19,9 @@
 #   TIZEN_PROFILE   the security profile made in Tizen Studio's Certificate Manager, with a
 #                   Samsung certificate whose distributor certificate lists the TVs' DUIDs
 #                   (default: MotionTV)
+#   MOTIONTV_VERSION  the version written into config.xml, as x.y.z (default: config.xml's own)
+#   MOTIONTV_RELEASE  1 for a package to share (the release workflow sets it): refuses to run
+#                   when app/config.local.json exists, so no credentials can go into it
 #
 # app/config.local.json, if present, is packaged too: it pre-fills Setup on a first start and holds
 # your provider's credentials. Such a .wgt is for your own TVs only; do not share or commit it.
@@ -35,6 +38,18 @@ case "$FLAVOUR" in
   *) echo "Unknown MOTIONTV_FLAVOUR '$FLAVOUR': use viewer or developer" >&2; exit 2 ;;
 esac
 STAGE="$ROOT/dist/wgt-src"
+VERSION="${MOTIONTV_VERSION:-}"
+if [ -n "$VERSION" ]; then
+  # Tizen's version: x.y.z, x and y 0–255, z 0–65535.
+  if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}$' ||
+     [ "$(echo "$VERSION" | cut -d. -f1)" -gt 255 ] || [ "$(echo "$VERSION" | cut -d. -f2)" -gt 255 ] ||
+     [ "$(echo "$VERSION" | cut -d. -f3)" -gt 65535 ]; then
+    echo "MOTIONTV_VERSION '$VERSION' is not a Tizen version (x.y.z, x and y up to 255, z up to 65535)" >&2; exit 2
+  fi
+fi
+if [ "${MOTIONTV_RELEASE:-}" = 1 ] && [ -f "$ROOT/app/config.local.json" ]; then
+  echo "app/config.local.json exists: a package to share must not contain credentials. Move it away first." >&2; exit 2
+fi
 
 case "$VARIANT" in
   all)  ACCESS='<access origin="*" subdomains="true"/>' ; LABEL='all' ;;
@@ -53,13 +68,19 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/js" "$STAGE/css"
 
 # config.xml with the chosen <access> between the markers, and the build's name.
-node - "$ROOT/app/config.xml" "$STAGE/config.xml" "$ACCESS" "$APP_NAME" <<'EOF'
+node - "$ROOT/app/config.xml" "$STAGE/config.xml" "$ACCESS" "$APP_NAME" "$VERSION" <<'EOF'
 var fs = require('fs');
 var source = fs.readFileSync(process.argv[2], 'utf8');
 var marked = /<!--ACCESS-->[\s\S]*?<!--\/ACCESS-->/;
 if (!marked.test(source)) { console.error('config.xml has no <!--ACCESS--> markers'); process.exit(1); }
 var out = source.replace(marked, '<!--ACCESS-->' + (process.argv[4] ? '\n    ' + process.argv[4] + '\n    ' : '') + '<!--/ACCESS-->');
-fs.writeFileSync(process.argv[3], out.replace(/<name>[^<]*<\/name>/, '<name>' + process.argv[5] + '</name>'));
+out = out.replace(/<name>[^<]*<\/name>/, '<name>' + process.argv[5] + '</name>');
+if (process.argv[6]) {
+  var widget = /(<widget\b[^>]*?\sversion=")[^"]*(")/;
+  if (!widget.test(out)) { console.error('config.xml has no version on <widget>'); process.exit(1); }
+  out = out.replace(widget, '$1' + process.argv[6] + '$2');
+}
+fs.writeFileSync(process.argv[3], out);
 EOF
 
 sed "s#<title>[^<]*</title>#<title>$APP_NAME</title>#" "$ROOT/app/index.html" > "$STAGE/index.html"
@@ -71,6 +92,7 @@ COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then COMMIT="$COMMIT-modified"; fi
 BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 printf "window.MOTIONTV_BUILD = { access: '%s', builtAt: '%s', commit: '%s', flavour: '%s' };\n" "$LABEL" "$BUILT_AT" "$COMMIT" "$FLAVOUR" > "$STAGE/js/build-info.js"
+echo "Version $(node -e 'var m = /<widget\b[^>]*?\sversion="([^"]*)"/.exec(require("fs").readFileSync(process.argv[1], "utf8")); console.log(m ? m[1] : "?")' "$STAGE/config.xml")"
 
 if [ -f "$ROOT/app/config.local.json" ]; then
   cp "$ROOT/app/config.local.json" "$STAGE/"
