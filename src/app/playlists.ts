@@ -44,11 +44,26 @@ export interface SavedPlaylist {
   startChannelStableId: string | null;
 }
 
+/** Text sizes of Preferences › Text size, in percent of the normal one (SettingsRepository.TEXT_SIZES). */
+export var TEXT_SIZES = [100, 125, 150];
+
 interface Store {
   playlists: SavedPlaylist[];
   activePlaylistId: string | null;
   favoritesOnly: boolean;
   refreshIntervalHours: number;
+  /** Settings' PIN (Settings › Settings PIN); "" for none. Never written to a record. */
+  adminPin: string;
+  /** Preferences › When MotionTV opens: on the playlist's chosen channel rather than the last one watched. */
+  openOnChosenChannel: boolean;
+  /** Preferences › Text size: one of [TEXT_SIZES]. */
+  textSizePercent: number;
+  /** Preferences › What is on in the list: the guide's programme under each channel's name. */
+  programmeInList: boolean;
+  /** Preferences › Names in capitals: "POP MASRAHIYAT" shown as "Pop Masrahiyat". */
+  tidyNames: boolean;
+  /** Settings › Playlists: the viewer may put another saved playlist on from the channel list. */
+  viewerSwitching: boolean;
   /**
    * The last channel as the single-provider app kept it ("name#group"), until the first load of the
    * migrated playlist finds its channel (see takeLegacyLastChannel).
@@ -62,7 +77,12 @@ var listeners: (() => void)[] = [];
 var current: Store = read();
 
 function empty(): Store {
-  return { playlists: [], activePlaylistId: null, favoritesOnly: false, refreshIntervalHours: DEFAULT_REFRESH_HOURS, legacyLastChannelKey: null };
+  // Android's defaults (FluxSettings).
+  return {
+    playlists: [], activePlaylistId: null, favoritesOnly: false, refreshIntervalHours: DEFAULT_REFRESH_HOURS, adminPin: '',
+    openOnChosenChannel: false, textSizePercent: 100, programmeInList: true, tidyNames: true, viewerSwitching: false,
+    legacyLastChannelKey: null
+  };
 }
 
 function cleanPlaylist(p: any): SavedPlaylist | null {
@@ -99,6 +119,12 @@ function read(): Store {
     s.activePlaylistId = typeof stored.activePlaylistId === 'string' ? stored.activePlaylistId : null;
     s.favoritesOnly = stored.favoritesOnly === true;
     s.refreshIntervalHours = typeof stored.refreshIntervalHours === 'number' && stored.refreshIntervalHours > 0 ? stored.refreshIntervalHours : DEFAULT_REFRESH_HOURS;
+    s.adminPin = typeof stored.adminPin === 'string' ? stored.adminPin : '';
+    s.openOnChosenChannel = stored.openOnChosenChannel === true;
+    s.textSizePercent = TEXT_SIZES.indexOf(stored.textSizePercent) >= 0 ? stored.textSizePercent : 100;
+    s.programmeInList = stored.programmeInList !== false;
+    s.tidyNames = stored.tidyNames !== false;
+    s.viewerSwitching = stored.viewerSwitching === true;
     s.legacyLastChannelKey = typeof stored.legacyLastChannelKey === 'string' ? stored.legacyLastChannelKey : null;
     return s;
   } catch (e) {
@@ -258,6 +284,25 @@ export function setRefreshHours(hours: number): void {
   current.refreshIntervalHours = hours;
   store();
 }
+
+export function adminPin(): string { return current.adminPin; }
+export function openOnChosenChannel(): boolean { return current.openOnChosenChannel; }
+export function textSizePercent(): number { return current.textSizePercent; }
+export function programmeInList(): boolean { return current.programmeInList; }
+export function tidyNames(): boolean { return current.tidyNames; }
+export function viewerSwitching(): boolean { return current.viewerSwitching; }
+
+/** Settings › Settings PIN: digits only, up to 8 (the field keeps no others), or "" to take it away. */
+export function setAdminPin(pin: string): void {
+  current.adminPin = pin.replace(/^\s+|\s+$/g, '');
+  store();
+}
+
+export function setOpenOnChosenChannel(value: boolean): void { current.openOnChosenChannel = value; store(); }
+export function setTextSizePercent(value: number): void { if (TEXT_SIZES.indexOf(value) >= 0) { current.textSizePercent = value; store(); } }
+export function setProgrammeInList(value: boolean): void { current.programmeInList = value; store(); }
+export function setTidyNames(value: boolean): void { current.tidyNames = value; store(); }
+export function setViewerSwitching(value: boolean): void { current.viewerSwitching = value; store(); }
 
 // ---- words and checks (ui/Accounts.kt, AppViewModel.defaultName / sameLink) ----
 

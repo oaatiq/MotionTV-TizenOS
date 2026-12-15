@@ -79,23 +79,6 @@ html, body {
 
 .caption { position: absolute; left: 96px; top: 56px; font-size: 32px; padding: 16px 28px; background: rgba(10, 15, 24, 0.8); border-radius: 12px; }
 
-.channel-list { position: absolute; left: 0; top: 0; width: 820px; height: 1080px; background: rgba(8, 12, 20, 0.95); /* FluxPanel */ padding: 48px 0 0; box-sizing: border-box; }
-.list-title { font-size: 30px; color: #b7c2d0; padding: 0 56px 16px; }
-.channel { display: flex; align-items: center; font-size: 40px; padding: 14px 40px; margin: 4px 16px; border-radius: 12px; border: 3px solid transparent; }
-.channel .num { width: 110px; color: #8b97a6; }
-.channel .name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.channel .on { color: #3ddc84; margin-left: 16px; }
-.channel.focus { background: #2ec4f3; color: #00131c; border-color: #ffffff; }
-.channel.focus .num { color: #00131c; }
-.channel.focus .on { color: #00131c; }
-.list-hint { position: absolute; left: 56px; bottom: 40px; font-size: 26px; color: #8b97a6; }
-
-.banner { position: absolute; left: 96px; right: 96px; bottom: 64px; display: flex; align-items: center; background: rgba(10, 15, 24, 0.8); /* FluxScrim */ border-radius: 16px; padding: 28px 40px; }
-.banner .num { font-size: 72px; font-weight: bold; margin-right: 40px; color: #2ec4f3; }
-.banner .what { flex: 1; }
-.banner .name { font-size: 52px; font-weight: bold; }
-.banner .group { font-size: 28px; color: #b7c2d0; margin-top: 4px; }
-.banner .status { font-size: 26px; margin-top: 10px; color: #8b97a6; }
 
 /* FluxTV's WaitingDots: three dots, the light going round them every 1.8 s. Opacity and transform only,
    so that the TV's compositor animates them without redrawing the page. */
@@ -146,38 +129,153 @@ html, body {
 #calib { display: none; position: absolute; left: 72px; top: 56px; width: 420px; padding: 12px 20px; background: #000000;
   color: #ffffff; font-family: "Courier New", Courier, monospace; font-size: 52px; font-weight: bold; line-height: 1.1; pointer-events: none; }
 #calib.on { display: block; }
-.corner-notice { position: absolute; top: 56px; right: 72px; font-size: 32px; background: rgba(10, 15, 24, 0.8); border-radius: 24px; padding: 20px 36px; }
+.corner-notice { font-size: 32px; background: rgba(10, 15, 24, 0.8); border-radius: 24px; padding: 20px 36px; }
+.corner-notice.under { margin-top: 24px; }
 
-/* The channel list, laid out as Android MotionTV's (sizes from its 720p screen, times 1.5). */
-.mtv-list { position: absolute; left: 0; top: 0; width: 1686px; height: 1080px; background: rgba(8, 12, 20, 0.9); }
-.mtv-head { position: absolute; left: 96px; top: 52px; width: 1490px; height: 90px; white-space: nowrap; }
-.mtv-title { font-size: 57px; font-weight: bold; }
-.mtv-count { font-size: 38px; color: #b7c2d0; margin-left: 32px; }
-.mtv-clock { position: absolute; right: 0; top: 0; font-size: 66px; font-weight: bold; }
-.mtv-rail { position: absolute; left: 126px; top: 168px; width: 100px; text-align: center; }
-.mtv-tile { width: 100px; height: 100px; border-radius: 18px; background: #1e2a3a; border: 3px solid transparent; box-sizing: border-box; }
-.mtv-tile svg { width: 48px; height: 48px; margin-top: 23px; fill: #ffffff; }
-.mtv-tile.focus { background: #2ec4f3; border-color: #ffffff; }
+/* The channel list (ChannelListOverlay, Components.kt ChannelRow, CategoryRow, TagBadge), at 2 px per dp
+   and per sp: panel 844 dp; header, rail 80 dp, categories 250 dp, channels, More 344 dp; hint strip. A
+   focused control's 3 dp white border is drawn inside it, as Compose's is: an inset shadow, not a border. */
+.mtv-list { position: absolute; left: 0; top: 0; width: 1688px; height: 1080px; background: rgba(8, 12, 20, 0.95); /* FluxPanel */ }
+.mtv-head { position: absolute; left: 96px; top: 54px; width: 1496px; height: 80px; display: flex; align-items: flex-end; white-space: nowrap; }
+.mtv-head-main { flex: 1; min-width: 0; display: flex; align-items: flex-end; overflow: hidden; }
+.mtv-head-badge { margin: 0 24px 16px 0; }
+.mtv-title { flex: 0 1 auto; min-width: 0; font-size: 60px; font-weight: bold; line-height: 70px; overflow: hidden; text-overflow: ellipsis; }
+.mtv-count { flex: none; font-size: 40px; line-height: 47px; color: #b7c2d0; margin-left: 32px; padding-bottom: 8px; }
+.mtv-clock { flex: none; margin-left: 32px; font-size: 68px; font-weight: bold; line-height: 80px; }
+.mtv-body { position: absolute; left: 96px; top: 166px; width: 1496px; height: 779px; display: flex; }
+.mtv-foot { position: absolute; left: 96px; bottom: 54px; width: 1496px; }
+.mtv-foot-line { height: 2px; margin-bottom: 16px; background: rgba(255, 255, 255, 0.1); }
+.mtv-hints { font-size: 40px; line-height: 47px; color: #b7c2d0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.mtv-divider { flex: none; width: 4px; margin: 0 28px; background: rgba(255, 255, 255, 0.1); }
+
+.mtv-rail { flex: none; width: 160px; padding-top: 4px; text-align: center; }
+.mtv-tile { width: 100px; height: 100px; margin: 0 auto; border-radius: 24px; background: #1e2a3a; display: flex; align-items: center; justify-content: center; }
+.mtv-tile svg { display: block; width: 52px; height: 52px; fill: #b7c2d0; }
+.mtv-tile.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; }
 .mtv-tile.focus svg { fill: #00131c; }
-.mtv-tile-label { font-size: 30px; color: #b7c2d0; margin-top: 10px; }
-.mtv-cats { position: absolute; left: 285px; top: 165px; width: 500px; }
-.mtv-divider { position: absolute; left: 814px; top: 165px; width: 3px; height: 768px; background: rgba(255, 255, 255, 0.1); }
-.mtv-chans { position: absolute; left: 846px; top: 165px; width: 742px; }
-.mtv-row { display: flex; align-items: center; height: 90px; margin-bottom: 6px; padding: 0 30px; border-radius: 18px; box-sizing: border-box; font-size: 36px; }
-.mtv-chans .mtv-row { font-size: 40px; }
-.mtv-row .mtv-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mtv-row .mtv-n { color: #b7c2d0; margin-left: 20px; }
-.mtv-row.shown { background: #1e2a3a; font-weight: bold; }
-.mtv-row.focus { background: #2ec4f3; color: #00131c; border: 6px solid #ffffff; padding: 0 24px; } /* ChannelRow: 3 dp FluxFocus border on TV */
-.mtv-row.focus .mtv-n { color: #00131c; }
+.mtv-tile-label { font-size: 32px; color: #b7c2d0; margin-top: 12px; white-space: nowrap; }
+.mtv-tile-label.focus { color: #ffffff; font-weight: bold; }
+
+.mtv-cats { flex: none; width: 500px; margin-left: 28px; display: flex; flex-direction: column; }
+.mtv-search { flex: none; display: flex; align-items: center; height: 96px; padding: 0 36px; border-radius: 48px; background: #121a26; box-shadow: inset 0 0 0 6px #1e2a3a; font-size: 40px; white-space: nowrap; overflow: hidden; }
+.mtv-search.focus { box-shadow: inset 0 0 0 6px #ffffff; }
+.mtv-search-icon svg { display: block; width: 48px; height: 48px; margin-right: 20px; fill: #b7c2d0; }
+.mtv-search.focus .mtv-search-icon svg { fill: #ffffff; }
+.mtv-search-hint { color: #b7c2d0; }
+.mtv-search.focus .mtv-search-hint { color: #ffffff; }
+.mtv-search-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mtv-search input { flex: 1; min-width: 0; font-size: 40px; padding: 0; border: 0; outline: 0; background: transparent; color: #ffffff; font-family: inherit; }
+.mtv-kview { position: relative; height: 663px; margin-top: 20px; overflow: hidden; }
+.mtv-krows { position: absolute; left: 0; right: 0; }
+.mtv-krow { display: flex; align-items: center; height: 95px; padding: 0 28px; border-radius: 20px; box-sizing: border-box; font-size: 40px; line-height: 47px; white-space: nowrap; }
+.mtv-krow.shown { background: #1e2a3a; font-weight: bold; }
+.mtv-krow.focus { background: #2ec4f3; color: #00131c; font-weight: bold; box-shadow: inset 0 0 0 6px #ffffff; }
+.mtv-krow .mtv-badge { margin-right: 16px; }
+.mtv-kname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mtv-kcount { flex: none; margin-left: 20px; color: #b7c2d0; font-weight: normal; }
+.mtv-krow.focus .mtv-kcount { color: #00131c; }
+
+.mtv-chans { flex: 1; min-width: 0; position: relative; height: 779px; overflow: hidden; }
+.mtv-crows { position: absolute; left: 0; right: 0; }
+.mtv-crow { display: flex; align-items: center; height: 100px; padding: 0 32px 0 8px; border-radius: 20px; box-sizing: border-box; font-size: 44px; white-space: nowrap; }
+.mtv-crow.logo { height: 136px; }
+.mtv-crow.two { height: 142px; }
+.mtv-crow.current { background: #1e2a3a; }
+.mtv-crow.focus { background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; }
+.mtv-mark { flex: none; width: 32px; font-size: 28px; color: #2ec4f3; }
+.mtv-crow.focus .mtv-mark { color: #00131c; }
+.mtv-num { flex: none; width: 116px; font-weight: bold; }
+.mtv-logo { flex: none; display: block; }
+.mtv-logo-img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.mtv-logo.row { width: 88px; height: 88px; }
+.mtv-crow > .mtv-logo.row { margin-right: 24px; }
+.mtv-logo-col { flex: none; width: 88px; height: 106px; margin-right: 24px; }
+.mtv-pbar { display: block; height: 8px; margin-top: 10px; border-radius: 4px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.mtv-pbar i, .mtv-now-bar i, .mtv-bbar i { display: block; height: 100%; background: #2ec4f3; }
+.mtv-crow.focus .mtv-pbar { background: rgba(0, 19, 28, 0.25); }
+.mtv-crow.focus .mtv-pbar i { background: #00131c; }
+.mtv-badge { flex: none; display: inline-block; padding: 2px 12px; border-radius: 10px; background: rgba(11, 18, 32, 0.85); color: #ffffff; font-weight: bold; line-height: 1.17; white-space: nowrap; }
+.mtv-badge.b26 { font-size: 26px; }
+.mtv-badge.b32 { font-size: 32px; }
+.mtv-badge.b40 { font-size: 40px; }
+.focus .mtv-badge { background: rgba(0, 19, 28, 0.15); color: #00131c; }
+.mtv-crow .mtv-badge { margin-right: 20px; }
+.mtv-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mtv-cname { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 54px; }
+.mtv-cname.one { flex: 1; min-width: 0; line-height: 52px; }
+.mtv-prog { display: flex; align-items: center; margin-top: 4px; font-size: 36px; line-height: 46px; color: #b7c2d0; }
+.mtv-crow.focus .mtv-prog { color: #00131c; }
+.mtv-prog-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mtv-prog-left { flex: none; margin-left: 20px; }
+.mtv-more-chip { flex: none; display: flex; align-items: center; margin-left: 20px; padding: 8px 18px; border-radius: 28px; background: #00131c; }
+.mtv-more-arrow { font-size: 24px; color: #ffffff; margin-right: 10px; }
+.mtv-more-chip svg { display: block; width: 36px; height: 36px; fill: #ffffff; }
 /* ChannelRow: ★ 22 sp after the name, FluxWarning, on-accent when focused. */
-.mtv-star { margin-left: 24px; font-size: 44px; color: #ffc53d; }
-.mtv-row.focus .mtv-star { color: #00131c; }
-/* ChannelListOverlay: the empty category's words, muted, where the channels would be. */
-.mtv-empty-cat { padding: 24px 30px; font-size: 40px; color: rgba(255, 255, 255, 0.7); }
-.mtv-mark { width: 28px; font-size: 24px; }
-.mtv-num { width: 110px; font-weight: bold; }
-.mtv-hints { position: absolute; left: 96px; bottom: 52px; font-size: 38px; color: #b7c2d0; }
+.mtv-star { flex: none; margin-left: 24px; font-size: 44px; color: #ffc53d; }
+.mtv-crow.focus .mtv-star { color: #00131c; }
+/* ChannelListOverlay: the empty list's words, 20 sp muted, where the channels would be. */
+.mtv-empty-cat { font-size: 40px; line-height: 47px; color: #b7c2d0; }
+
+/* More (ChannelMore.kt): where the rail and the categories were, as wide, at the right of the channels. */
+.mtv-more { flex: none; width: 688px; height: 779px; display: flex; flex-direction: column; }
+.mtv-more-head { flex: none; display: flex; align-items: center; }
+.mtv-more-num { flex: none; margin-right: 24px; font-size: 52px; font-weight: bold; color: #2ec4f3; white-space: nowrap; }
+.mtv-logo.more { width: 128px; height: 128px; margin-right: 24px; }
+.mtv-more-name-row { flex: 1; min-width: 0; display: flex; align-items: center; }
+.mtv-more-name-row .mtv-badge { margin-right: 20px; }
+.mtv-more-name-box { flex: 0 1 auto; min-width: 0; height: 140px; display: flex; align-items: center; }
+.mtv-more-name, .mtv-bname { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-wrap: break-word; }
+.mtv-more-name { font-size: 56px; font-weight: bold; line-height: 70px; max-height: 140px; }
+.mtv-more-mid { flex: 1; min-height: 0; position: relative; margin-top: 28px; overflow: hidden; }
+.mtv-now-label { display: flex; align-items: center; font-size: 36px; font-weight: bold; color: #2ec4f3; }
+.mtv-now-label i { display: block; width: 24px; height: 24px; margin-right: 16px; border-radius: 12px; background: #ff5a5f; }
+.mtv-now-title { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; height: 186px; margin-top: 8px; font-size: 52px; font-weight: bold; line-height: 62px; }
+.mtv-now-bar { height: 20px; margin-top: 20px; border-radius: 10px; background: #1e2a3a; overflow: hidden; }
+.mtv-now-times { display: flex; justify-content: space-between; margin-top: 16px; font-size: 36px; color: #b7c2d0; white-space: nowrap; }
+.mtv-now-times b { color: #ffffff; }
+.mtv-now-line { height: 2px; margin-top: 28px; background: rgba(255, 255, 255, 0.1); }
+.mtv-next { display: flex; align-items: flex-start; height: 92px; margin-top: 20px; font-size: 36px; line-height: 46px; }
+.mtv-next-label { flex: none; margin-right: 20px; color: #b7c2d0; font-weight: bold; }
+.mtv-next-time { flex: none; margin-right: 20px; font-weight: bold; }
+.mtv-next-title { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mtv-gap-wrap { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; align-items: center; }
+.mtv-gap { flex: 1; display: flex; align-items: flex-start; padding: 32px; border-radius: 28px; background: #121a26; }
+.mtv-gap-sign { flex: none; margin-right: 28px; }
+.mtv-gap-sign svg { display: block; width: 80px; height: 80px; }
+.mtv-gap-text { flex: 1; min-width: 0; }
+.mtv-gap-heading { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 104px; font-size: 42px; font-weight: bold; line-height: 52px; }
+.mtv-gap-line { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; height: 138px; margin-top: 8px; font-size: 36px; line-height: 46px; color: #b7c2d0; }
+.mtv-gap .mtv-next { margin-top: 8px; }
+.mtv-watch-key { flex: none; display: flex; align-items: center; margin-top: 24px; }
+.mtv-ok-circle { width: 88px; height: 88px; margin-right: 24px; border-radius: 44px; background: #1e2a3a; box-shadow: inset 0 0 0 6px #2ec4f3; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: bold; }
+.mtv-watch-arrow { margin-right: 16px; font-size: 44px; color: #2ec4f3; }
+.mtv-watch-word { font-size: 44px; font-weight: bold; }
+
+/* The channel banner (Overlays.kt ChannelInfoBanner): bottom left, as wide as what it says. */
+.mtv-banner { position: absolute; left: 96px; bottom: 54px; max-width: 1728px; box-sizing: border-box; display: flex; align-items: center; padding: 40px 56px; border-radius: 32px; background: rgba(10, 15, 24, 0.8); /* FluxScrim */ }
+.mtv-bnum { flex: none; margin-right: 40px; font-size: 64px; font-weight: bold; color: #2ec4f3; }
+.mtv-logo.banner { width: 128px; height: 128px; margin-right: 40px; }
+.mtv-bwhat { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.mtv-bname-row { display: flex; align-items: center; }
+.mtv-bname-row .mtv-badge { margin-right: 24px; }
+.mtv-bname { min-width: 0; font-size: 68px; font-weight: bold; line-height: 80px; }
+.mtv-bcat-row { display: flex; align-items: center; }
+.mtv-bcat-row .mtv-badge { margin-right: 20px; }
+.mtv-bcat { min-width: 0; font-size: 44px; color: #b7c2d0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtv-bguide { margin-top: 20px; }
+.mtv-bline { display: flex; align-items: center; white-space: nowrap; }
+.mtv-blabel { flex: none; width: 144px; font-size: 44px; font-weight: bold; color: #b7c2d0; }
+.mtv-bline.now .mtv-blabel { color: #2ec4f3; }
+.mtv-btitle { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 48px; }
+.mtv-bline.now .mtv-btitle { font-weight: 600; }
+.mtv-btime { flex: none; margin-left: 32px; font-size: 44px; color: #b7c2d0; }
+.mtv-bbar { height: 8px; margin: 8px 0 12px 144px; border-radius: 4px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+.mtv-bstatus { margin-top: 10px; font-size: 26px; color: #8b97a6; }
+/* The top right corner (TopRightOverlay): the clock card with the banner, the connection's notice under it. */
+.mtv-topright { position: absolute; top: 54px; right: 96px; display: flex; flex-direction: column; align-items: flex-end; }
+.mtv-clock-card { display: flex; flex-direction: column; align-items: flex-end; padding: 28px 56px; border-radius: 32px; background: rgba(10, 15, 24, 0.8); white-space: nowrap; }
+.mtv-clock-time { font-size: 120px; font-weight: bold; line-height: 140px; }
+.mtv-clock-date { font-size: 44px; line-height: 52px; color: #b7c2d0; }
 
 /* Android MotionTV's overlays and screens below are drawn from its Compose code at 2 px per dp and per
    sp (a 1920 × 1080 TV at density 320, text size Normal); docs/parity/01 has the sources. */

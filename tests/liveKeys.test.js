@@ -13,7 +13,7 @@ var live = require('../build/app/live');
 page.fake(false);
 
 function channel(n, name, group) {
-  return { stableId: name + '#' + (group || 'News'), number: n, name: name, group: group || 'News', key: name + '#' + (group || 'News'), entry: { url: 'http://x/' + n, logo: null } };
+  return { stableId: name + '#' + (group || 'News'), number: n, name: name, group: group || 'News', key: name + '#' + (group || 'News'), entry: { url: 'http://x/' + n, logo: null, name: name, tvgId: null, tvgName: null, guideShiftMin: null } };
 }
 
 function setup(options) {
@@ -138,7 +138,7 @@ test('PRE-CH goes back to the channel watched before, and again to the one left;
     s.watch.bannerUntil = 0;
     press(s.watch, 'prech');
     assert.equal(on(s), 'One');
-    assert.match(s.watch.render(), /class="banner"/, 'nothing to go back to: the banner');
+    assert.match(s.watch.render(), /class="mtv-banner"/, 'nothing to go back to: the banner');
     press(s.watch, 'chup');
     page.advance(2000);
     assert.equal(on(s), 'Two');
@@ -153,15 +153,15 @@ test('Info and Guide show or hide the banner on the picture, and do nothing over
   var s = setup();
   try {
     page.advance(5000);
-    assert.doesNotMatch(s.watch.render(), /class="banner"/);
+    assert.doesNotMatch(s.watch.render(), /class="mtv-banner"/);
     press(s.watch, 'info');
-    assert.match(s.watch.render(), /class="banner"/);
+    assert.match(s.watch.render(), /class="mtv-banner"/);
     press(s.watch, 'guide');
-    assert.doesNotMatch(s.watch.render(), /class="banner"/);
+    assert.doesNotMatch(s.watch.render(), /class="mtv-banner"/);
     press(s.watch, 'ok');
     press(s.watch, 'info');
     assert.equal(s.watch.overlay, 'list');
-    assert.doesNotMatch(s.watch.render(), /class="banner"/);
+    assert.doesNotMatch(s.watch.render(), /class="mtv-banner"/);
   } finally { page.fake(false); }
 });
 
@@ -243,7 +243,7 @@ test('moving through the categories shows the focused one\'s channels once the f
     assert.equal(s.watch.shownCat, 2, 'the wait starts again at each step');
     page.advance(60);
     assert.equal(s.watch.shownCat, 4);
-    assert.match(s.watch.render(), /mtv-title">Films</);
+    assert.match(s.watch.render(), /mtv-title" dir="auto">Films</);
   } finally { page.fake(false); }
 });
 

@@ -248,7 +248,7 @@ async function main() {
     var before = await opened();
     await wait(5600);
     check((await opened()) > before && /\/live\/c1\.m3u8$/.test(await lastOpened()), 'TV starts by itself after 5 s, on the first channel');
-    check(/class="banner"/.test(await html()), 'with its banner');
+    check(/class="mtv-banner"/.test(await html()), 'with its banner');
     await shot('tizen-B05-banner.png');
 
     // ---- J-07, J-08: select and play, open and close the list ----
@@ -264,7 +264,7 @@ async function main() {
     await key('Enter', 400);
     before = await opened();
     await key('Enter', 600);
-    check((await opened()) === before && /class="banner"/.test(await html()), 'OK on the channel already on: the list closes, the banner shows, no retune');
+    check((await opened()) === before && /class="mtv-banner"/.test(await html()), 'OK on the channel already on: the list closes, the banner shows, no retune');
     await remote(KEY.back, 400);
     check(/mtv-list/.test(await html()), 'Back on the picture opens the list');
     await remote(KEY.chdown, 1200);
@@ -277,7 +277,7 @@ async function main() {
     await key('ArrowDown', 60);
     var early = await html();
     await wait(300);
-    check(/mtv-title">News</.test(early) && /mtv-title">Sport</.test(await html()), 'the focused category\'s channels show once the focus rests (140 ms)');
+    check(/mtv-title" dir="auto">News</.test(early) && /mtv-title" dir="auto">Sport</.test(await html()), 'the focused category\'s channels show once the focus rests (140 ms)');
     await key('ArrowRight', 300);
     await key('ArrowDown', 200);
     await key('ArrowDown', 200);
@@ -285,7 +285,7 @@ async function main() {
     await key('ArrowDown', 400);
     await key('ArrowUp', 400);
     await key('ArrowRight', 300);
-    check(/mtv-row focus"><span class="mtv-mark"><\/span><span class="mtv-num">6</.test(await html()), 'back in Sport, the focus is on the channel last focused there');
+    check(/mtv-crow two focus"><span class="mtv-mark"><\/span><span class="mtv-num">6</.test(await html()), 'back in Sport, the focus is on the channel last focused there');
     await key('ArrowLeft', 200);
     await key('ArrowLeft', 300);
     check(/mtv-tile focus/.test(await html()), '◀ ◀: Settings on the rail');
@@ -315,9 +315,9 @@ async function main() {
     check(!/c12\.m3u8$/.test(prev) && /c12\.m3u8$/.test(await lastOpened()), 'PRE-CH: the channel before, and back');
     await wait(4800);
     await remote(KEY.info, 300);
-    check(/class="banner"/.test(await html()), 'Info shows the banner');
+    check(/class="mtv-banner"/.test(await html()), 'Info shows the banner');
     await remote(KEY.guide, 300);
-    check(!/class="banner"/.test(await html()), 'Guide hides it');
+    check(!/class="mtv-banner"/.test(await html()), 'Guide hides it');
 
     // ---- OK held: Settings ----
     console.log('J-10  Settings from TV, and Back through it');
@@ -350,20 +350,22 @@ async function main() {
     console.log('J-12  Add and remove favorites');
     await key('Enter', 400);
     var name = await page.evaluate(function () {
-      var row = document.querySelector('.mtv-chans .mtv-row.focus .mtv-name') || document.querySelectorAll('.mtv-row.focus .mtv-name')[0];
+      var row = document.querySelector('.mtv-chans .mtv-crow.focus .mtv-cname');
       return row ? row.textContent : '';
     });
     var said = function (words) {
       return new RegExp('\u2068?' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\u2069? ' + words);
     };
     await holdOk(700);
-    check(await hasText(said('added to Favorites')) && /mtv-row focus[^]*?mtv-star">★</.test(await html()),
+    check(await hasText(said('added to Favorites')) && /mtv-crow two focus[^]*?mtv-star">★</.test(await html()),
       'OK held on a channel: ★ and "“name” added to Favorites"');
     await shot('tizen-C03-favorite.png');
     check(/mtv-list/.test(await html()), 'the list stays open');
     await key('ArrowLeft', 300);
     for (var u = 0; u < 6; u++) await key('ArrowUp', 80);
     await wait(300);
+    check(/mtv-search focus/.test(await html()), '▲ past the first category: the search field (Find a channel)');
+    await key('ArrowDown', 300);
     check(await hasText(/Favorites\s+1/), 'Favorites counts it');
     await key('ArrowRight', 300);
     await holdOk(700);
@@ -411,6 +413,63 @@ async function main() {
     before = await opened();
     await wait(5600);
     check((await opened()) > before && /\/panel\/live\/anna\/secret99\/101\.(m3u8|ts)$/.test(await lastOpened()), 'TV starts on the account\'s first channel');
+
+    // ---- Phase D: what is on in the list, More, the search field, the banner's Now and Next ----
+    console.log('UX-20..39  What is on, More, Find a channel, the banner (phase D)');
+    var rootHas = function (source, ms) {
+      return page.waitForFunction(function (p) { return new RegExp(p).test(document.getElementById('root').innerHTML); },
+        source, { timeout: ms || 15000, polling: 100 }).then(function () { return true; }, function () { return false; });
+    };
+    await key('Enter', 400);
+    check(await rootHas('mtv-prog-title" dir="auto">Cartoons show 1<'),
+      'the list: each channel on two lines, its name and what is on (the account\'s guide, read on the TV)');
+    check(/mtv-crow two focus[^]*?Cartoons[^]*?min left[^]*?mtv-more-chip/.test(await html()),
+      'the focused row: the programme, "N min left", and the ▶ (i) chip');
+    await shot('tizen-D01-list-programmes.png');
+    await key('ArrowRight', 400);
+    var more = await text();
+    check(/mtv-more"/.test(await html()) && /Now\s+Cartoons show 1/.test(more) && /min left/.test(more) && /Next\s+\d+:\d\d( [AP]M)?\s+Cartoons show 2/.test(more) && /OK\s+▶︎?\s*Watch/.test(more),
+      '▶: More, at the right of the channels: Now, its bar and times, Next, "OK ▶ Watch"');
+    check(await hasText(/OK: watch\s+•\s+Hold OK: favorite\s+•\s+▲ ▼: browse channels\s+•\s+◀ \/ Back: close/), 'More\'s hints');
+    await shot('tizen-D02-more-now-next.png');
+    await key('ArrowDown', 400);
+    check(await hasText(/Now\s+Puppets show 1/), '▼ in More: the next channel\'s, without tuning it');
+    await key('ArrowLeft', 400);
+    check(!/mtv-more"/.test(await html()) && /mtv-crow two focus[^]*?Puppets/.test(await html()), '◀: More closes, the focus stays on the channel');
+    await key('ArrowLeft', 300);
+    for (var up = 0; up < 6; up++) await key('ArrowUp', 80);
+    await wait(300);
+    check(/mtv-search focus/.test(await html()) && await hasText(/OK: type a name or number\s+•\s+▼: categories\s+•\s+Back: exit/),
+      '▲ past the first category: Find a channel, with its hints');
+    await key('Enter', 300);
+    check(await page.evaluate(function () { return document.activeElement && document.activeElement.id === 'mtv-search-input'; }), 'OK: the keyboard, in the field');
+    await page.keyboard.type('hit', { delay: 60 });
+    await wait(400);
+    check(await page.evaluate(function () { return document.activeElement && document.activeElement.id === 'mtv-search-input'; }) &&
+      /mtv-title" dir="auto">Find “hit”</.test(await html()) && /mtv-cname" dir="auto">Hits</.test(await html()),
+      'typing "hit": the found channels show as it is typed, the keyboard stays up');
+    await shot('tizen-D03-search-typing.png');
+    await key('Enter', 400);
+    check(/mtv-crow two focus[^]*?Hits/.test(await html()) && await hasText(/◀: search\s+•\s+Back: clear search/), 'Done: the focus on what was found');
+    await remote(KEY.back, 400);
+    check(/mtv-search focus/.test(await html()) && await hasText(/Find a channel/) && /mtv-title" dir="auto">All channels</.test(await html()),
+      'Back: the search cleared, the focus on the field, All channels again');
+    await key('ArrowDown', 300);
+    check(/mtv-krow focus"><span class="mtv-kname" dir="auto">Favorites</.test(await html()), '▼ from the field: the first category in sight, Favorites');
+    await key('ArrowDown', 400);
+    await key('ArrowRight', 300);
+    var cur = await page.evaluate(function () { var r = document.querySelector('.mtv-crow.focus .mtv-cname'); return r ? r.textContent : ''; });
+    before = await opened();
+    await key('Enter', 600);
+    check(!/mtv-list/.test(await html()), 'OK on the channel on: the list closes (' + cur + ')');
+    await page.waitForFunction(function () { return !document.querySelector('.mtv-banner'); }, null, { timeout: 9000 }).catch(function () {});
+    await remote(KEY.info, 400);
+    var banner = await text();
+    check(/class="mtv-banner"/.test(await html()) && /Now\s+Cartoons show 1/.test(banner) && /Next\s+Cartoons show 2/.test(banner) && /mtv-bbar/.test(await html()),
+      'Info: the banner with Now (and its bar) and Next; the clock card at the top right');
+    check(/mtv-clock-card/.test(await html()), 'the clock card shows with the banner');
+    await shot('tizen-D04-banner-now-next.png');
+    await remote(KEY.guide, 300);
 
     // ---- J-16, again: Saved playlists, Already saved, and switching back ----
     console.log('J-16  Saved playlists, Already saved, Use this playlist');
@@ -465,7 +524,15 @@ async function main() {
     check(await page.evaluate(function () { return window.__mock.exited; }), 'Back in the list leaves the app');
     await page.goto(BASE + '/index.html');
     await wait(1500);
-    check((await lastOpened()) === watched && /class="banner"/.test(await html()), 'opened again: TV on the same channel, with no key pressed');
+    check((await lastOpened()) === watched && /class="mtv-banner"/.test(await html()), 'opened again: TV on the same channel, with no key pressed');
+
+    console.log('UX-33  More with no TV guide');
+    await wait(5000);
+    await key('Enter', 400);
+    await key('ArrowRight', 400);
+    check(await hasText(/Programme information unavailable\s+This playlist has no TV guide\./) && await hasText(/OK\s+▶︎?\s*Watch/),
+      'a playlist with no guide: More says so in its card, and Watch');
+    await shot('tizen-D05-more-no-guide.png');
   } finally {
     await browser.close();
     server.close();

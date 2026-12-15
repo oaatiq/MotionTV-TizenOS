@@ -24,7 +24,18 @@ import { StepRun, HeldZapPace, stepFrom, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from
 import { BUSY_GRACE_MS } from '../core/recovery';
 import { otherVersion, Versioned } from '../core/channelVersions';
 import { Channel, LoadResult, loadForWatch, hasSource } from './sources';
-import { activePlaylist, setLastChannel, toggleFavorite, favoritesOnly, takeLegacyLastChannel } from './playlists';
+import { activePlaylist, playlistById, setLastChannel, toggleFavorite, favoritesOnly, takeLegacyLastChannel, programmeInList, tidyNames } from './playlists';
+import { guideUrlsOf } from './sources';
+import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
+import { NameShower, withoutSharedStart } from '../core/names';
+import { GuideReadiness, guideReadiness, moreGuideFor } from '../core/moreGuide';
+import { ChannelSearchIndex } from '../core/channelSearch';
+import { channelsText } from './words';
+import { timeText } from '../platform/timeFormat';
+import {
+  channelRow, categoryRow, searchField, morePanel, banner, clockCard, tagBadge, logoFailed, retryLogos,
+  CHANNEL_ROW_TWO_LINES, CHANNEL_ROW_LOGO, CHANNEL_ROW_PLAIN, CATEGORY_ROW, CHANNELS_HEIGHT, CATEGORIES_HEIGHT
+} from './listView';
 import { groupsOf } from '../core/lineup';
 import { PlaybackView } from './playback';
 import { problemIcon } from './icons';
@@ -39,6 +50,8 @@ export var HOLD_FOR_SETTINGS_MS = 2000;
 /** The ring shows only once OK has been held this long: a plain press never flashes it. */
 var HOLD_HINT_AFTER_MS = 400;
 var BANNER_MS = 4500; // FluxTV BANNER_MS
+/** The banner stays this long when it has the guide's Now / Next to read (AppViewModel.BANNER_WITH_GUIDE_MS). */
+var BANNER_WITH_GUIDE_MS = 7000;
 /** A typed channel number is watched this long after its last digit (AppViewModel.onDigit). */
 export var NUMBER_ENTRY_MS = 2500;
 var NUMBER_DIGITS = 4;
@@ -51,7 +64,6 @@ export var FIRST_LOAD_RETRY_MS = 15000;
 var FIRST_LOAD_RETRY_MAX_MS = 15 * 60000;
 /** A network that has only just come back is given this long before the next try. */
 var NETWORK_SETTLE_MS = 3000;
-var LIST_ROWS = 8;
 
 /** A category of the channel list: its name and its channels' places in the whole list. */
 /** [key]: BROWSE_FAVORITES, BROWSE_ALL or the group's own name, as Android keys its categories. */
@@ -63,6 +75,10 @@ interface ListPlace { category: string; key: string; }
 /** Keys of the two built-in categories at the top of the column (AppViewModel BROWSE_FAVORITES, BROWSE_ALL). */
 var BROWSE_FAVORITES = '\u0000favorites';
 var BROWSE_ALL = '\u0000all';
+/** What a search found, shown in place of a category (ChannelListOverlay SEARCH_KEY). */
+var SEARCH_KEY = '\u0000search';
+/** The longest search kept: longer than any channel name worth typing (SEARCH_MAX). */
+var SEARCH_MAX = 40;
 
 /**
  * OK held this long on a channel in the list toggles its favorite, on letting go (the system's
@@ -70,19 +86,9 @@ var BROWSE_ALL = '\u0000all';
  */
 var FAVORITE_HOLD_MS = 500;
 
-function clock(): string {
-  var d = new Date();
-  var two = function (n: number): string { return n < 10 ? '0' + n : String(n); };
-  return two(d.getHours()) + ':' + two(d.getMinutes());
-}
 
 // Material Design's "settings" icon (Apache 2.0), as MotionTV's rail shows it.
 export var GEAR = '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>';
-
-/** The first row to show of [count] so that [focus] is in view, a little below the top. */
-function windowTop(focus: number, count: number): number {
-  return Math.max(0, Math.min(focus - 3, count - LIST_ROWS));
-}
 
 /** A remote key and what it does, as Android MotionTV's KeyHint: "OK  Try again", "▲ ▼  Change channel". */
 function keyHint(key: string, label: string): string {
@@ -195,6 +201,27 @@ export class WatchScreen implements Screen {
   private catFocus = 0;
   private previewTimer: any = null;
   private place: ListPlace | null = null;
+  /** The search field's words, what they found, and whether that is what the list shows. */
+  private query = '';
+  private searchCat: Category = { key: SEARCH_KEY, name: '', members: [] };
+  private searchShown = false;
+  private searchIndex: ChannelSearchIndex | null = null;
+  /** In the categories' column: the search field has the focus, rather than a category. */
+  private onSearch = false;
+  /** The TV's keyboard is up on the search field. */
+  private typing = false;
+  /** More beside the channels; and whether the press of ◀ under way closed it. */
+  private moreOpen = false;
+  private moreClosedByPress = false;
+  /** How far the channels and the categories are scrolled, in px; the list the channels' is for. */
+  private chanScroll = 0;
+  private chanListKey = '';
+  private catScroll = 0;
+  private showers: { [key: string]: NameShower } = {};
+  private showerCount = 0;
+  private namesCache: { list: Category; count: number; names: string[] } | null = null;
+  /** A held key going too fast to read what is on: the banner without Now and Next. */
+  private bannerBrief = false;
   private numberEntry = '';
   private numberTimer: any = null;
   private transient = '';
@@ -241,7 +268,11 @@ export class WatchScreen implements Screen {
   private loadListeners: (() => void)[] = [];
   private stepListeners: ((step: string) => void)[] = [];
 
-  constructor(private hooks: LiveHooks) {}
+  constructor(private hooks: LiveHooks) {
+    var self = this;
+    // A guide that arrives redraws what shows it: the list's rows, More, the banner.
+    onGuideChange(function () { if (currentScreen() === self) refresh(); });
+  }
 
   /** The provider was changed: load again next time. */
   invalidate(): void {
@@ -259,6 +290,8 @@ export class WatchScreen implements Screen {
 
   /** What was worked out from the channel list, for a list that changed. */
   private forgetChannels(): void {
+    this.searchIndex = null;
+    this.namesCache = null;
     this.playedIndex = this.previousIndex = -1;
     this.notOn = [];
     this.versions = null;
@@ -351,6 +384,7 @@ export class WatchScreen implements Screen {
 
   /** The network is back: a first load that failed is tried again, after a moment for it to settle. */
   networkBack(): void {
+    setTimeout(function () { retryLogos(); refresh(); }, NETWORK_SETTLE_MS);
     if (!this.failed || this.loading) return;
     clearTimeout(this.retryTimer);
     var self = this;
@@ -490,7 +524,9 @@ export class WatchScreen implements Screen {
     if (this.overlay === 'list') {
       // The open list follows the channel on, as when it was opened.
       this.catFocus = this.shownCat = this.startCategory();
-      this.focusIn(this.shownCat);
+      this.chanListKey = '';
+      if (this.searchShown) this.showSearch();
+      else this.focusIn(this.categories[this.shownCat]);
     }
     this.loadMessage = fresh.message;
     records.info('Channel list refreshed in the background', { channels: this.channels.length });
@@ -522,9 +558,7 @@ export class WatchScreen implements Screen {
     var way = direction || (settings().preloadAfterPick ? this.lastDirection : 0);
     var next = way && this.channels.length > 1 ? this.channels[stepFrom(this.channels.length, index, way)] : null;
     this.pendingPlay = channel;
-    this.bannerUntil = now() + BANNER_MS;
-    clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(refresh, BANNER_MS + 50);
+    this.startBanner(false);
     drawNow();
     var self = this;
     afterPaint(function () {
@@ -545,12 +579,29 @@ export class WatchScreen implements Screen {
   }
 
   /** The banner, for its time (AppViewModel.showChannelInfo): only over the picture. */
-  private showBanner(): void {
+  private showBanner(brief?: boolean): void {
     if (this.overlay !== 'none') return;
+    this.startBanner(!!brief);
+    refresh();
+  }
+
+  /**
+   * The banner, for a while: longer when it has the guide's Now / Next to read. Whether it has them is
+   * asked when it would go, not when it comes (AppViewModel.showBanner): a guide can arrive meanwhile.
+   */
+  private startBanner(brief: boolean): void {
+    this.bannerBrief = brief;
     this.bannerUntil = now() + BANNER_MS;
     clearTimeout(this.bannerTimer);
-    this.bannerTimer = setTimeout(refresh, BANNER_MS + 50);
-    refresh();
+    var self = this;
+    this.bannerTimer = setTimeout(function () {
+      var channel = self.channels[self.currentIndex];
+      if (channel && now() < self.bannerUntil + 100 && currentGuide().nowAndNext(channel.entry, Date.now()) !== null) {
+        self.bannerUntil += BANNER_WITH_GUIDE_MS - BANNER_MS;
+        self.bannerTimer = setTimeout(refresh, BANNER_WITH_GUIDE_MS - BANNER_MS + 50);
+      }
+      refresh();
+    }, BANNER_MS + 50);
   }
 
   /** The banner shown, or hidden when it is (AppViewModel.toggleChannelInfo): only over the picture. */
@@ -566,11 +617,12 @@ export class WatchScreen implements Screen {
       this.pace.pressed(t);
       this.step(direction, false, t);
     } else if (this.pace.repeat(t)) {
-      this.step(direction, true, t);
+      // Too fast to read what is on: the banner leaves it out (channelStepHeld's fast).
+      this.step(direction, true, t, this.pace.fast(t));
     }
   }
 
-  private step(direction: number, held: boolean, t: number): void {
+  private step(direction: number, held: boolean, t: number, brief?: boolean): void {
     var next = stepFrom(this.channels.length, this.currentIndex, direction);
     if (!this.stepRun.step(t, held)) {
       this.tune(next, t, 'switch', direction);
@@ -582,7 +634,7 @@ export class WatchScreen implements Screen {
     this.becomeCurrent(next);
     this.closeOverlay();
     this.clearTransient();
-    this.showBanner();
+    this.showBanner(brief);
     clearTimeout(this.runTimer);
     var self = this;
     this.runTimer = setTimeout(function () { self.tune(self.currentIndex, t, 'switch-run', direction); }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
@@ -680,7 +732,6 @@ export class WatchScreen implements Screen {
 
   // ---- the channel list (ChannelListOverlay) ----
 
-  /** Categories in the order the provider lists them; channels with none share one. */
   /**
    * Favorites (always first, with its count, even at 0), All channels, then the playlist's groups in
    * the order they first appear; a channel with no group is in All channels only (ChannelListOverlay).
@@ -716,6 +767,16 @@ export class WatchScreen implements Screen {
     return -1;
   }
 
+  /** The channels the list shows: a category's, or what a search found. */
+  private shownList(): Category {
+    return this.searchShown ? this.searchCat : this.categories[this.shownCat];
+  }
+
+  /** Which list a channel was focused in (ListPlace.list): a category, or a search for its words. */
+  private listKeyOf(list: Category): string {
+    return list === this.searchCat ? SEARCH_KEY + '\u0000' + this.query : list.key;
+  }
+
   /**
    * The category the list opens on (UiState.browseStartKey): Favorites in favorites-only mode, if this
    * playlist has any; else the channel on's group; else All channels.
@@ -729,27 +790,86 @@ export class WatchScreen implements Screen {
   }
 
   /**
-   * The focus in category [c]'s channels: the channel last focused there while the list is open,
-   * else the channel on, if it is there, else the first.
+   * The focus in the channels of [list]: the channel last focused there while the list is open, else
+   * the channel on, if it is there, else the first. A list shown afresh starts with that channel at
+   * its top (LazyListState(firstVisibleItemIndex)).
    */
-  private focusIn(c: number): void {
-    var members = this.categories[c].members;
+  private focusIn(list: Category): void {
+    var members = list.members;
     var back = -1;
-    if (this.place && this.place.category === this.categories[c].key) {
+    if (this.place && this.place.category === this.listKeyOf(list)) {
       for (var i = 0; i < members.length; i++) if (this.channels[members[i]].key === this.place.key) back = i;
     }
     var on = members.indexOf(this.currentIndex);
     this.focus = back >= 0 ? back : on >= 0 ? on : 0;
+    var key = this.listKeyOf(list);
+    if (key !== this.chanListKey) {
+      this.chanListKey = key;
+      this.chanScroll = this.clampScroll(this.chanTop(on >= 0 ? on : 0), this.chanTotal());
+    }
     // A category only previewed, the focus still on the categories, focuses no channel.
-    if (this.column === 'channels') this.remember();
+    if (this.column === 'channels') {
+      this.remember();
+      this.chanIntoView(true);
+    }
   }
 
   /** The channel focused now is the place the list comes back to. */
   private remember(): void {
-    var members = this.categories[this.shownCat] ? this.categories[this.shownCat].members : [];
-    var index = members[this.focus];
-    if (index !== undefined) this.place = { category: this.categories[this.shownCat].key, key: this.channels[index].key };
+    var list = this.shownList();
+    var index = list ? list.members[this.focus] : undefined;
+    if (index !== undefined) this.place = { category: this.listKeyOf(list), key: this.channels[index].key };
   }
+
+  // ---- the lists' scrolling, as a LazyColumn's: the focused row brought into view, no further ----
+
+  /** The height of the channels' rows: all alike with the programme line; a logo makes a one-line row taller. */
+  private chanHeight(i: number): number {
+    if (programmeInList()) return CHANNEL_ROW_TWO_LINES;
+    var index = this.shownList().members[i];
+    var c = this.channels[index];
+    return c && c.entry.logo && !/^\s*$/.test(c.entry.logo) ? CHANNEL_ROW_LOGO : CHANNEL_ROW_PLAIN;
+  }
+
+  private chanTop(i: number): number {
+    if (programmeInList()) return i * CHANNEL_ROW_TWO_LINES;
+    var top = 0;
+    for (var k = 0; k < i; k++) top += this.chanHeight(k);
+    return top;
+  }
+
+  private chanTotal(): number {
+    return this.chanTop(this.shownList().members.length);
+  }
+
+  private clampScroll(scroll: number, total: number, view?: number): number {
+    return Math.max(0, Math.min(scroll, total - (view || CHANNELS_HEIGHT)));
+  }
+
+  /**
+   * The focused channel in view: scrolled no more than it takes. [jump]: coming back to the channels,
+   * a row out of sight altogether is put at the top, as scrollToItem does.
+   */
+  private chanIntoView(jump: boolean): void {
+    var top = this.chanTop(this.focus);
+    var h = this.chanHeight(this.focus);
+    var s = this.chanScroll;
+    if (jump && (top + h <= s || top >= s + CHANNELS_HEIGHT)) s = top;
+    else if (top < s) s = top;
+    else if (top + h > s + CHANNELS_HEIGHT) s = top + h - CHANNELS_HEIGHT;
+    this.chanScroll = this.clampScroll(s, this.chanTotal());
+  }
+
+  /** The focused category in view; [toTop]: put at the top, as coming back to the categories does. */
+  private catIntoView(toTop: boolean): void {
+    var top = this.catFocus * CATEGORY_ROW;
+    var s = this.catScroll;
+    if (toTop || top < s) s = top;
+    else if (top + CATEGORY_ROW > s + CATEGORIES_HEIGHT) s = top + CATEGORY_ROW - CATEGORIES_HEIGHT;
+    this.catScroll = this.clampScroll(s, this.categories.length * CATEGORY_ROW, CATEGORIES_HEIGHT);
+  }
+
+  // ---- opening, closing, moving between the columns ----
 
   private openList(): void {
     if (!this.channels.length) return;
@@ -759,8 +879,16 @@ export class WatchScreen implements Screen {
     this.bannerUntil = 0;
     this.place = null;
     this.listOkDownAt = 0;
+    this.query = '';
+    this.searchShown = false;
+    this.onSearch = false;
+    this.typing = false;
+    this.moreOpen = false;
+    this.chanListKey = '';
     this.catFocus = this.shownCat = this.startCategory();
-    this.focusIn(this.shownCat);
+    this.catScroll = 0;
+    this.catIntoView(true);
+    this.focusIn(this.categories[this.shownCat]);
     // A category the list opens on with no channels (Favorites) leaves the focus on the categories.
     if (!this.categories[this.shownCat].members.length) this.column = 'categories';
     refresh();
@@ -768,7 +896,9 @@ export class WatchScreen implements Screen {
 
   private leaveList(): void {
     clearTimeout(this.previewTimer);
+    this.stopTyping();
     this.place = null;
+    this.moreOpen = false;
   }
 
   /** The focused category's channels, once the focus has rested on it [CATEGORY_PREVIEW_MS]. */
@@ -776,9 +906,17 @@ export class WatchScreen implements Screen {
     clearTimeout(this.previewTimer);
     var self = this;
     this.previewTimer = setTimeout(function () {
-      if (self.overlay !== 'list' || self.column !== 'categories' || self.shownCat === self.catFocus) return;
-      self.shownCat = self.catFocus;
-      self.focusIn(self.shownCat);
+      if (self.overlay !== 'list' || self.column !== 'categories') return;
+      // The search field with words in it shows what they found; a category its channels.
+      if (self.onSearch) {
+        if (!self.query.replace(/\s+/g, '') || self.searchShown) return;
+        self.showSearch();
+      } else {
+        if (!self.searchShown && self.shownCat === self.catFocus) return;
+        self.searchShown = false;
+        self.shownCat = self.catFocus;
+        self.focusIn(self.categories[self.shownCat]);
+      }
       refresh();
     }, CATEGORY_PREVIEW_MS);
   }
@@ -786,13 +924,115 @@ export class WatchScreen implements Screen {
   /** OK or ▶ on a category: its channels, with the focus on them (openCategory). */
   private openCategory(c: number): void {
     clearTimeout(this.previewTimer);
+    this.searchShown = false;
     this.shownCat = c;
     this.column = 'channels';
-    this.focusIn(c);
+    this.focusIn(this.categories[c]);
   }
 
-  key(k: Key, phase: 'down' | 'up', repeat: boolean, t: number): boolean {
+  /** Into the channels from the categories' column (▶, or what a search found). */
+  private intoChannels(): void {
+    clearTimeout(this.previewTimer);
+    this.column = 'channels';
+    this.onSearch = false;
+    this.focusIn(this.shownList());
+  }
+
+  /** ◀ from the channels: the field when it is a search's channels, else the category shown. */
+  private toCategories(): void {
+    this.column = 'categories';
+    this.moreOpen = false;
+    if (this.searchShown) {
+      this.onSearch = true;
+    } else {
+      this.onSearch = false;
+      this.catFocus = this.shownCat;
+      this.catIntoView(true);
+    }
+  }
+
+  // ---- the search field (ChannelSearchField, ChannelSearch.kt) ----
+
+  /** The words typed changed: what they find is shown, or All channels once they are gone. */
+  private queryChanged(): void {
+    if (this.query.replace(/\s+/g, '')) {
+      this.showSearch();
+    } else if (this.searchShown) {
+      this.searchShown = false;
+      this.shownCat = Math.max(0, this.categoryAt(BROWSE_ALL));
+      this.catFocus = this.shownCat;
+      this.focusIn(this.categories[this.shownCat]);
+    }
+  }
+
+  private showSearch(): void {
+    if (!this.searchIndex) {
+      this.searchIndex = new ChannelSearchIndex(this.channels.map(function (c) { return c.name; }), this.channels.map(function (c) { return c.number; }));
+    }
+    this.searchCat = { key: SEARCH_KEY, name: 'Find “' + this.query.replace(/^\s+|\s+$/g, '') + '”', members: this.searchIndex.find(this.query) };
+    this.searchShown = true;
+    this.chanListKey = '';
+    this.focusIn(this.searchCat);
+  }
+
+  /** OK on the field: the TV's keyboard, to type a name or a number. */
+  private startTyping(): void {
+    if (this.searchIndex) this.searchIndex.prepare();
+    this.typing = true;
+    refresh();
+  }
+
+  /** The keyboard goes; what was typed stays in the field. */
+  private stopTyping(): void {
+    if (!this.typing) return;
+    this.typing = false;
+    var input = document.getElementById('mtv-search-input') as HTMLInputElement | null;
+    if (input) {
+      input.oninput = null;
+      input.blur();
+    }
+  }
+
+  /** While the keyboard is up: Done or OK shows what was found, Back puts the keyboard away, ▼ leaves the field. */
+  private typingKey(k: Key, phase: 'down' | 'up', repeat: boolean, e: KeyboardEvent): boolean {
+    if (phase !== 'down' || repeat) return k === 'ok' || k === 'done';
+    // Backspace, which a desktop keyboard's map gives as Back, deletes in the field.
+    if (k === 'back' && e && e.keyCode === 8) return false;
+    if (k === 'ok' || k === 'done') {
+      this.stopTyping();
+      // The keyboard's Search (onSubmit): to what was found.
+      if (this.query.replace(/\s+/g, '')) this.intoChannels();
+      refresh();
+      return true;
+    }
+    if (k === 'cancel' || k === 'back') { this.stopTyping(); refresh(); return true; }
+    if (k === 'down') { this.stopTyping(); this.fieldDown(); refresh(); return true; }
+    if (k === 'up') return true;
+    return false; // the field takes it
+  }
+
+  /** ▼ from the field: to the category under it, the first in sight. */
+  private fieldDown(): void {
+    this.onSearch = false;
+    this.catFocus = Math.min(this.categories.length - 1, Math.ceil(this.catScroll / CATEGORY_ROW));
+    this.previewSoon();
+  }
+
+  private searchTyped(): void {
+    var input = document.getElementById('mtv-search-input') as HTMLInputElement | null;
+    if (!input) return;
+    var value = input.value.substring(0, SEARCH_MAX);
+    if (value === this.query) return;
+    this.query = value;
+    this.queryChanged();
+    refresh();
+  }
+
+  // ---- the remote ----
+
+  key(k: Key, phase: 'down' | 'up', repeat: boolean, t: number, e?: KeyboardEvent): boolean {
     var first = phase === 'down' && !repeat;
+    if (this.overlay === 'list' && this.typing) return this.typingKey(k, phase, repeat, e as KeyboardEvent);
     // What the keys do whatever is open (MainActivity.handleRemoteKey, before the overlay's turn).
     switch (k) {
       case 'chup': case 'chdown':
@@ -810,6 +1050,15 @@ export class WatchScreen implements Screen {
     }
     var digit = digitOf(k);
     if (digit >= 0) {
+      // With the search field in focus, a digit goes into it (TvTextEntry), not to the number entry.
+      if (this.overlay === 'list' && this.column === 'categories' && this.onSearch) {
+        if (first && this.query.length < SEARCH_MAX) {
+          this.query += String(digit);
+          this.queryChanged();
+          refresh();
+        }
+        return true;
+      }
       if (first) this.onDigit(digit, t);
       return true;
     }
@@ -885,28 +1134,54 @@ export class WatchScreen implements Screen {
     return phase === 'down' || phase === 'up';
   }
 
-  // As MotionTV's channel list: ▲ ▼ move the focus and never tune; OK tunes; ◀ goes to the
-  // categories and on to Settings, ▶ back; moving through the categories shows each one's channels.
+  // As MotionTV's channel list (ChannelListOverlay.onPreviewKeyEvent): ▲ ▼ move the focus and never
+  // tune; OK tunes; ▶ on a channel shows More; ◀ closes More, else goes to the categories and on to
+  // Settings, ▶ back; moving through the categories shows each one's channels; Back closes More,
+  // then clears a search, then leaves the app.
   private listKey(k: Key, phase: 'down' | 'up', repeat: boolean, t: number): boolean {
     if (k === 'ok' && this.column === 'channels') return this.channelOk(phase, repeat, t);
     if (phase !== 'down') return true;
     var first = !repeat;
+    if (k === 'left' && first) this.moreClosedByPress = false;
     if (k === 'back') {
-      // As on Android: Back on the picture opened the list; Back here leaves the app, with no question.
-      if (first) {
+      if (!first) return true;
+      if (this.moreOpen) {
+        this.moreOpen = false;
+      } else if (this.query && (this.searchShown || (this.column === 'categories' && this.onSearch))) {
+        // Back clears a search first, and leaves the focus on the field to type another.
+        this.query = '';
+        this.queryChanged();
+        this.column = 'categories';
+        this.onSearch = true;
+      } else {
+        // As on Android: Back on the picture opened the list; Back here leaves the app, with no question.
         records.info('Leaving: Back in the channel list');
         getDeps().exit();
+        return true;
       }
+      refresh();
       return true;
     }
     var step = k === 'up' ? -1 : k === 'down' ? 1 : 0;
     if (this.column === 'rail') {
-      if (k === 'right') this.column = 'categories';
+      if (k === 'right') this.toCategoriesFromRail();
       else if (k === 'ok' && first) { this.hooks.openSettings(); return true; }
     } else if (this.column === 'categories') {
-      if (step) {
-        this.catFocus = Math.max(0, Math.min(this.categories.length - 1, this.catFocus + step));
-        this.previewSoon();
+      if (this.onSearch) {
+        if (k === 'down') this.fieldDown();
+        else if (k === 'left') { if (first) this.column = 'rail'; }
+        else if (k === 'right') { if (this.query.replace(/\s+/g, '')) { if (!this.searchShown) this.showSearch(); this.intoChannels(); } }
+        else if (k === 'ok' && first) { this.startTyping(); return true; }
+      } else if (step) {
+        if (step < 0 && this.catFocus === 0) {
+          // ▲ on the first category: the search field above it.
+          this.onSearch = true;
+          if (this.query.replace(/\s+/g, '')) this.previewSoon();
+        } else {
+          this.catFocus = Math.max(0, Math.min(this.categories.length - 1, this.catFocus + step));
+          this.catIntoView(false);
+          this.previewSoon();
+        }
       } else if (k === 'left') {
         // Only a fresh press goes on to Settings: a held ◀ that brought the focus here stops here.
         if (first) this.column = 'rail';
@@ -914,17 +1189,38 @@ export class WatchScreen implements Screen {
         this.openCategory(this.catFocus);
       }
     } else {
-      var members = this.categories[this.shownCat].members;
+      var members = this.shownList().members;
       if (step) {
         this.focus = Math.max(0, Math.min(members.length - 1, this.focus + step));
         this.remember();
+        this.chanIntoView(false);
       } else if (k === 'left') {
-        this.column = 'categories';
-        this.catFocus = this.shownCat;
+        if (this.moreOpen) {
+          // That press goes no further: held on, it does not run on into the categories.
+          this.moreOpen = false;
+          this.moreClosedByPress = true;
+        } else if (!this.moreClosedByPress) {
+          this.toCategories();
+        }
+      } else if (k === 'right') {
+        // More about the channel in focus; nothing changes what plays. A fresh press only.
+        if (first && !this.moreOpen && members.length) this.moreOpen = true;
       }
     }
     refresh();
     return true;
+  }
+
+  /** ▶ from the rail: the field when a search is shown, else the category shown, at the top of the column. */
+  private toCategoriesFromRail(): void {
+    this.column = 'categories';
+    if (this.searchShown) {
+      this.onSearch = true;
+    } else {
+      this.onSearch = false;
+      this.catFocus = this.shownCat;
+      this.catIntoView(true);
+    }
   }
 
   /**
@@ -953,7 +1249,7 @@ export class WatchScreen implements Screen {
     var since = this.listOkDownAt;
     this.listOkDownAt = 0;
     if (!since || this.overlay !== 'list' || this.column !== 'channels') return;
-    var members = this.categories[this.shownCat].members;
+    var members = this.shownList().members;
     var index = members[this.focus];
     if (index === undefined) return;
     if (t - since >= FAVORITE_HOLD_MS) {
@@ -980,23 +1276,27 @@ export class WatchScreen implements Screen {
     var channel = this.channels[index];
     var was = this.isFavorite(index);
     // The name set apart, so that an Arabic one does not carry the words after it to its side.
-    var name = '\u2068' + channel.name + '\u2069';
+    var name = '⁨' + channel.name + '⁩';
     toggleFavorite(this.playlistId, channel.stableId);
     var fav = this.categoryAt(BROWSE_FAVORITES);
     if (fav >= 0) this.categories[fav].members = this.favoriteMembers();
-    if (this.shownCat === fav && was) {
+    if (!this.searchShown && this.shownCat === fav && was) {
       var left = this.categories[fav].members.length;
       if (!left) {
         this.column = 'categories';
         this.catFocus = fav;
         this.place = null;
+        this.moreOpen = false;
       } else {
         this.focus = Math.min(this.focus, left - 1);
         this.remember();
+        this.chanIntoView(false);
       }
     }
     this.showTransient(was ? name + ' removed from Favorites' : name + ' added to Favorites');
   }
+
+  // ---- drawing ----
 
   render(): string {
     if (!this.channels.length) return this.noChannels();
@@ -1008,46 +1308,211 @@ export class WatchScreen implements Screen {
     var mine = view.channel === shownChannel && this.pendingPlay === null;
     var problem = mine && view.status === 'failed' ? view.problem : null;
     if (problem && shownChannel && watching) html += this.reconnecting(shownChannel, problem);
-    // Not twice: a retry and the reconnecting screen show the connection's reason themselves.
-    if (view.notice && this.overlay !== 'list' && !problem && !view.retry) html += '<div class="corner-notice">' + esc(view.notice) + '</div>';
-    if (shownChannel && watching && now() < this.bannerUntil && !problem) {
+    var showBanner = !!shownChannel && watching && now() < this.bannerUntil && !problem;
+    if (showBanner) {
       // The codec and the start time are the probe's measurements: the developer build's alone.
       var status = !developerBuild() ? '' : now() < this.soundNoteUntil ? this.soundNote : mine && (view.status === 'playing' || view.status === 'stalled') ? view.message : '';
-      html += '<div class="banner"><span class="num">' + shownChannel.number + '</span><div class="what"><div class="name">' + esc(shownChannel.name) + '</div>' +
-        '<div class="group">' + esc(shownChannel.group || '') + '</div>' + (status ? '<div class="status">' + esc(status) + '</div>' : '') + '</div></div>';
+      html += this.bannerOf(shownChannel as Channel, status);
+    }
+    // The top right corner (TopRightOverlay): the clock with the banner, and under it what is wrong
+    // with the connection. Not twice: a retry and the reconnecting screen show the reason themselves.
+    var notice = view.notice && this.overlay !== 'list' && !problem && !view.retry ? view.notice : '';
+    if (showBanner || notice) {
+      html += '<div class="mtv-topright">' + (showBanner ? clockCard(Date.now()) : '') +
+        (notice ? '<div class="corner-notice' + (showBanner ? ' under' : '') + '">' + esc(notice) + '</div>' : '') + '</div>';
     }
     if (this.overlay === 'number') html += this.numberOverlay();
     if (this.transient) html += '<div class="mtv-transient"><div class="mtv-transient-box">' + esc(this.transient) + '</div></div>';
     return html;
   }
 
-  /** The channel list: Settings on the rail, the categories, the shown category's channels. */
+  /** A shower of names for [heading], kept while it and the tidying stay the same. */
+  private showerFor(heading: string | null): NameShower {
+    var tidy = tidyNames();
+    var key = (heading === null ? '\u0000' : heading) + (tidy ? '\u0001' : '\u0002');
+    if (!this.showers[key]) {
+      // A handful are in use at a time: the shown category's, the categories', the banner's.
+      if (++this.showerCount > 64) { this.showers = {}; this.showerCount = 1; }
+      this.showers[key] = new NameShower(heading, tidy);
+    }
+    return this.showers[key];
+  }
+
+  /** The names [list] shows: under a category's own name, without the start they share with it. */
+  private namesOf(list: Category): string[] | null {
+    if (list.key === BROWSE_ALL || list.key === BROWSE_FAVORITES || list === this.searchCat) return null;
+    var c = this.namesCache;
+    if (c && c.list === list && c.count === list.members.length) return c.names;
+    var self = this;
+    var names = withoutSharedStart(list.members.map(function (i) { return self.channels[i].name; }), list.key);
+    this.namesCache = { list: list, count: list.members.length, names: names };
+    return names;
+  }
+
+  /** The guide's readiness for the playlist in use (guideReadiness), as More tells it. */
+  private readiness(): GuideReadiness {
+    var g = currentGuide();
+    var p = this.playlistId ? playlistById(this.playlistId) : null;
+    var hasSource = (!!p && !!p.guideUrl && !/^\s*$/.test(p.guideUrl)) || (!!this.playlistId && guideUrlsOf(this.playlistId).length > 0);
+    return guideReadiness(g.updatedAtMs, g.playlistId, this.playlistId, isGuideLoading(), guideProblem(), hasSource);
+  }
+
+  /** The channel banner (ChannelInfoBanner): the name without the label its category says; Now and Next unless brief. */
+  private bannerOf(channel: Channel, status: string): string {
+    var g = currentGuide();
+    var nowMs = Date.now();
+    var nn = this.bannerBrief ? null : g.nowAndNext(channel.entry, nowMs);
+    var group = channel.group && !/^\s*$/.test(channel.group) ? channel.group : null;
+    return banner({
+      number: channel.number,
+      name: this.showerFor(group).show(channel.name),
+      category: group ? this.showerFor(null).show(group) : null,
+      logo: channel.entry.logo,
+      now: nn ? nn.now : null,
+      next: nn ? nn.next : null,
+      nowMs: nowMs,
+      status: status
+    });
+  }
+
+  /** The words at the foot of the list, as Android's for each place the focus can be. */
+  private hints(): string {
+    if (this.column === 'channels') {
+      if (this.moreOpen) return 'OK: watch  •  Hold OK: favorite  •  ▲ ▼: browse channels  •  ◀ / Back: close';
+      if (this.searchShown) return 'OK: watch  •  Hold OK: favorite  •  ▶: more  •  ◀: search  •  Back: clear search';
+      return 'OK: watch  •  Hold OK: favorite  •  ▶: more  •  ◀: categories  •  Back: exit';
+    }
+    if (this.column === 'categories') {
+      if (this.onSearch) {
+        return this.query.replace(/\s+/g, '') ? '▶: found channels  •  ▼: categories  •  Back: clear search' : 'OK: type a name or number  •  ▼: categories  •  Back: exit';
+      }
+      return 'OK / ▶: open  •  ▲: find a channel  •  ◀: Settings  •  Back: exit';
+    }
+    // The rail's buttons are named under them: the hint need not list them again.
+    return 'OK: open Settings  •  ▶: categories  •  Back: exit';
+  }
+
+  /** The header: the shown list's name with its badge, how many channels, the time. */
+  private listHead(list: Category): string {
+    var title = list === this.searchCat ? { badge: null, text: list.name } : this.showerFor(null).show(list.name);
+    return '<div class="mtv-head-main">' + (title.badge !== null ? tagBadge(title.badge, 'b40 mtv-head-badge') : '') +
+      '<span class="mtv-title" dir="auto">' + esc(title.text) + '</span><span class="mtv-count">' + esc(channelsText(list.members.length)) + '</span></div>' +
+      '<span class="mtv-clock">' + esc(timeText(Date.now())) + '</span>';
+  }
+
+  /** The categories in sight, under the search field. */
+  private categoryRows(): string {
+    var shower = this.showerFor(null);
+    var first = Math.floor(this.catScroll / CATEGORY_ROW);
+    var html = '<div class="mtv-krows" style="top:' + (first * CATEGORY_ROW - this.catScroll) + 'px">';
+    for (var c = first; c < this.categories.length && c * CATEGORY_ROW < this.catScroll + CATEGORIES_HEIGHT; c++) {
+      var cat = this.categories[c];
+      html += categoryRow(shower.show(cat.name), cat.members.length, !this.searchShown && c === this.shownCat,
+        this.column === 'categories' && !this.onSearch && c === this.catFocus);
+    }
+    return html + '</div>';
+  }
+
+  /** The shown list's channels in sight, or the words for a list with none. */
+  private channelRows(list: Category): string {
+    var n = list.members.length;
+    if (!n) {
+      var q = this.query.replace(/^\s+|\s+$/g, '');
+      var words = list.key === BROWSE_FAVORITES ? 'No favorite channels yet.'
+        : list === this.searchCat ? 'No channel matches “' + q + '”.' : 'No channels.';
+      return '<div class="mtv-empty-cat">' + esc(words) + '</div>';
+    }
+    var names = this.namesOf(list);
+    var shower = this.showerFor(list === this.searchCat || list.key === BROWSE_ALL || list.key === BROWSE_FAVORITES ? null : list.key);
+    var two = programmeInList();
+    var g = currentGuide();
+    var nowMs = two && g.channelCount > 0 ? Date.now() : 0;
+    // The first row in sight, and where it starts.
+    var first = 0;
+    var top = 0;
+    if (two) {
+      first = Math.floor(this.chanScroll / CHANNEL_ROW_TWO_LINES);
+      top = first * CHANNEL_ROW_TWO_LINES;
+    } else {
+      while (first < n - 1 && top + this.chanHeight(first) <= this.chanScroll) top += this.chanHeight(first++);
+    }
+    var html = '<div class="mtv-crows" style="top:' + (top - this.chanScroll) + 'px">';
+    var focusedHere = this.column === 'channels';
+    for (var i = first; i < n && top < this.chanScroll + CHANNELS_HEIGHT; i++) {
+      var index = list.members[i];
+      var c = this.channels[index];
+      var nn = nowMs ? g.nowAndNext(c.entry, nowMs) : null;
+      html += channelRow({
+        number: c.number,
+        name: shower.show(names ? names[i] : c.name),
+        logo: c.entry.logo,
+        current: index === this.currentIndex,
+        favorite: this.isFavorite(index),
+        focused: focusedHere && i === this.focus,
+        twoLines: two,
+        programme: nn ? nn.now : null,
+        nowMs: nowMs,
+        moreHint: !this.moreOpen
+      });
+      top += this.chanHeight(i);
+    }
+    return html + '</div>';
+  }
+
+  /** More, for the channel in focus (ChannelMorePanel). */
+  private moreOf(list: Category): string {
+    var index = list.members[this.focus];
+    var c = this.channels[index];
+    if (!c) return '';
+    var readiness = this.readiness();
+    var g = currentGuide();
+    var nowMs = Date.now();
+    var nn = readiness === 'READY' ? g.nowAndNext(c.entry, nowMs) : null;
+    var found = readiness === 'READY' && (nn !== null || g.programmesFor(c.entry) !== null);
+    var group = c.group && !/^\s*$/.test(c.group) ? c.group : null;
+    return morePanel({ number: c.number, name: this.showerFor(group).show(c.name), logo: c.entry.logo, more: moreGuideFor(readiness, found, nn), nowMs: nowMs });
+  }
+
+  /**
+   * The channel list (ChannelListOverlay): the header; the rail, the search field and the categories,
+   * or, with More open, More at the right of the channels; the hint strip at the foot.
+   */
   private list(): string {
-    var cat = this.categories[this.shownCat];
-    var n = cat.members.length;
-    var html = '<div class="mtv-list"><div class="mtv-head"><span class="mtv-title">' + esc(cat.name) + '</span><span class="mtv-count">' +
-      n + (n === 1 ? ' channel' : ' channels') + '</span><span class="mtv-clock">' + clock() + '</span></div>';
-    html += '<div class="mtv-rail"><div class="mtv-tile' + (this.column === 'rail' ? ' focus' : '') + '">' + GEAR + '</div><div class="mtv-tile-label">Settings</div></div>';
-    html += '<div class="mtv-cats">';
-    var ct = windowTop(this.catFocus, this.categories.length);
-    for (var c = ct; c < Math.min(this.categories.length, ct + LIST_ROWS); c++) {
-      var focusedCat = this.column === 'categories' && c === this.catFocus;
-      html += '<div class="mtv-row' + (focusedCat ? ' focus' : c === this.shownCat ? ' shown' : '') + '"><span class="mtv-name">' + esc(this.categories[c].name) +
-        '</span><span class="mtv-n">' + this.categories[c].members.length + '</span></div>';
+    var list = this.shownList();
+    var more = this.moreOpen && this.column === 'channels' && list.members.length > 0;
+    if (this.moreOpen && !more) this.moreOpen = false;
+    var html = '<div class="mtv-list"><div class="mtv-head" id="mtv-head">' + this.listHead(list) + '</div><div class="mtv-body">';
+    var chans = '<div class="mtv-chans" id="mtv-chans">' + this.channelRows(list) + '</div>';
+    var divider = '<div class="mtv-divider"></div>';
+    if (more) {
+      html += chans + divider + this.moreOf(list);
+    } else {
+      html += '<div class="mtv-rail"><div class="mtv-tile' + (this.column === 'rail' ? ' focus' : '') + '">' + GEAR + '</div>' +
+        '<div class="mtv-tile-label' + (this.column === 'rail' ? ' focus' : '') + '">Settings</div></div>' +
+        '<div class="mtv-cats">' + searchField(this.query, this.column === 'categories' && this.onSearch, this.typing) +
+        '<div class="mtv-kview" id="mtv-kview">' + this.categoryRows() + '</div></div>' + divider + chans;
     }
-    html += '</div><div class="mtv-divider"></div><div class="mtv-chans">';
-    var top = windowTop(this.focus, n);
-    for (var i = top; i < Math.min(n, top + LIST_ROWS); i++) {
-      var index = cat.members[i];
-      html += '<div class="mtv-row' + (this.column === 'channels' && i === this.focus ? ' focus' : '') + '"><span class="mtv-mark">' + (index === this.currentIndex ? '▸' : '') +
-        '</span><span class="mtv-num">' + this.channels[index].number + '</span><span class="mtv-name">' + esc(this.channels[index].name) + '</span>' +
-        (this.isFavorite(index) ? '<span class="mtv-star">★</span>' : '') + '</div>';
-    }
-    // A category with nothing in it (ChannelListOverlay's empty texts; search comes with phase D).
-    if (!n) html += '<div class="mtv-empty-cat">' + (cat.key === BROWSE_FAVORITES ? 'No favorite channels yet.' : 'No channels.') + '</div>';
-    var hints = this.column === 'channels' ? 'OK: watch • ◀: categories • Back: leave'
-      : this.column === 'categories' ? 'OK: open • ◀: settings • Back: leave' : 'OK: settings • ▶: categories • Back: leave';
-    return html + '</div><div class="mtv-hints">' + hints + '</div></div>';
+    return html + '</div><div class="mtv-foot"><div class="mtv-foot-line"></div><div class="mtv-hints" id="mtv-hints">' + esc(this.hints()) + '</div></div></div>';
+  }
+
+  /**
+   * While the TV's keyboard is up, the page is not drawn again around the field: that would take the
+   * keyboard away at each letter. What the letters change is put in place instead.
+   */
+  drawInPlace(): boolean {
+    if (this.overlay !== 'list' || !this.typing) return false;
+    var input = document.getElementById('mtv-search-input');
+    var head = document.getElementById('mtv-head');
+    var kview = document.getElementById('mtv-kview');
+    var chans = document.getElementById('mtv-chans');
+    var hints = document.getElementById('mtv-hints');
+    if (!input || !head || !kview || !chans || !hints) return false;
+    var list = this.shownList();
+    head.innerHTML = this.listHead(list);
+    kview.innerHTML = this.categoryRows();
+    chans.innerHTML = this.channelRows(list);
+    hints.textContent = this.hints();
+    return true;
   }
 
   /** The number typed, and the channel it is, or that there is none (NumberEntryOverlay). */
@@ -1161,6 +1626,17 @@ export class WatchScreen implements Screen {
     setBusy(on, retry ? retry.message : on && !starting ? view.busyText : '', retry ? problemIcon(retry.problem) : '');
     this.noteNotOn(view);
     this.watchLogos();
+    if (this.overlay === 'list' && this.typing) {
+      var input = document.getElementById('mtv-search-input') as HTMLInputElement | null;
+      if (input) {
+        var self = this;
+        input.oninput = function () { self.searchTyped(); };
+        if (document.activeElement !== input) {
+          input.focus();
+          try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { /* not a text input */ }
+        }
+      }
+    }
   }
 
   /** Whether [channel]'s picture has been waited for [BUSY_GRACE_MS]; counted afresh for each channel. */
@@ -1191,6 +1667,19 @@ export class WatchScreen implements Screen {
 
   /** A logo that does not load is taken away, and left out from then on. */
   private watchLogos(): void {
+    // The list's, the banner's and More's keep their place, empty, as Android's NetworkImage does.
+    var kept = rootElement().querySelectorAll('img.mtv-logo-img');
+    for (var k = 0; k < kept.length; k++) {
+      var keptImg = kept[k] as HTMLImageElement;
+      var hide = function (el: HTMLImageElement) {
+        return function () {
+          logoFailed(el.getAttribute('src') || '');
+          if (el.parentNode) el.parentNode.removeChild(el);
+        };
+      }(keptImg);
+      if (keptImg.complete && keptImg.naturalWidth === 0 && keptImg.getAttribute('src')) hide();
+      else keptImg.onerror = hide;
+    }
     var logos = rootElement().querySelectorAll('img.rc-logo');
     for (var i = 0; i < logos.length; i++) {
       var img = logos[i] as HTMLImageElement;

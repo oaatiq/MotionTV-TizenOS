@@ -81,7 +81,7 @@ async function main() {
     await shot('tizen-03-channel-list.png');
     var boxes = await page.evaluate(function () {
       return ['.mtv-list', '.mtv-title', '.mtv-count', '.mtv-clock', '.mtv-rail', '.mtv-cats', '.mtv-chans',
-        '.mtv-cats .mtv-row', '.mtv-chans .mtv-row', '.mtv-row.focus', '.mtv-num', '.mtv-hints', '.banner'].map(function (sel) {
+        '.mtv-tile', '.mtv-search', '.mtv-krow', '.mtv-crow', '.mtv-crow.focus', '.mtv-num', '.mtv-cname', '.mtv-hints', '.mtv-banner', '.mtv-clock-card'].map(function (sel) {
         var e = document.querySelector(sel);
         if (!e) return { sel: sel, missing: true };
         var r = e.getBoundingClientRect();

@@ -20,6 +20,11 @@ export interface Screen {
   leave?(): void;
   /** After the HTML is in place (to focus an input). */
   after?(): void;
+  /**
+   * Instead of a redraw: puts what changed in place itself, and says so, while the page must stay as
+   * it is (a text field the TV's keyboard is typing in would lose the keyboard).
+   */
+  drawInPlace?(): boolean;
 }
 
 export interface Deps {
@@ -46,8 +51,10 @@ export function show(next: Screen): void {
 
 function draw(): void {
   pending = false;
-  root.className = current.transparent ? 'see-through' : '';
-  root.innerHTML = current.render();
+  if (!(current.drawInPlace && current.drawInPlace())) {
+    root.className = current.transparent ? 'see-through' : '';
+    root.innerHTML = current.render();
+  }
   if (current.after) current.after();
   if (gateOnDraw) {
     gateOnDraw = false;
