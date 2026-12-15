@@ -25,7 +25,9 @@ var OUT = path.resolve(process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 
 var BASE = 'http://127.0.0.1:' + PORT;
 
 // Twelve channels in three categories, numbered by their place (1 to 12), so that "1" "2" is a channel.
-var GROUPS = [['News', ['Channel One', 'Channel Two', 'News 24']], ['Sport', ['Sport A', 'Sport B', 'Sport C', 'Sport D']],
+// Channel 3's name is longer than its row: it slides once the row is rested on (UX-33).
+var LONG_NAME = 'News 24 Live: the election night results from every region of the country';
+var GROUPS = [['News', ['Channel One', 'Channel Two', LONG_NAME]], ['Sport', ['Sport A', 'Sport B', 'Sport C', 'Sport D']],
   ['Films', ['Film One', 'Film Two', 'Film Three', 'Film Four', 'Film Five']]];
 var PLAYLIST = '#EXTM3U\n';
 var n = 0;
@@ -298,6 +300,29 @@ async function main() {
     before = await opened();
     for (var i = 0; i < 2; i++) await key('ArrowDown', 120);
     check((await opened()) === before, 'moving the focus tunes nothing');
+    // UX-33: a name cut by its row keeps its "…" while the focus passes, then slides once rested on.
+    var slideOf = function () {
+      return page.evaluate(function () {
+        var box = document.querySelector('.mtv-crow.focus .mtv-cname');
+        if (!box) return null;
+        var run = box.querySelector('.mtv-slide-run');
+        var first = run ? run.querySelector('.mtv-slide-text') : null;
+        return {
+          sliding: box.classList.contains('mtv-slide'), cut: box.scrollWidth > box.clientWidth,
+          ellipsis: getComputedStyle(box).textOverflow, at: first ? first.getBoundingClientRect().left - box.getBoundingClientRect().left : null,
+          end: !!box.querySelector('.mtv-slide-fade.end'), others: document.querySelectorAll('.mtv-slide').length
+        };
+      });
+    };
+    var still = await slideOf();
+    check(!!still && still.cut && !still.sliding && still.ellipsis === 'ellipsis', 'UX-33: the focused row\'s long name ends in "…" while the focus has just come');
+    await wait(1300);
+    var s1 = await slideOf();
+    await wait(600);
+    var s2 = await slideOf();
+    check(!!s1 && s1.sliding && s1.end && s1.others === 1 && s2.at !== null && s1.at !== null && s2.at < s1.at - 20 && s2.at > s1.at - 80,
+      'UX-33: rested on for a second, it slides leftwards at 40 dp a second, its end faded; one row only (' + (s1 && s1.at) + ' → ' + (s2 && s2.at) + ' px)');
+    await shot('tizen-D19-name-slides.png');
     await key('Enter', 600);
     check(/\/live\/c3\.m3u8$/.test(await lastOpened()) && !/mtv-list/.test(await html()), 'OK tunes the focused channel; the list closes');
     await key('Enter', 400);
@@ -583,7 +608,8 @@ async function main() {
         source, { timeout: ms || 15000, polling: 100 }).then(function () { return true; }, function () { return false; });
     };
     await key('Enter', 400);
-    check(await rootHas('mtv-prog-title" dir="auto">Cartoons show 1<'),
+    // The focused row's programme, cut by the ▶ (i) chip beside it, slides once rested on (UX-33).
+    check(await rootHas('(mtv-prog-title" dir="auto"|mtv-slide-text")>Cartoons show 1<') && await rootHas('mtv-prog-title" dir="auto">Puppets show 1<'),
       'the list: each channel on two lines, its name and what is on (the account\'s guide, read on the TV)');
     check(/mtv-crow two focus[^]*?Cartoons[^]*?min left[^]*?mtv-more-chip/.test(await html()),
       'the focused row: the programme, "N min left", and the ▶ (i) chip');
@@ -750,7 +776,7 @@ async function main() {
     await wait(1500);
     check((await lastOpened()) === watched && /class="mtv-banner"/.test(await html()), 'opened again: TV on the same channel, with no key pressed');
 
-    console.log('UX-33  More with no TV guide');
+    console.log('UX-39  More with no TV guide');
     await wait(5000);
     await key('Enter', 400);
     await key('ArrowRight', 400);

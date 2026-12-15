@@ -46,7 +46,7 @@ Abbreviations in the Android source column: `MA` `MainActivity.kt`, `VM` `ui/App
 | EASY picture with banner, clock card, notices, reconnecting | picture, banner with Now and Next, clock card, notices, reconnecting, no-channels hint | PARTIAL |
 | EASY › CHANNEL_LIST (rail, search, categories, channels, More) | rail (Settings, and Playlists when Settings allows it; no Movies or Series, D-05), Find a channel, categories, channels, More | NOT TESTED |
 | EASY › NUMBER_ENTRY | number entry | PARTIAL (no name badge) |
-| EASY › PLAYLISTS chooser | none | NOT IMPLEMENTED |
+| EASY › PLAYLISTS chooser | Playlists over the picture, from the rail when Settings lets viewers switch playlists (tizen-D18) | NOT TESTED |
 | ADMIN: PIN gate, MotionTV Settings menu and its 10 sections | PIN gate; menu with Playlists, Channels & favorites, Preferences (and its start-channel page), Diagnostics, Updates; Back to TV, Exit MotionTV | PARTIAL |
 | — | probe *Phase 0/1 tests*, *Setup*, *Results and export*, *Device inventory*, *Diagnostic log* | developer build only (D-07); the viewer build has none |
 | LIBRARY (Movies / Series) | none | out of scope (LIM-11) |
@@ -89,13 +89,13 @@ Abbreviations in the Android source column: `MA` `MainActivity.kt`, `VM` `ui/App
 | UX-30 | Favorite star | CO | ★ 22 sp `#FFC53D` | — | live `list`, app.css | = Android | ★ after the name, in the warning colour (phase C) | NOT TESTED | DJ J-12 (tizen-C03) | — |
 | UX-31 | Playing channel mark | CO | ▶ 14 sp, row `#1E2A3A` when not focused | A-08 | css `.mtv-mark`, `.mtv-crow.current` | = Android | ▶ 28 px in the accent, the row `#1E2A3A` when not focused | NOT TESTED | SC | — |
 | UX-32 | Focus indicator | CO, theme | accent fill + 3 dp [6 px] white outline everywhere | A-08, A-09 | css | = Android | list rows and Settings rows: accent fill and a 6 px (3 dp) white border; the probe's menus are the developer build's | NOT TESTED | SC | — |
-| UX-33 | Cut names slide | CO `slidesWhenCut` | focused row marquee | — | — | = Android | ellipsis | NOT IMPLEMENTED | TV | — |
+| UX-33 | Cut names slide | CO `slidesWhenCut` | focused row marquee | — | `src/app/slide.ts`, `src/app/listView.ts` `channelRow` | = Android | the focused row's name, and its programme on two-line rows, keep their "…" until the row has been rested on for 1 s, then slide at 80 px (40 dp) a second, the beginning coming round 96 px (48 dp) after the end, three times with 2 s between, then rest at the beginning; 48 px (24 dp) fades at the edges, at most a third of the line; text whose first letter is Arabic or Hebrew starts at the right and slides from there; a line that fits stays still; one row at a time (tizen-D19). The fades are painted in the focused row's colour where Android takes the letters away: on the row's plain background they look the same | NOT TESTED | UT, DJ J-07 | — |
 | UX-34 | More chip on focused row | CO `MoreKeyHint` | ▶ + info icon | — | `src/app/listView.ts` | = Android | ▶ and the info icon on the focused row | NOT TESTED | SC, DJ | — |
 | UX-35 | Hint strip texts | CL | exact strings (§1.5.5) | A-08* | live | = Android | Android's strings for each place the focus can be (channels, More, a search, the categories, the search field, the rail) | NOT TESTED | SC, DJ | — |
 | UX-36 | Empty-category texts | CL | four texts (§1.5.1 J) | — | live `list` | = Android | three of the four: "No favorite channels yet.", "No channels.", "No channel matches “…”." "Looking for “…”…" never shows: the search runs at once, on the one thread | PARTIAL | UT, DJ | — |
 | UX-37 | Search field | `ui/easymode/ChannelSearch.kt`, CL | "Find a channel" above the categories | — | live, `src/core/channelSearch.ts` | = Android | "Find a channel" above the categories, typed with the TV's keyboard; found channels by name or number (tizen-D03). A remote has no letter keys, so a letter never starts a search | NOT TESTED | UT, DJ UX-20..39 | LIM-03 |
 | UX-38 | More panel | CM | §1.6 | R-12 | live, `src/app/listView.ts` `morePanel` | = Android | the channel's number, logo and name; Now with its bar and times, Next; "OK ▶ Watch"; ▲ ▼ follow the channels without tuning, ◀ closes it (tizen-D02) | NOT TESTED | UT, DJ UX-20..39 | LIM-06 |
-| UX-39 | More gap cards | CM `guideReadiness` | five texts (§1.6 J) | R-13 | `src/core/moreGuide.ts` | = Android | the five gap cards in Android's words (tizen-D05) | NOT TESTED | UT, DJ UX-33 | LIM-06 |
+| UX-39 | More gap cards | CM `guideReadiness` | five texts (§1.6 J) | R-13 | `src/core/moreGuide.ts` | = Android | the five gap cards in Android's words (tizen-D05) | NOT TESTED | UT, DJ UX-39 | LIM-06 |
 | UX-40 | Settings menu | AS, `ui/admin/TvSettingsLayout.kt` | "MotionTV Settings", rows + detail panel (§1.9) | A-09 | admin | = Android | "MotionTV Settings" + clock (the TV's 12- or 24-hour time, the exact time checked on the internet, as in the list); Playlists, Channels & favorites, Preferences, Diagnostics, Updates, divider, Back to TV, Exit MotionTV; panel with description, facts and key hint. The Playlists and Preferences descriptions are Android's, cut to what exists (no phone setup; no Even volume, Maximum quality or Match refresh rate) | PARTIAL | UT, DJ J-10, J-15 | LIM-01, LIM-07..09, LIM-18 |
 | UX-41 | PIN gate | AS `PinGate` | §1.9 | R-14 | `src/app/settingsPages.ts` `PinGate` | = Android | "Enter settings PIN", the PIN typed as dots, "Incorrect PIN", Unlock and Cancel (tizen-D10) | NOT TESTED | DJ J-15 | — |
 | UX-42 | Playlists section | PU `PlaylistsSection` | tiles, saved playlists, status cards (§1.9.1) | R-15 | `src/app/playlistsUi.ts`, `playlistFlows.ts` | = Android | Android's section (phase C): Welcome/Playlists, the A link and A login tiles, the demo button, the add status cards, Added with TV starting in 5 s, saved playlist rows with IN USE, account line and Use this playlist, the Switched card. Differences: no phone tile (LIM-01), no local file (LIM-10), the login tile says "Live TV" and has no Films/Series chips (D-05), no BothHint, no appear-delay on the progress line, the link field's label without "or file path" | PARTIAL | UT, DJ J-16 (tizen-C01, C02, C06, C07) | LIM-01 (phone tile) |
@@ -271,17 +271,17 @@ while START is missing, LIM-01).
 
 | Group | Rows | NOT TESTED | PARTIAL | DIFFERENT | NOT IMPLEMENTED | PLATFORM BLOCKED |
 |---|---|---|---|---|---|---|
-| UX | 52 | 35 | 14 | 1 | 1 | 1 |
+| UX | 52 | 36 | 14 | 1 | 0 | 1 |
 | NAV | 30 | 27 | 2 | 0 | 1 | 0 |
 | FOCUS | 15 | 15 | 0 | 0 | 0 | 0 |
 | PLAY | 13 | 9 | 0 | 0 | 2 | 2 |
 | IPTV | 20 | 16 | 2 | 0 | 1 | 1 |
 | SET | 17 | 13 | 0 | 0 | 1 | 3 |
-| **All** | **147** | **115** | **18** | **1** | **6** | **7** |
+| **All** | **147** | **116** | **18** | **1** | **5** | **7** |
 
 Counted from the tables above by script (`python3` over the rows' ninth column), not by hand.
 Phase A's baseline was 25 / 22 / 30 / 62 / 8; after phase B, 51 / 25 / 13 / 51 / 7; after phase C,
-66 / 28 / 5 / 41 / 7; after phase D, 111 / 19 / 1 / 9 / 7; with the Playlists chooser, 115 / 18 / 1 / 6 / 7.
+66 / 28 / 5 / 41 / 7; after phase D, 111 / 19 / 1 / 9 / 7; with the Playlists chooser, 115 / 18 / 1 / 6 / 7; with the sliding names (UX-33), 116 / 18 / 1 / 5 / 7.
 
 IDENTICAL: 0 of 147. No journey has been run on a Samsung TV yet; the desktop journeys (DJ) show
 the web layer's behaviour with a mock AVPlay and remote, which the status rules do not count as

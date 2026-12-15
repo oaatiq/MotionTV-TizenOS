@@ -91,7 +91,7 @@ by unit tests and the desktop journeys only.
 | GAP-10 | closed in code: More, Find a channel, ▲ from the first category to the search, Back closes More and clears a search first | "Looking for “…”…" (the search runs at once) |
 | GAP-13 | closed in code for what is shown: Now/Next in the banner, programme lines in the list, More and its gap cards | the account's short EPG for channels the guide lacks (D-02 b); the measurement on the TV (phase F) |
 | GAP-14 | closed in code: Android's card with logo, badge, Now/Next; the clock card; 7 s with a guide | — |
-| GAP-15 | narrowed: logos, badges, tidy names, ★, More chip, ▶ and the playing row's background | the marquee of cut names (UX-33) |
+| GAP-15 | closed in code: logos, badges, tidy names, ★, More chip, ▶, the playing row's background, and the cut names that slide on the focused row (UX-33, `src/app/slide.ts`, tizen-D19) | the check on a TV |
 | GAP-16 | narrowed: Android's hint strip words for each place the focus can be; three of the four empty texts | "Looking for “…”…" |
 | GAP-19 | closed in code: Preferences › Opens on (Last channel or A chosen channel), the start channel taken in the lineup as `StartChannel.kt` | which returns count as opening (LIM-17) |
 | GAP-20 | closed in code save Maximum quality: text size 100 / 125 / 150 %, tidy capitals, refresh every 6 / 12 / 24 h, PIN, player name | Maximum quality (LIM-07) |
@@ -140,9 +140,13 @@ Phase D notes, none checked on a TV yet:
   languages (`tools/placenames`), where Android reads the device's own locale data.
 - Search runs at once, on the page's one thread, so "Looking for “…”…" never shows. A remote has no
   letter keys, so a letter never starts a search.
-- Not done yet: the marquee of cut names (UX-33) and the account's short EPG for the banner and More
-  (D-02 b). Done after D5: the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18,
-  NAV-30): what each playlist brings says "Live TV" for every one, a login included (D-05).
+- Not done yet: the account's short EPG for the banner and More (D-02 b). Done after D5: the
+  Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30): what each playlist
+  brings says "Live TV" for every one, a login included (D-05); and the focused row's cut lines that
+  slide (UX-33): Android's timings and sizes, one CSS animation for its three slides so that the
+  page being drawn again does not restart it, the edges' fades painted in the row's colour (the same
+  look on its plain background). Still to see on a TV: that Chromium 47–76 runs the animation
+  smoothly beside the picture.
 
 Phase C notes, none checked on a TV yet:
 
@@ -251,12 +255,13 @@ Evidence: all journeys in the runner; screenshots of every screen at 1920 × 108
 
 **Status: items 1–5 done in code, checked by unit tests and the desktop journeys only.**
 
-- `npm test` passes 299 unit tests. `npm run journeys` passes all 131 of its checks (doc 04
-  §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D18 in
+- `npm test` passes 306 unit tests. `npm run journeys` passes all 134 of its checks (doc 04
+  §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D19 in
   `screenshots/phase-d/`.
 - Item 3: START is not built (D-01, LIM-01); the quick setup starts on CHOOSE.
-- Left from items 1–4: the marquee (UX-33) and the short EPG fallback (D-02 b); the Playlists
-  chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30) is done. Each is in the matrix as NOT IMPLEMENTED or PARTIAL.
+- Left from items 1–4: the short EPG fallback (D-02 b), in the matrix as PARTIAL. The Playlists
+  chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30) and the sliding names
+  (UX-33) are done.
 - Item 5: `src/app/playback.ts` and the AVPlay controller are unchanged.
 
 ### Phase E — visual refinement

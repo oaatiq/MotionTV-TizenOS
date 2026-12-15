@@ -230,6 +230,16 @@ html, body {
 .mtv-crow.focus .mtv-prog { color: #00131c; }
 .mtv-prog-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mtv-prog-left { flex: none; margin-left: 20px; }
+/* A cut line of the focused row, sliding (slide.ts, Android's slidesWhenCut): the text whole, shown
+   through a window its place's width; its edges fade in the focused row's colour. */
+.mtv-crow .mtv-slide { position: relative; overflow: hidden; text-overflow: clip; }
+.mtv-slide-run { display: inline-block; vertical-align: top; white-space: nowrap; }
+.mtv-slide-gap { display: inline-block; width: 96px; }
+.mtv-slide-fade { position: absolute; top: 0; bottom: 0; }
+.mtv-slide-fade.start { left: 0; background: linear-gradient(to right, #2ec4f3, rgba(46, 196, 243, 0)); opacity: 0; }
+.mtv-slide-fade.end { right: 0; background: linear-gradient(to left, #2ec4f3, rgba(46, 196, 243, 0)); }
+.mtv-slide.rtl .mtv-slide-fade.start { left: auto; right: 0; background: linear-gradient(to left, #2ec4f3, rgba(46, 196, 243, 0)); }
+.mtv-slide.rtl .mtv-slide-fade.end { right: auto; left: 0; background: linear-gradient(to right, #2ec4f3, rgba(46, 196, 243, 0)); }
 .mtv-more-chip { flex: none; display: flex; align-items: center; margin-left: 20px; padding: 8px 18px; border-radius: 28px; background: #00131c; }
 .mtv-more-arrow { font-size: 24px; color: #ffffff; margin-right: 10px; }
 .mtv-more-chip svg { display: block; width: 36px; height: 36px; fill: #ffffff; }

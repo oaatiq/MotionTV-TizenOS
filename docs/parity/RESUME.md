@@ -1,7 +1,7 @@
 # Where the parity work stands (resume here)
 
 Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–D: 299 unit tests, 131 journey checks and the smoke run pass.
+`main` has phases A–D: 306 unit tests, 134 journey checks and the smoke run pass.
 
 ## Done
 
@@ -30,13 +30,15 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
     zone (by its address when the zone names no place), Cloudflare's trace for the moment alone,
     the TV's own until then. Still to confirm on a TV: that the services answer a packaged app;
   - the Playlists chooser on the rail and "Let viewers switch playlists" in Settings › Playlists
-    (UX-47, IPTV-18, NAV-30, tizen-D18; the matrix now 115 NOT TESTED, 18 PARTIAL, 1 DIFFERENT,
-    6 NOT IMPLEMENTED, 7 PLATFORM BLOCKED).
+    (UX-47, IPTV-18, NAV-30, tizen-D18);
+  - the focused row's cut name and programme slide once the row is rested on, with Android's
+    timings, sizes and fades, from the right for Arabic or Hebrew (UX-33, `src/app/slide.ts`,
+    tizen-D19; the matrix now 116 NOT TESTED, 18 PARTIAL, 1 DIFFERENT, 5 NOT IMPLEMENTED,
+    7 PLATFORM BLOCKED).
 
 ## Next
 
-Phase D leftovers (in the matrix as NOT IMPLEMENTED or PARTIAL), none needing a TV:
-- the marquee for long names and programme titles (UX-33);
+Phase D leftover (in the matrix as PARTIAL), not needing a TV:
 - the short EPG for a channel the guide lacks (D-02 b; `readShortEpg` exists, unused).
 
 Phase E (visual refinement), which needs the Android references first:

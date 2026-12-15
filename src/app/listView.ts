@@ -81,6 +81,8 @@ export interface ChannelRowModel {
   moreHint: boolean;
   /** The one chosen, in a list to choose from (✓): Preferences › When MotionTV opens. */
   checked?: boolean;
+  /** For the focused row of the channel list: draws its lines, which slide when cut (slide.ts). */
+  line?: (line: string, text: string, cls: string) => string;
 }
 
 /** One channel of the list (ChannelRow): ▶ for the one on, number, logo and bar, badge, name, programme, ★. */
@@ -98,15 +100,16 @@ export function channelRow(r: ChannelRowModel): string {
     }
   }
   if (r.name.badge !== null) html += tagBadge(r.name.badge, 'b32');
+  var line = r.focused && r.line ? r.line : function (_l: string, text: string, c: string): string { return own(text, c); };
   if (r.twoLines) {
-    html += '<span class="mtv-lines">' + own(r.name.text, 'mtv-cname');
+    html += '<span class="mtv-lines">' + line('name', r.name.text, 'mtv-cname');
     if (r.programme) {
       var left = timeLeftText(r.programme.e, r.nowMs);
-      html += '<span class="mtv-prog">' + own(r.programme.t, 'mtv-prog-title') + (left ? '<span class="mtv-prog-left">' + esc(left) + '</span>' : '') + '</span>';
+      html += '<span class="mtv-prog">' + line('programme', r.programme.t, 'mtv-prog-title') + (left ? '<span class="mtv-prog-left">' + esc(left) + '</span>' : '') + '</span>';
     }
     html += '</span>';
   } else {
-    html += own(r.name.text, 'mtv-cname one');
+    html += line('name', r.name.text, 'mtv-cname one');
   }
   if (r.moreHint && r.focused) html += '<span class="mtv-more-chip"><span class="mtv-more-arrow">' + PLAY + '</span>' + INFO_ICON + '</span>';
   if (r.favorite) html += '<span class="mtv-star">★</span>';

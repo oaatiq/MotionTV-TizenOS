@@ -46,6 +46,7 @@ import * as records from './records';
 import { developerBuild } from './flavour';
 import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, currentScreen, getDeps, rootElement } from './screen';
 import { exactNow } from './netTime';
+import * as slide from './slide';
 
 var LAST_CHANNEL_SAVE_DELAY_MS = 3000;
 /** OK held this long on the picture opens Settings, on letting go (AppViewModel.HOLD_FOR_SETTINGS_MS). */
@@ -390,6 +391,8 @@ export class WatchScreen implements Screen {
   enter(): void {
     clearInterval(this.clockTimer);
     this.clockTimer = setInterval(function () { refresh(); }, 15000);
+    var self = this;
+    slide.onChange(function () { if (currentScreen() === self) refresh(); });
     this.overlay = 'none';
     this.numberEntry = '';
     setCalibrationClock(settings().calibrationClock);
@@ -412,6 +415,7 @@ export class WatchScreen implements Screen {
     this.hold.stop();
     this.pendingPlay = null;
     this.overlay = 'none';
+    slide.focusRow('', now());
     setBusy(false, '');
     setCalibrationClock(false);
     getDeps().playback.stop('left Watch');
@@ -1635,6 +1639,11 @@ export class WatchScreen implements Screen {
     }
     var html = '<div class="mtv-crows" style="top:' + (top - this.chanScroll) + 'px">';
     var focusedHere = this.column === 'channels';
+    // The focused row's lines slide when cut, once it has been rested on (slide.ts): one row at a time.
+    var focusedChannel = focusedHere ? this.channels[list.members[this.focus]] : null;
+    var t = now();
+    slide.focusRow(focusedChannel ? list.key + '\n' + focusedChannel.key : '', t);
+    var line = function (which: string, text: string, cls: string): string { return slide.lineHtml(which, text, cls, t); };
     for (var i = first; i < n && top < this.chanScroll + this.bodyHeight(); i++) {
       var index = list.members[i];
       var c = this.channels[index];
@@ -1649,7 +1658,8 @@ export class WatchScreen implements Screen {
         twoLines: two,
         programme: nn ? nn.now : null,
         nowMs: nowMs,
-        moreHint: !this.moreOpen
+        moreHint: !this.moreOpen,
+        line: line
       });
       top += this.chanHeight(i);
     }
@@ -1848,6 +1858,9 @@ export class WatchScreen implements Screen {
     setBusy(on, retry ? retry.message : on && !starting ? view.busyText : '', retry ? problemIcon(retry.problem) : '');
     this.noteNotOn(view);
     this.watchLogos();
+    // The focused row's lines, once rested on, are measured: one that is cut slides (slide.ts).
+    if (this.overlay === 'list') slide.measure(rootElement());
+    else slide.focusRow('', now());
     if (this.overlay === 'playlists') {
       // Playlists scrolls when there are more than the panel holds: the focused one stays in sight.
       var panel = document.getElementById('mtv-chooser-panel');

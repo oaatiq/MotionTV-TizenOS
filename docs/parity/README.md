@@ -19,7 +19,7 @@ screens) are done and checked on the desktop. None has been run on a TV.
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
 | — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D |
-| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 131 checks) |
+| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 134 checks) |
 | — | [`dev/parity-shots.js`](../../dev/parity-shots.js) | re-renders the phase A Tizen captures and measures the list (developer build) |
 
 Not yet producible, and why: journeys on a Samsung TV, and with them the final report (deliverable
@@ -99,9 +99,10 @@ Films/Series (D-05), no saved guide after a restart, no live account check on th
   while there are no channels.
 
 Not in phase D, recorded in the matrix: the START and PHONE pages (D-01 spike, LIM-01); Even volume,
-Maximum quality and Match refresh rate (D-04); Movies and Series (D-05); the marquee (UX-33); and the short EPG for a channel the guide lacks (D-02).
+Maximum quality and Match refresh rate (D-04); Movies and Series (D-05); and the short EPG for a channel the guide lacks (D-02).
 After phase D: the Playlists chooser on the rail and "Let viewers switch playlists" (UX-47, IPTV-18,
-NAV-30, tizen-D18). LIM-17 records
+NAV-30, tizen-D18); the focused row's cut name and programme, which slide once the row is rested on
+(UX-33, `src/app/slide.ts`, tizen-D19). LIM-17 records
 that every return to MotionTV counts as opening it, for Opens on.
 
 ## Where things stand
@@ -116,14 +117,17 @@ that every return to MotionTV counts as opening it, for Opens on.
 | NOT IMPLEMENTED | 62 | 51 | 41 | 9 |
 | PLATFORM BLOCKED | 8 | 7 | 7 | 7 (LIM-01, -08, -09, -16; see the register) |
 
+Since phase D, with the Playlists chooser (UX-47) and the sliding names (UX-33): 116 NOT TESTED,
+18 PARTIAL, 1 DIFFERENT, 5 NOT IMPLEMENTED, 7 PLATFORM BLOCKED (doc 02 §2.4).
+
 Remote-control matrix (doc 02 §2.3): 23 of 24 key/context pairs now behave as on Android, in code
 and in the desktop journeys; the other is Back on the quick setup's first page, CHOOSE while START
 is missing (LIM-01). None has been pressed on a Samsung TV yet.
 
 Phase D evidence:
 
-- `npm test`: 299 unit tests.
-- `npm run journeys`: 131 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
+- `npm test`: 306 unit tests.
+- `npm run journeys`: 134 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
   phase D sections (viewer build, mock TV; doc 04 §4.2.1).
 - `npm run smoke`: the probe's own checks (developer build).
 
