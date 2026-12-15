@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Builds MotionTV Probe and packages it as a signed .wgt with the Tizen CLI (from Tizen Studio).
+# Builds MotionTV and packages it as a signed .wgt with the Tizen CLI (from Tizen Studio).
+#
+# Two builds come from the same source (docs/parity, decision D-07):
+#   MOTIONTV_FLAVOUR=viewer (default)   MotionTV as viewers get it: Android MotionTV's screens only
+#   MOTIONTV_FLAVOUR=developer          "MotionTV Probe": the probe's test and measurement screens
+#                                       first, and MotionTV's from its Watch TV
 #
 #   tools/package.sh                 access variant "all":  <access origin="*" subdomains="true"/>
 #   tools/package.sh none            no <access> element at all
@@ -23,6 +28,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VARIANT="${1:-all}"
 PROFILE="${TIZEN_PROFILE:-MotionTV}"
+FLAVOUR="${MOTIONTV_FLAVOUR:-viewer}"
+case "$FLAVOUR" in
+  viewer)    BUILD_SCRIPT=build ;     APP_NAME='MotionTV' ;       WGT_BASE='MotionTV' ;;
+  developer) BUILD_SCRIPT=build:dev ; APP_NAME='MotionTV Probe' ; WGT_BASE='MotionTVProbe' ;;
+  *) echo "Unknown MOTIONTV_FLAVOUR '$FLAVOUR': use viewer or developer" >&2; exit 2 ;;
+esac
 STAGE="$ROOT/dist/wgt-src"
 
 case "$VARIANT" in
@@ -35,29 +46,31 @@ case "$VARIANT" in
   *) echo "Unknown variant '$VARIANT': use all, none, or an origin such as http://192.168.1.20:8765" >&2; exit 2 ;;
 esac
 
-echo "Building…"
-(cd "$ROOT" && npm run --silent build)
+echo "Building the $FLAVOUR build…"
+(cd "$ROOT" && npm run --silent "$BUILD_SCRIPT")
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/js" "$STAGE/css"
 
-# config.xml with the chosen <access> between the markers.
-node - "$ROOT/app/config.xml" "$STAGE/config.xml" "$ACCESS" <<'EOF'
+# config.xml with the chosen <access> between the markers, and the build's name.
+node - "$ROOT/app/config.xml" "$STAGE/config.xml" "$ACCESS" "$APP_NAME" <<'EOF'
 var fs = require('fs');
 var source = fs.readFileSync(process.argv[2], 'utf8');
 var marked = /<!--ACCESS-->[\s\S]*?<!--\/ACCESS-->/;
 if (!marked.test(source)) { console.error('config.xml has no <!--ACCESS--> markers'); process.exit(1); }
-fs.writeFileSync(process.argv[3], source.replace(marked, '<!--ACCESS-->' + (process.argv[4] ? '\n    ' + process.argv[4] + '\n    ' : '') + '<!--/ACCESS-->'));
+var out = source.replace(marked, '<!--ACCESS-->' + (process.argv[4] ? '\n    ' + process.argv[4] + '\n    ' : '') + '<!--/ACCESS-->');
+fs.writeFileSync(process.argv[3], out.replace(/<name>[^<]*<\/name>/, '<name>' + process.argv[5] + '</name>'));
 EOF
 
-cp "$ROOT/app/index.html" "$ROOT/app/icon.png" "$STAGE/"
+sed "s#<title>[^<]*</title>#<title>$APP_NAME</title>#" "$ROOT/app/index.html" > "$STAGE/index.html"
+cp "$ROOT/app/icon.png" "$STAGE/"
 cp "$ROOT/app/css/app.css" "$STAGE/css/"
 cp "$ROOT/app/js/app.js" "$STAGE/js/"
 
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then COMMIT="$COMMIT-modified"; fi
 BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-printf "window.MOTIONTV_BUILD = { access: '%s', builtAt: '%s', commit: '%s' };\n" "$LABEL" "$BUILT_AT" "$COMMIT" > "$STAGE/js/build-info.js"
+printf "window.MOTIONTV_BUILD = { access: '%s', builtAt: '%s', commit: '%s', flavour: '%s' };\n" "$LABEL" "$BUILT_AT" "$COMMIT" "$FLAVOUR" > "$STAGE/js/build-info.js"
 
 if [ -f "$ROOT/app/config.local.json" ]; then
   cp "$ROOT/app/config.local.json" "$STAGE/"
@@ -83,8 +96,8 @@ echo "Signing with the security profile '$PROFILE'…"
 
 WGT="$(ls -t "$STAGE"/*.wgt 2>/dev/null | head -n 1 || true)"
 if [ -z "$WGT" ]; then echo "tizen package made no .wgt (see its output above)." >&2; exit 1; fi
-NAME="MotionTVProbe-$(printf '%s' "$VARIANT" | sed -E 's#^https?://##; s#[^A-Za-z0-9._-]+#_#g').wgt"
+NAME="$WGT_BASE-$(printf '%s' "$VARIANT" | sed -E 's#^https?://##; s#[^A-Za-z0-9._-]+#_#g').wgt"
 mv "$WGT" "$ROOT/dist/$NAME"
 echo
-echo "Packaged: dist/$NAME (access: $LABEL, commit $COMMIT)"
+echo "Packaged: dist/$NAME ($FLAVOUR build, access: $LABEL, commit $COMMIT)"
 echo "Install:  $CLI install -n dist/$NAME -t <device name from 'sdb devices'>"

@@ -8,8 +8,11 @@ behave like a packaged Tizen app and proves nothing here.
 
 ## 1. Equipment
 
-- **The two Samsung TVs**, each installed with `MotionTVProbe-all.wgt` (see README, "Install on a TV").
-  Use the same build on both. The build variant is shown at the top of every screen.
+- **The two Samsung TVs**, each installed with `MotionTVProbe-all.wgt`, the developer build (see
+  README, "Install on a TV"): `MOTIONTV_FLAVOUR=developer npm run package`. The viewer build,
+  `MotionTV-all.wgt`, has none of the probe's screens. Use the same build on both TVs. The build
+  variant is shown at the top of every screen. *Watch* below is the home screen's *Watch TV*:
+  MotionTV's own Live TV, with the measurements this protocol reads.
 - **A computer on the same network**, running the lab:
 
   ```bash
@@ -111,11 +114,11 @@ For each request the record answers the plan's questions:
   again:
 
   ```bash
-  tools/package.sh none
+  MOTIONTV_FLAVOUR=developer tools/package.sh none
   ```
 
   ```bash
-  tools/package.sh http://<lab IP>:8765
+  MOTIONTV_FLAVOUR=developer tools/package.sh http://<lab IP>:8765
   ```
 
   Each record carries `buildAccess`, so the variants can be compared.

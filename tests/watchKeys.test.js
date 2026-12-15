@@ -7,7 +7,8 @@ var page = require('./fakePage');
 
 page.fake(true);
 global.document.getElementById = function () { return null; };
-var ui = require('../build/app/ui');
+var screen = require('../build/app/screen');
+var live = require('../build/app/live');
 page.fake(false);
 
 function channel(n, name) {
@@ -30,8 +31,8 @@ function setup() {
     exit: function () { exits.n++; }
   };
   var home = 0;
-  var watch = new ui.WatchScreen(function () { home++; }, function () {});
-  ui.start(root, deps, { render: function () { return ''; }, key: function () { return false; } });
+  var watch = new live.WatchScreen({ openSettings: function () {}, backWithoutChannels: function () { home++; } });
+  screen.start(root, deps, { render: function () { return ''; }, key: function () { return false; } });
   watch.channels = [channel(1, 'One'), channel(2, 'Two')];
   watch.currentIndex = 0;
   return { watch: watch, exits: exits, checks: checks, home: function () { return home; } };
@@ -41,7 +42,7 @@ test('Back on the picture opens the channel list; Back again leaves the app, wit
   var s = setup();
   try {
     s.watch.key('back', 'down', false, 1000);
-    assert.equal(s.watch.listOpen, true);
+    assert.equal(s.watch.overlay, 'list');
     assert.equal(s.exits.n, 0);
     s.watch.key('back', 'up', false, 1100);
     assert.equal(s.exits.n, 0, 'the release of the first press does nothing');
@@ -57,7 +58,7 @@ test('Back held on the picture opens the list and stays there: only a new press 
     s.watch.key('back', 'down', false, 1000);
     s.watch.key('back', 'down', true, 1500);
     s.watch.key('back', 'down', true, 2000);
-    assert.equal(s.watch.listOpen, true);
+    assert.equal(s.watch.overlay, 'list');
     assert.equal(s.exits.n, 0);
   } finally { page.fake(false); }
 });
@@ -73,13 +74,24 @@ test('Back leaves from any column of the list', function () {
   } finally { page.fake(false); }
 });
 
-test('yellow on the picture makes a sound check, once per press, and the banner says what it found', function () {
+test('yellow on the picture makes a sound check, once per press, and the banner says what it found (developer build)', function () {
   var s = setup();
+  global.MOTIONTV_FLAVOUR = 'developer';
   try {
     s.watch.key('yellow', 'down', false, 1000);
     s.watch.key('yellow', 'down', true, 1100);
     s.watch.key('yellow', 'up', false, 1200);
     assert.equal(s.checks.n, 1);
     assert.match(s.watch.render(), /Sound check noted: #1 AAC 2ch ara/);
+  } finally { delete global.MOTIONTV_FLAVOUR; page.fake(false); }
+});
+
+test('in the viewer build, yellow does nothing and the banner shows no measurement', function () {
+  var s = setup();
+  try {
+    s.watch.key('yellow', 'down', false, 1000);
+    assert.equal(s.checks.n, 0);
+    s.watch.bannerUntil = Infinity;
+    assert.doesNotMatch(s.watch.render(), /class="status"/);
   } finally { page.fake(false); }
 });

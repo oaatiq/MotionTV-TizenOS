@@ -7,7 +7,8 @@ var page = require('./fakePage');
 
 page.fake(true);
 global.document.getElementById = function () { return null; };
-var ui = require('../build/app/ui');
+var screen = require('../build/app/screen');
+var live = require('../build/app/live');
 var settings = require('../build/app/settings');
 page.fake(false);
 
@@ -31,12 +32,12 @@ function setup(afterPick) {
     context: {},
     exit: function () {}
   };
-  var watch = new ui.WatchScreen(function () {}, function () {});
-  ui.start(root, deps, { render: function () { return ''; }, key: function () { return false; } });
+  var watch = new live.WatchScreen({ openSettings: function () {} });
+  screen.start(root, deps, { render: function () { return ''; }, key: function () { return false; } });
   watch.channels = [channel(1, 'One'), channel(2, 'Two'), channel(3, 'Three'), channel(4, 'Four')];
   watch.currentIndex = 1;
   watch.loaded = true;
-  ui.show(watch);
+  screen.show(watch);
   page.advance(200);
   return { watch: watch, plays: plays };
 }

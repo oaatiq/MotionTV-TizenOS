@@ -102,7 +102,12 @@
     { name: 'ChannelUp', code: 427 }, { name: 'ChannelDown', code: 428 },
     { name: 'ColorF0Red', code: 403 }, { name: 'ColorF1Green', code: 404 },
     { name: 'ColorF2Yellow', code: 405 }, { name: 'ColorF3Blue', code: 406 },
-    { name: 'Info', code: 457 }, { name: 'VolumeUp', code: 447 }
+    { name: 'Info', code: 457 }, { name: 'VolumeUp', code: 447 },
+    // A standard Samsung remote's other keys, as getSupportedKeys reports them.
+    { name: 'Guide', code: 458 }, { name: 'PreviousChannel', code: 10190 }, { name: 'Menu', code: 18 },
+    { name: 'MediaTrackNext', code: 10233 }, { name: 'MediaTrackPrevious', code: 10232 },
+    { name: '0', code: 48 }, { name: '1', code: 49 }, { name: '2', code: 50 }, { name: '3', code: 51 }, { name: '4', code: 52 },
+    { name: '5', code: 53 }, { name: '6', code: 54 }, { name: '7', code: 55 }, { name: '8', code: 56 }, { name: '9', code: 57 }
   ];
 
   window.webapis = {

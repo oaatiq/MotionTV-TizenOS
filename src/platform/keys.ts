@@ -1,11 +1,16 @@
-// The remote's keys. Arrows, OK and Back reach every Tizen app without asking; the channel keys,
-// the colour keys and Info must be registered first (tvinputdevice), and the codes are read from the
-// TV rather than assumed. Volume, Home and Exit are never registered: they stay the TV's own, as the
-// Android app never takes them either.
+// The remote's keys. Arrows, OK and Back reach every Tizen app without asking; the others must be
+// registered first (tvinputdevice), and the codes are read from the TV rather than assumed. Volume,
+// Home and Exit are never registered: they stay the TV's own, as Android MotionTV never takes them
+// either (MainActivity.handleRemoteKey). Every other key Android MotionTV answers is registered where
+// the TV has it: the digits, PRE-CH (Android's LAST_CHANNEL), Guide, Menu (Android's MENU, which opens
+// MotionTV's Settings), and the media keys ⏭ ⏮, which Android treats as CH+ and CH−. A remote
+// without them (the Smart Remote has no digits) simply sends none; registerKeys says which the TV
+// offered (docs/parity, LIM-05).
 
 export type Key =
   | 'up' | 'down' | 'left' | 'right' | 'ok' | 'back'
-  | 'chup' | 'chdown' | 'red' | 'green' | 'yellow' | 'blue' | 'info'
+  | 'chup' | 'chdown' | 'red' | 'green' | 'yellow' | 'blue' | 'info' | 'guide' | 'prech' | 'menu'
+  | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
   | 'done' | 'cancel' | 'other';
 
 var codes: { [code: number]: Key } = {
@@ -16,13 +21,25 @@ var codes: { [code: number]: Key } = {
   65376: 'done', 65385: 'cancel'
 };
 
-// A desktop browser's keyboard, for trying the app without a TV.
-var desktop: { [code: number]: Key } = { 27: 'back', 8: 'back', 33: 'chup', 34: 'chdown', 73: 'info', 82: 'red', 71: 'green', 89: 'yellow' };
+// A desktop browser's keyboard, for trying the app without a TV: Esc or Backspace for Back, PgUp and
+// PgDn for the channel keys, I for Info, G for Guide, P for PRE-CH, M for Menu, the digits as themselves.
+var desktop: { [code: number]: Key } = {
+  27: 'back', 8: 'back', 33: 'chup', 34: 'chdown', 73: 'info', 71: 'guide', 77: 'menu', 80: 'prech', 82: 'red', 89: 'yellow',
+  48: '0', 49: '1', 50: '2', 51: '3', 52: '4', 53: '5', 54: '6', 55: '7', 56: '8', 57: '9'
+};
 
 var WANTED: { [name: string]: Key } = {
   ChannelUp: 'chup', ChannelDown: 'chdown', ColorF0Red: 'red', ColorF1Green: 'green',
-  ColorF2Yellow: 'yellow', ColorF3Blue: 'blue', Info: 'info'
+  ColorF2Yellow: 'yellow', ColorF3Blue: 'blue', Info: 'info', Guide: 'guide', PreviousChannel: 'prech', Menu: 'menu',
+  MediaTrackNext: 'chup', MediaTrackPrevious: 'chdown',
+  '0': '0', '1': '1', '2': '2', '3': '3', '4': '4', '5': '5', '6': '6', '7': '7', '8': '8', '9': '9'
 };
+
+/** The digit a key is, or -1. */
+export function digitOf(k: Key): number {
+  var d = '0123456789'.indexOf(k);
+  return k.length === 1 && d >= 0 ? d : -1;
+}
 
 export interface KeyRegistration {
   registered: string[];

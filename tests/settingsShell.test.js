@@ -1,0 +1,149 @@
+// Which screen MotionTV opens on, and Settings' menu, as Android MotionTV's (AppViewModel.start,
+// requestAdmin, exitAdmin; AdminScreen, TvSettingsLayout): docs/parity/01 §1.1 and §1.9.
+'use strict';
+var test = require('node:test');
+var assert = require('node:assert/strict');
+var page = require('./fakePage');
+
+page.fake(true);
+global.document.getElementById = function () { return null; };
+var screen = require('../build/app/screen');
+var shellModule = require('../build/app/shell');
+var settings = require('../build/app/settings');
+page.fake(false);
+
+function setup() {
+  page.reset();
+  settings.update({ source: 'm3u', m3uUrl: '', xtreamServer: '', xtreamUser: '', xtreamPassword: '', lastChannelKey: '' });
+  var calls = { exits: 0 };
+  var view = { channel: null, status: 'idle', busy: false, busyText: '', problem: null, retry: null, notice: '', message: '', errorCode: null };
+  var playback = { view: function () { return view; }, play: function () {}, stop: function () {}, entered: function () {} };
+  var app = { exit: function () { calls.exits++; }, watch: function () {} };
+  var shell = shellModule.makeShell(app, {});
+  var root = { innerHTML: '', className: '', querySelectorAll: function () { return []; } };
+  screen.start(root, { playback: playback, exit: app.exit }, shell.starting);
+  return { shell: shell, calls: calls, root: root };
+}
+
+function press(k) {
+  var s = screen.currentScreen();
+  s.key(k, 'down', false, page.clock.t, {});
+  s.key(k, 'up', false, page.clock.t + 50, {});
+  page.advance(100);
+}
+
+test('the start-up screen says "Starting television…" under the name', function () {
+  var s = setup();
+  try {
+    assert.equal(screen.currentScreen(), s.shell.starting);
+    assert.match(s.root.innerHTML, /mtv-starting-name">MotionTV</);
+    assert.match(s.root.innerHTML, /Starting television…/);
+  } finally { page.fake(false); }
+});
+
+test('with no playlist, MotionTV opens Settings on Playlists; Back goes to the menu, on Playlists', function () {
+  var s = setup();
+  try {
+    s.shell.route();
+    page.advance(100);
+    assert.equal(screen.currentScreen(), s.shell.admin);
+    assert.match(s.root.innerHTML, /Welcome to MotionTV/);
+    assert.match(s.root.innerHTML, /mtv-crumb">Settings&nbsp;&nbsp;›</);
+    assert.match(s.root.innerHTML, /Back: Settings/);
+    press('back');
+    var html = s.root.innerHTML;
+    assert.match(html, /MotionTV Settings/);
+    assert.match(html, /mtv-menu-row focus"><span class="mtv-menu-icon">[\s\S]*?Playlists/);
+    assert.match(html, /None yet/);
+    assert.match(html, /Samsung Apps/);
+    assert.match(html, /Back to TV/);
+    assert.match(html, /Exit MotionTV/);
+    assert.match(html, /OK or ▶︎: open&nbsp;&nbsp; •&nbsp;&nbsp; Back: return to TV/);
+    assert.doesNotMatch(html, /Channels &amp; favorites|Preferences|Diagnostics/, 'no line opens onto nothing yet');
+  } finally { page.fake(false); }
+});
+
+test('▶ opens a part of Settings; Back returns to the menu with the focus on that part', function () {
+  var s = setup();
+  try {
+    s.shell.route();
+    press('back');
+    press('down');
+    press('right');
+    assert.match(s.root.innerHTML, /This MotionTV/);
+    assert.match(s.root.innerHTML, /Samsung Apps keeps MotionTV up to date/);
+    press('back');
+    assert.match(s.root.innerHTML, /mtv-menu-row focus"><span class="mtv-menu-icon">[\s\S]*?Updates/);
+    press('down');
+    assert.match(s.root.innerHTML, /OK: back to TV/);
+    press('down');
+    assert.match(s.root.innerHTML, /it comes back on the last channel\./);
+    assert.doesNotMatch(s.root.innerHTML, /opens by itself when the TV turns on/, 'no start with the TV on Samsung (D-04)');
+    press('ok');
+    assert.equal(s.calls.exits, 1);
+  } finally { page.fake(false); }
+});
+
+test('Back from the menu, and Back to TV, leave Settings for TV', function () {
+  var s = setup();
+  try {
+    s.shell.route();
+    press('back');
+    press('back');
+    assert.equal(screen.currentScreen(), s.shell.watch);
+    assert.match(s.root.innerHTML, /No channels yet/);
+    press('ok');
+    assert.equal(screen.currentScreen(), s.shell.admin, 'with no channels, OK opens Settings');
+    press('back');
+    press('down');
+    press('down');
+    press('ok');
+    assert.equal(screen.currentScreen(), s.shell.watch);
+  } finally { page.fake(false); }
+});
+
+test('a link typed in Playlists: TV loads it on leaving Settings, and keeps trying when it fails', function () {
+  var s = setup();
+  try {
+    s.shell.route();
+    page.advance(100);
+    var admin = s.shell.admin;
+    // The TV keyboard's dialog, as the screen draws it: an input whose value is typed.
+    var input = { value: 'http://provider.example/list.m3u', focus: function () {}, blur: function () {}, setSelectionRange: function () {} };
+    global.document.getElementById = function (id) { return id === 'edit' ? input : null; };
+    press('down');
+    press('ok');
+    assert.equal(admin.editingKey, 'm3uUrl');
+    admin.key('done', 'down', false, page.clock.t, {});
+    page.advance(100);
+    global.document.getElementById = function () { return null; };
+    assert.equal(settings.settings().m3uUrl, 'http://provider.example/list.m3u');
+    assert.match(s.root.innerHTML, /http:\/\/provider\.example\/list\.m3u/);
+    press('back');
+    assert.match(s.root.innerHTML, /“provider\.example”/);
+    press('back');
+    assert.equal(screen.currentScreen(), s.shell.watch);
+    // In Node there is nothing to download it with: the load fails, and TV says it keeps trying.
+    var watch = s.shell.watch;
+    function settle() {
+      return new Promise(function (resolve) { setImmediate(resolve); }).then(function () {
+        page.advance(100);
+        return new Promise(function (resolve) { setImmediate(resolve); });
+      }).then(function () { page.advance(100); });
+    }
+    return settle().then(function () {
+      assert.match(s.root.innerHTML, /Can't load the channels/);
+      assert.match(s.root.innerHTML, /MotionTV keeps trying/);
+      assert.equal(watch.retryWait, 30000, 'tried again in 15 s, then 30 s');
+      page.advance(15000);
+      return settle();
+    }).then(function () {
+      assert.equal(watch.retryWait, 60000, 'the second try failed too: the wait doubles');
+      press('ok');
+      assert.equal(screen.currentScreen(), s.shell.admin);
+      assert.match(s.root.innerHTML, /mtv-menu-row focus/, 'a playlist is set: Settings opens on its menu');
+      press('ok');
+      assert.match(s.root.innerHTML, /mtv-form-message">[^<]*XMLHttpRequest/, 'Playlists says why');
+    }).then(function () { page.fake(false); }, function (e) { page.fake(false); throw e; });
+  } catch (e) { page.fake(false); throw e; }
+});

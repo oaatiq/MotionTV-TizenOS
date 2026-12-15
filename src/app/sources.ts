@@ -185,6 +185,11 @@ function sourceKey(): string | null {
   return s.m3uUrl ? fingerprint('m3u\n' + s.m3uUrl) : null;
 }
 
+/** Whether a provider is set (Android: a playlist in use), whether or not its channels have loaded. */
+export function hasSource(): boolean {
+  return sourceKey() !== null;
+}
+
 function keep(source: string, result: LoadResult): void {
   if (!result.ok) return;
   var entries: M3uEntry[] = [];

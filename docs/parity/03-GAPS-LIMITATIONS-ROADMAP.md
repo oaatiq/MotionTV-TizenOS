@@ -30,6 +30,38 @@ P1 changes what the viewer sees on a screen that exists; P2 is visual refinement
 | GAP-21 | Developer settings (lab, reference stream, buffer, preload, calibration clock) sit beside the viewer's | SET-16, UX-52 | P1 |
 | GAP-22 | Geometry and type are close but not equal (list title 57 vs 60 px, rows 90 vs ≈ 100 px, panel alpha 0.90 vs 0.95, typeface) | UX-20, UX-21, UX-24, UX-26, UX-49, UX-50 | P2 |
 
+The table above is the phase A baseline. The next table says where each gap stands after phase B.
+
+### 3.1.1 After phase B
+
+"Closed in code" means the viewer build does what Android does, by code review, unit tests and the
+desktop journeys. No gap is closed on a TV yet (phase F).
+
+| # | After phase B | What is left |
+|---|---|---|
+| GAP-01 | closed in code: the viewer build opens on the start-up screen, then TV or Settings; the probe is the developer build's (D-07) | quick setup instead of Settings with no playlist (GAP-02) |
+| GAP-02 | narrowed: the channels load on the start-up screen and on leaving Settings, no longer on *Watch* | quick setup (phase D); Android's add flow (phase C) |
+| GAP-03 | narrowed: "MotionTV Settings" menu and panel, Playlists (interim form), Updates, Back to TV, Exit MotionTV; Back as Android | PIN gate, Channels & favorites, Preferences, viewer Diagnostics (phase D) |
+| GAP-04 | open | phase C |
+| GAP-05 | narrowed: a row shows the channel's own number, not its place in the category | numbers and identity as Android (phase C) |
+| GAP-06 | open | phases C–D |
+| GAP-07 | closed in code | — |
+| GAP-08 | closed in code: keys registered where the TV offers them | which keys each test TV offers (LIM-05) |
+| GAP-09 | closed in code | — |
+| GAP-10 | open | phase D |
+| GAP-11 | closed in code: Back with no channels does nothing, OK opens Settings | certification check (LIM-13) |
+| GAP-12 | narrowed: start-up screen, 20 s first-load wait, retry from 15 s doubling to 15 min | Android's problem words (IPTV-08, phase C) |
+| GAP-13 | open | phase C, per D-02 |
+| GAP-14 | narrowed: the probe's codec and timing line is in the developer build only | content-width card, logo, badge, clock, Now/Next (phase D) |
+| GAP-15 | narrowed: focused rows have the 6 px (3 dp) white outline | logos, badges, ★, More chip, marquee, playing background (phase D) |
+| GAP-16 | narrowed: the no-channels hint has Android's words | hint strip and empty-category texts (phase D) |
+| GAP-17 | closed in code | — |
+| GAP-18 | closed in code: dots after 1.5 s per channel | timing on the TV |
+| GAP-19 | open | phase C |
+| GAP-20 | open | phase D |
+| GAP-21 | closed in code: the probe's settings are in the developer build's Setup only | — |
+| GAP-22 | open | phase E |
+
 ## 3.2 Platform limitation register
 
 "Certainty" says how sure the limitation is: **documented** (platform documentation or this repo's
@@ -55,9 +87,23 @@ the alternatives below is adopted: each needs approval (decisions in §3.3).
 | LIM-15 | Paused by the system (another app's sound): "Paused", OK resumes | Tizen hides or ends the app instead | believed | nothing to do if no such pause exists | Verify; drop the row if Tizen never pauses AVPlay for another app |
 | LIM-16 | Start with the TV (on by default) | third-party apps cannot start themselves when the TV turns on; some models offer the TV's own "Autorun Last App" setting | believed | point to the TV's own setting in the row's text | Replace the switch by guidance (approval) |
 
-## 3.3 Decisions needed before or during phase B
+Phase B notes, none checked on a TV yet:
 
-| ID | Question | Options | Recommended |
+- LIM-01: the viewer build has no START page and no phone tile. The D-01 spikes still need the test
+  TV.
+- LIM-05: every Android key is registered when `getSupportedKeys()` lists it (digits, PRE-CH, Guide,
+  Menu, ⏭ ⏮). Whether Samsung TVs give the Menu key to apps is unknown. Settings stays reachable by
+  holding OK and from the rail, as on Android.
+- LIM-13: Android's behaviour is kept: Back with no channels does nothing, and Back in the list
+  leaves. The certification checklist is still to be read.
+- LIM-14: the app stops the stream when hidden and tunes again when shown. Standby is not told
+  apart from Home yet.
+
+## 3.3 Decisions
+
+All eight were approved as recommended before phase B started.
+
+| ID | Question | Options | Approved (as recommended) |
 |---|---|---|---|
 | D-01 | Phone setup (LIM-01) | spike (a)/(b) first · adopt (c) relay · adopt (d) no phone setup | Spike (a) and (b) on the TV in phase B; decide after |
 | D-02 | TV guide (LIM-06) | (a) on-TV bounded reader · (b) Xtream short EPG · (c) optional helper | (a) + (b), measured |
@@ -88,6 +134,18 @@ Ordered by dependency; each phase ends with evidence, not with a claim. Rows ref
 
 Evidence: journeys J-06, J-08, J-10, J-11 pass in the desktop journey runner; key support recorded
 on the TV.
+
+**Status: items 1–4 done in code; item 5 waits for the test TV.**
+
+- `npm run journeys` passes 38 checks over J-01, J-04..J-08, J-10, J-11, J-14 and the interim J-16
+  (doc 04 §4.2.1). `npm test` passes 192 unit tests.
+- Item 1 differs from the plan in one place: with no playlist, the app opens Settings on Playlists
+  (Android's ADMIN branch) instead of WELCOME. The quick setup is phase D. Until then, Playlists is
+  an interim one-provider form.
+- Settings shows Playlists and Updates only. Channels & favorites, Preferences and Diagnostics are
+  left out until they exist (phase D), so the menu has no rows that lead nowhere.
+- Still to record on the TV: which keys it offers (LIM-05), Back at the first level (LIM-13),
+  standby (LIM-14), and the D-01 spikes.
 
 ### Phase C — IPTV sources
 

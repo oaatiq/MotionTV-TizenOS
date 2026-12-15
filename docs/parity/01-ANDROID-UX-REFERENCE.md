@@ -101,7 +101,7 @@ WELCOME, ADMIN and LIBRARY, Compose focus navigation and `BackHandler`s do.
 | ▶ | show / hide the banner | pane-right / open More (§1.5.4) | Compose | Compose |
 | OK tap | see §1.4.5 | watch focused channel / open category / open rail item | confirm number | watch playlist |
 | OK hold ≥ 2 s | open Settings (ring from 400 ms) | on a channel: toggle favorite (system long-press time) | — | — |
-| Info, Guide | show / hide the banner | show / hide the banner | same | same |
+| Info, Guide | show / hide the banner | nothing (taken; `toggleChannelInfo` returns unless the overlay is NONE) | nothing | nothing |
 | Menu, Settings, TV contents menu | open Settings | open Settings | open Settings | open Settings |
 | Back | open the channel list (nothing with no channels) | More open: close More · search text: clear it · else **leave MotionTV** | close | close |
 

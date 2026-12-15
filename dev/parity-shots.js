@@ -4,7 +4,10 @@
 // (FluxTV play/demo-playlist.m3u: the same names and groups), and the channel list's boxes measured
 // from the page.
 //
-//   npm run build && node dev/parity-shots.js [output folder] [playlist.m3u]
+//   npm run build:dev && node dev/parity-shots.js [output folder] [playlist.m3u]
+//
+// It starts from the developer build's home (Watch TV), as the phase A captures did. The viewer
+// build's screens are captured by dev/journeys.js.
 //
 // What this shows: layout, sizes and words of the web layer. What it does not: the video plane (a
 // desktop browser has none, so the picture is white), or how a TV's older Chromium draws the page.
