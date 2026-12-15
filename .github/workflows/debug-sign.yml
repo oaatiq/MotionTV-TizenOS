@@ -1,0 +1,64 @@
+# Temporary: finds how the Tizen CLI signs without a prompt on a GitHub runner. Removed once known.
+name: Debug Tizen signing
+
+on:
+  push:
+    branches: ['claude/quirky-feynman-yi912u']
+    paths: ['.github/workflows/debug-sign.yml']
+
+jobs:
+  sign:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Install the Tizen CLI
+        run: |
+          set -euo pipefail
+          BIN="$RUNNER_TEMP/tizen-web-cli.bin"
+          curl -fsSL --retry 3 -o "$BIN" "https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_ubuntu-64.bin"
+          chmod +x "$BIN"
+          "$BIN" --accept-license "$HOME/tizen-studio" > /dev/null
+          sudo apt-get install -y gnome-keyring dbus-x11 libsecret-tools > /dev/null
+
+      - name: Try each way
+        run: |
+          set -u
+          export PATH="$HOME/tizen-studio/tools/ide/bin:$HOME/tizen-studio/tools:$PATH"
+          APP="$RUNNER_TEMP/app"; mkdir -p "$APP"; cd "$APP"
+          cat > config.xml <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://example.org/t" version="1.0.0">
+              <tizen:application id="TstSign001.T" package="TstSign001" required_version="3.0"/>
+              <tizen:profile name="tv-samsung"/>
+              <name>T</name>
+              <content src="index.html"/>
+          </widget>
+          EOF
+          echo '<html></html>' > index.html
+          PW=throwaway1234
+          PROF="$HOME/tizen-studio-data/profile/profiles.xml"
+          tizen certificate -a T -p "$PW" -n T -f tcert
+          tizen security-profiles add -n T -a "$HOME/tizen-studio-data/keystore/author/tcert.p12" -p "$PW"
+          tizen cli-config "profiles.path=$PROF"
+          echo "--- profiles.xml as written"; cat "$PROF"; cp "$PROF" "$RUNNER_TEMP/profiles.orig"
+          ls -la "$HOME/tizen-studio-data/keystore/author/" "$HOME/tizen-studio/tools/certificate-generator/certificates/distributor/"
+          for f in $(find "$HOME/tizen-studio-data" "$HOME/tizen-studio/tools/certificate-generator" -name '*.pwd'); do echo "$f: $(wc -c < "$f") bytes"; done
+          attempt() {
+            echo; echo "=================== $1"; shift
+            rm -f "$APP"/*.wgt; : > "$HOME/tizen-studio-data/cli/logs/cli.log" 2>/dev/null
+            "$@"; echo "exit $?"
+            ls -la "$APP"/*.wgt 2>/dev/null && unzip -Z1 "$APP"/*.wgt
+            tail -n 12 "$HOME/tizen-studio-data/cli/logs/cli.log" 2>/dev/null
+          }
+          attempt "1 as written" tizen package -t wgt -s T -- "$APP" < /dev/null
+          attempt "2 as written, passwords on stdin" sh -c "printf '%s\n%s\n' '$PW' tizenpkcs12passfor | tizen package -t wgt -s T -- '$APP'"
+          sed -i -E "s#password=\"[^\"]*tcert\.pwd\"#password=\"$PW\"#; s#password=\"[^\"]*tizen-distributor-signer\.pwd\"#password=\"tizenpkcs12passfor\"#" "$PROF"
+          echo "--- profiles.xml with plain passwords"; cat "$PROF"
+          attempt "3 plain passwords" tizen package -t wgt -s T -- "$APP" < /dev/null
+          cp "$RUNNER_TEMP/profiles.orig" "$PROF"
+          attempt "4 keyring" dbus-run-session -- sh -c "
+            printf 'kr' | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            tizen security-profiles add -n K -a '$HOME/tizen-studio-data/keystore/author/tcert.p12' -p '$PW'
+            echo '--- profiles.xml after add in keyring session'; cat '$PROF'
+            tizen package -t wgt -s K -- '$APP' < /dev/null"
+          exit 0
