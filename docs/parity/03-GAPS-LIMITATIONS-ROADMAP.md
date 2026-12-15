@@ -139,8 +139,7 @@ Phase D notes, none checked on a TV yet:
   languages (`tools/placenames`), where Android reads the device's own locale data.
 - Search runs at once, on the page's one thread, so "Looking for “…”…" never shows. A remote has no
   letter keys, so a letter never starts a search.
-- Not done yet: the marquee of cut names (UX-33), the connection badge in the list header (UX-21),
-  the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the
+- Not done yet: the marquee of cut names (UX-33), the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the
   account's short EPG for the banner and More (D-02 b).
 
 Phase C notes, none checked on a TV yet:
@@ -250,12 +249,11 @@ Evidence: all journeys in the runner; screenshots of every screen at 1920 × 108
 
 **Status: items 1–5 done in code, checked by unit tests and the desktop journeys only.**
 
-- `npm test` passes 273 unit tests. `npm run journeys` passes all 121 of its checks (doc 04
+- `npm test` passes 275 unit tests. `npm run journeys` passes all 124 of its checks (doc 04
   §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D16 in
   `screenshots/phase-d/`.
 - Item 3: START is not built (D-01, LIM-01); the quick setup starts on CHOOSE.
-- Left from items 1–4: the marquee (UX-33), the list header's connection badge (UX-21), the Playlists
-  chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the short EPG fallback
+- Left from items 1–4: the marquee (UX-33), the Playlists chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the short EPG fallback
   (D-02 b). Each is in the matrix as NOT IMPLEMENTED or PARTIAL.
 - Item 5: `src/app/playback.ts` and the AVPlay controller are unchanged.
 

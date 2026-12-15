@@ -10,6 +10,7 @@
 (function () {
   var mock = { avplayCalls: [], opened: [], exited: false, screenSaver: [] };
   window.__mock = mock;
+  mock.gateway = function (on) { if (mock.networkListener) mock.networkListener(on ? 4 : 5); };
 
   function invalidState(name) {
     var e = new Error(name + ': invalid state');
@@ -122,7 +123,10 @@
     network: {
       getActiveConnectionType: function () { return 3; }, // ETHERNET
       isConnectedToGateway: function () { return true; },
-      addNetworkStateChangeListener: function () { return 1; }
+      // The TV's own numbers for the two states the app acts on; window.__mock.gateway(false) and
+      // gateway(true) send them, as a router lost and found again does.
+      NetworkState: { GATEWAY_CONNECTED: 4, GATEWAY_DISCONNECTED: 5 },
+      addNetworkStateChangeListener: function (listener) { mock.networkListener = listener; return 1; }
     },
     appcommon: {
       AppCommonScreenSaverState: { SCREEN_SAVER_OFF: 0, SCREEN_SAVER_ON: 1 },

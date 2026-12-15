@@ -8,6 +8,7 @@ import { ShownName } from '../core/names';
 import { Programme } from '../core/xmltv';
 import { MoreGuide, GuideGap, gapMessage, timeLeftText, programmeProgress } from '../core/moreGuide';
 import { timeText, dayAndDateText } from '../platform/timeFormat';
+import { problemIcon } from './icons';
 
 // The rows' heights, for the lists' scrolling, follow the text size: textScale.ts listLayout.
 
@@ -205,6 +206,16 @@ export function banner(b: BannerModel): string {
   }
   if (b.status) html += '<div class="mtv-bstatus">' + esc(b.status) + '</div>';
   return html + '</div></div>';
+}
+
+/**
+ * A lost or slow connection under the list's title (ConnectionBadge on FluxSurfaceVariant): Wi-Fi
+ * struck out for "No network connection", faint for "Slow connection", then the words. [top] in px.
+ */
+export function connectionBadge(text: string, top: number): string {
+  var icon = problemIcon(text === 'No network connection' ? 'no-network' : 'connection');
+  return '<div class="mtv-conn" style="top:' + top + 'px"><span class="mtv-conn-icon">' + icon + '</span>' +
+    '<span class="mtv-conn-text">' + esc(text) + '</span></div>';
 }
 
 /** The large clock shown with the banner (ClockCard): the time, and the day and date under it. */

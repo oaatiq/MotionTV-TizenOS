@@ -34,7 +34,7 @@ import { ChannelSearchIndex } from '../core/channelSearch';
 import { channelsText } from './words';
 import { timeText } from '../platform/timeFormat';
 import {
-  channelRow, categoryRow, searchField, morePanel, banner, clockCard, tagBadge, logoFailed, retryLogos
+  channelRow, categoryRow, searchField, morePanel, banner, clockCard, tagBadge, logoFailed, retryLogos, connectionBadge
 } from './listView';
 import { listLayout } from './textScale';
 import { groupsOf } from '../core/lineup';
@@ -232,6 +232,8 @@ export class WatchScreen implements Screen {
   private transient = '';
   private transientTimer: any = null;
   private clockTimer: any = null;
+  /** The height the connection badge took at the last drawing: 0 with none. */
+  private badgeShown = 0;
   private bannerUntil = 0;
   private bannerTimer: any = null;
   private okDownAt = 0;
@@ -903,7 +905,24 @@ export class WatchScreen implements Screen {
   }
 
   private clampScroll(scroll: number, total: number, view?: number): number {
-    return Math.max(0, Math.min(scroll, total - (view || listLayout().bodyHeight)));
+    return Math.max(0, Math.min(scroll, total - (view || this.bodyHeight())));
+  }
+
+  /**
+   * A lost or slow connection, said under the list's title while it lasts (ChannelListOverlay's
+   * ConnectionBadge): it is why channels may not start. '' with none.
+   */
+  private connection(): string {
+    return getDeps().playback.view().notice || '';
+  }
+
+  /** The columns' height, less the badge's while it shows. */
+  private bodyHeight(): number {
+    return listLayout().bodyHeight - (this.connection() ? listLayout().badge : 0);
+  }
+
+  private categoriesHeight(): number {
+    return listLayout().categoriesHeight - (this.connection() ? listLayout().badge : 0);
   }
 
   /**
@@ -914,9 +933,10 @@ export class WatchScreen implements Screen {
     var top = this.chanTop(this.focus);
     var h = this.chanHeight(this.focus);
     var s = this.chanScroll;
-    if (jump && (top + h <= s || top >= s + listLayout().bodyHeight)) s = top;
+    var height = this.bodyHeight();
+    if (jump && (top + h <= s || top >= s + height)) s = top;
     else if (top < s) s = top;
-    else if (top + h > s + listLayout().bodyHeight) s = top + h - listLayout().bodyHeight;
+    else if (top + h > s + height) s = top + h - height;
     this.chanScroll = this.clampScroll(s, this.chanTotal());
   }
 
@@ -924,9 +944,10 @@ export class WatchScreen implements Screen {
   private catIntoView(toTop: boolean): void {
     var top = this.catFocus * listLayout().categoryRow;
     var s = this.catScroll;
+    var height = this.categoriesHeight();
     if (toTop || top < s) s = top;
-    else if (top + listLayout().categoryRow > s + listLayout().categoriesHeight) s = top + listLayout().categoryRow - listLayout().categoriesHeight;
-    this.catScroll = this.clampScroll(s, this.categories.length * listLayout().categoryRow, listLayout().categoriesHeight);
+    else if (top + listLayout().categoryRow > s + height) s = top + listLayout().categoryRow - height;
+    this.catScroll = this.clampScroll(s, this.categories.length * listLayout().categoryRow, height);
   }
 
   // ---- opening, closing, moving between the columns ----
@@ -1465,7 +1486,7 @@ export class WatchScreen implements Screen {
     var shower = this.showerFor(null);
     var first = Math.floor(this.catScroll / listLayout().categoryRow);
     var html = '<div class="mtv-krows" style="top:' + (first * listLayout().categoryRow - this.catScroll) + 'px">';
-    for (var c = first; c < this.categories.length && c * listLayout().categoryRow < this.catScroll + listLayout().categoriesHeight; c++) {
+    for (var c = first; c < this.categories.length && c * listLayout().categoryRow < this.catScroll + this.categoriesHeight(); c++) {
       var cat = this.categories[c];
       html += categoryRow(shower.show(cat.name), cat.members.length, !this.searchShown && c === this.shownCat,
         this.column === 'categories' && !this.onSearch && c === this.catFocus);
@@ -1498,7 +1519,7 @@ export class WatchScreen implements Screen {
     }
     var html = '<div class="mtv-crows" style="top:' + (top - this.chanScroll) + 'px">';
     var focusedHere = this.column === 'channels';
-    for (var i = first; i < n && top < this.chanScroll + listLayout().bodyHeight; i++) {
+    for (var i = first; i < n && top < this.chanScroll + this.bodyHeight(); i++) {
       var index = list.members[i];
       var c = this.channels[index];
       var nn = nowMs ? g.nowAndNext(c.entry, nowMs) : null;
@@ -1541,16 +1562,28 @@ export class WatchScreen implements Screen {
     var list = this.shownList();
     var more = this.moreOpen && this.column === 'channels' && list.members.length > 0;
     if (this.moreOpen && !more) this.moreOpen = false;
-    var html = '<div class="mtv-list"><div class="mtv-head" id="mtv-head">' + this.listHead(list) + '</div><div class="mtv-body">';
-    var chans = '<div class="mtv-chans" id="mtv-chans">' + this.channelRows(list) + '</div>';
+    // A connection badge under the title takes its height from the columns, as Android's Column does.
+    var L = listLayout();
+    var notice = this.connection();
+    var b = notice ? L.badge : 0;
+    if (b !== this.badgeShown) {
+      this.badgeShown = b;
+      this.chanIntoView(false);
+      this.catIntoView(false);
+    }
+    var tall = function (h: number): string { return b ? ' style="height:' + (h - b) + 'px"' : ''; };
+    var html = '<div class="mtv-list"><div class="mtv-head" id="mtv-head">' + this.listHead(list) + '</div>' +
+      (notice ? connectionBadge(notice, L.bodyTop - 8) : '') +
+      '<div class="mtv-body"' + (b ? ' style="top:' + (L.bodyTop + b) + 'px;height:' + (L.bodyHeight - b) + 'px"' : '') + '>';
+    var chans = '<div class="mtv-chans" id="mtv-chans"' + tall(L.bodyHeight) + '>' + this.channelRows(list) + '</div>';
     var divider = '<div class="mtv-divider"></div>';
     if (more) {
-      html += chans + divider + this.moreOf(list);
+      html += chans + divider + this.moreOf(list).replace('<div class="mtv-more">', '<div class="mtv-more"' + tall(L.bodyHeight) + '>');
     } else {
       html += '<div class="mtv-rail"><div class="mtv-tile' + (this.column === 'rail' ? ' focus' : '') + '">' + GEAR + '</div>' +
         '<div class="mtv-tile-label' + (this.column === 'rail' ? ' focus' : '') + '">Settings</div></div>' +
         '<div class="mtv-cats">' + searchField(this.query, this.column === 'categories' && this.onSearch, this.typing) +
-        '<div class="mtv-kview" id="mtv-kview">' + this.categoryRows() + '</div></div>' + divider + chans;
+        '<div class="mtv-kview" id="mtv-kview"' + tall(L.categoriesHeight) + '>' + this.categoryRows() + '</div></div>' + divider + chans;
     }
     return html + '</div><div class="mtv-foot"><div class="mtv-foot-line"></div><div class="mtv-hints" id="mtv-hints">' + esc(this.hints()) + '</div></div></div>';
   }

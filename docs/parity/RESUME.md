@@ -1,7 +1,7 @@
 # Where the parity work stands (resume here)
 
 Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–D: 273 unit tests, 121 journey checks and the smoke run pass.
+`main` has phases A–D: 275 unit tests, 124 journey checks and the smoke run pass.
 
 ## Done
 
@@ -16,21 +16,18 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
   - D3 (commit 1929a88): the Settings sections, the PIN gate, the text size;
   - D4 (commit 29a80cc): the quick setup (`src/app/welcome.ts`), with no START or PHONE page (D-01,
     LIM-01), so CHOOSE is the first page and its Back leaves MotionTV;
-  - D5: the matrix (110 NOT TESTED, 20 PARTIAL, 1 DIFFERENT, 9 NOT IMPLEMENTED, 7 PLATFORM BLOCKED),
+  - D5: the matrix (now 111 NOT TESTED, 19 PARTIAL, 1 DIFFERENT, 9 NOT IMPLEMENTED, 7 PLATFORM BLOCKED),
     doc 03 (§3.1.3, LIM-17, phase D status), doc 04 (journeys after phase D, the captures table),
-    screenshots in `screenshots/phase-d/`, and the Settings clock in the TV's 12- or 24-hour time.
+    screenshots in `screenshots/phase-d/`, and the Settings clock in the TV's 12- or 24-hour time;
+  - after D5: the connection badge under the list's title (UX-21, tizen-D17), and the release
+    workflow (`.github/workflows/release-wgt.yml`, `tools/ci-package.sh`) that builds both `.wgt`
+    packages on GitHub and publishes them for testers.
 
 ## Next
 
 Phase D leftovers (in the matrix as NOT IMPLEMENTED or PARTIAL), none needing a TV:
 - the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30);
 - the marquee for long names and programme titles (UX-33);
-- the list header's connection badge (UX-21). Android: `ChannelListOverlay.kt` 456–459 draws
-  `ConnectionBadge(connection, background = FluxSurfaceVariant)` under the header (12 dp gap; padding
-  20 × 12 dp, radius 12 dp, icon 32 dp, label 22 sp SemiBold; `StreamNotices.kt` 228), and the
-  columns below shrink to fit. Tizen: the words are `view.notice` (`playback.ts`), shown today only
-  over the picture (`live.ts`, the top-right corner); `.mtv-body` is fixed at top 166 px and height
-  779 px, so the body and `listLayout()`'s heights must move down with the badge;
 - the short EPG for a channel the guide lacks (D-02 b; `readShortEpg` exists, unused).
 
 Phase E (visual refinement), which needs the Android references first:

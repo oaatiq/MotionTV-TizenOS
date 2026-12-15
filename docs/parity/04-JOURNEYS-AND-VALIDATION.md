@@ -103,6 +103,7 @@ Added in Settings › Playlists › A link) are no longer taken: J-16 now goes t
 | `tizen-D14-quick-setup-not-added.jpg` | quick setup LINK, Not added, focus on Add the link | R-02, R-05 |
 | `tizen-D15-quick-setup-loading.jpg` | Loading your channels, "Step 2 of 3" | R-03 |
 | `tizen-D16-quick-setup-all-set.jpg` | All set, 12 live channels, TV in 5 s, Watch live TV now focused | R-04 |
+| `tizen-D17-list-no-network.jpg` | channel list with "No network connection" under the title | R-08, R-19 |
 | `tizen-B02-settings-playlists-first.jpg` | Settings › Playlists, nothing saved (from More options in Settings) | R-15 (first run) |
 | `tizen-B03-settings-menu.jpg` | "MotionTV Settings" menu in Android's order, Playlists focused | A-09 |
 | `tizen-B05-banner.jpg` | the TV started by itself after All set, banner | A-06 |
@@ -171,9 +172,9 @@ following:
 - checks each step's words, focus and the stream the mock player was asked to open;
 - saves the captures listed in §4.1.
 
-Last run (phase D): **121 of 121 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
+Last run (phase D): **124 of 124 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
 J-06, J-07, J-08, J-10, J-11, J-12, J-14, J-15 and J-16 (through the quick setup), with J-02, J-03
-and J-09 partly; and the phase D sections: what is on in the list, More, Find a channel, the banner's
+and J-09 partly; and the phase D sections: what is on in the list, the connection badge, More, Find a channel, the banner's
 Now and Next, More with no guide, and the account's guide (xmltv.php, gzipped). J-13 is not in the
 runner.
 

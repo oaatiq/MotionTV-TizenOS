@@ -43,7 +43,7 @@ function setup(options) {
     screen.show(watch);
     page.advance(200);
   }
-  return { watch: watch, calls: calls, root: root };
+  return { watch: watch, calls: calls, root: root, view: view };
 }
 
 function press(watch, k, at) {
@@ -360,5 +360,49 @@ test('a release whose press was never seen does nothing', function () {
     s.watch.key('ok', 'up', false, page.clock.t + 900);
     assert.equal(s.watch.overlay, 'list');
     assert.equal(s.calls.plays.length, plays);
+  } finally { page.fake(false); }
+});
+
+test('a lost or slow connection is said under the list title, and the columns make room for it', function () {
+  var s = setup();
+  try {
+    var L = require('../build/app/textScale').listLayout();
+    press(s.watch, 'ok');
+    assert.doesNotMatch(s.watch.render(), /mtv-conn/);
+    s.view.notice = 'No network connection';
+    var html = s.watch.render();
+    assert.match(html, /<div class="mtv-conn" style="top:\d+px"><span class="mtv-conn-icon"><svg[\s\S]*?<\/svg><\/span><span class="mtv-conn-text">No network connection<\/span><\/div>/);
+    assert.ok(html.indexOf('mtv-conn') > html.indexOf('mtv-head') && html.indexOf('mtv-conn') < html.indexOf('mtv-body'));
+    assert.match(html, new RegExp('class="mtv-body" style="top:' + (L.bodyTop + L.badge) + 'px;height:' + (L.bodyHeight - L.badge) + 'px"'));
+    assert.match(html, new RegExp('id="mtv-chans" style="height:' + (L.bodyHeight - L.badge) + 'px"'));
+    assert.match(html, new RegExp('id="mtv-kview" style="height:' + (L.categoriesHeight - L.badge) + 'px"'));
+    s.view.notice = 'Slow connection';
+    assert.match(s.watch.render(), /mtv-conn-text">Slow connection</);
+    s.view.notice = '';
+    html = s.watch.render();
+    assert.doesNotMatch(html, /mtv-conn/);
+    assert.match(html, /<div class="mtv-body">/);
+  } finally { page.fake(false); }
+});
+
+test('the focused channel stays in sight when the connection badge takes its room', function () {
+  var many = [];
+  for (var n = 1; n <= 30; n++) many.push(channel(n, 'Channel ' + n, 'News'));
+  var s = setup({ channels: many });
+  try {
+    var L = require('../build/app/textScale').listLayout();
+    var w = s.watch;
+    press(w, 'ok');
+    // Down until the focused row would be hidden by the badge, still in sight without it.
+    while (w.chanTop(w.focus) + w.chanHeight(w.focus) <= L.bodyHeight - L.badge) {
+      press(w, 'down');
+      page.advance(100);
+    }
+    assert.equal(w.chanScroll, 0);
+    s.view.notice = 'Slow connection';
+    w.render();
+    assert.ok(w.chanScroll > 0);
+    assert.ok(w.chanTop(w.focus) >= w.chanScroll);
+    assert.ok(w.chanTop(w.focus) + w.chanHeight(w.focus) <= w.chanScroll + L.bodyHeight - L.badge);
   } finally { page.fake(false); }
 });

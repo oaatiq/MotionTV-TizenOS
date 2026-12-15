@@ -77,7 +77,7 @@ Abbreviations in the Android source column: `MA` `MainActivity.kt`, `VM` `ui/App
 | UX-18 | Hold-for-Settings ring | OV `HoldForSettingsHint` | from 400 ms, two texts (§1.4.3) | R-10 | live `HoldHint`, index.html `#hold` | = Android | ring from 0.4 s, full at 2 s, both texts, gear accent when full; the waiting dots hidden meanwhile | NOT TESTED | SC, DJ, TV | — |
 | UX-19 | Transient message | OV `TransientMessage` | top-centre scrim, 22 sp, 2.5 s | R-11 | live | = Android | top centre, 2.5 s ("No channel N") | NOT TESTED | SC, DJ | — |
 | UX-20 | List panel | CL | 844 dp [1688 px], `0xF2080C14` (§1.5.2) | A-08* | css `.mtv-list`, `src/app/textScale.ts` | = Android | 1688 px (844 dp × 2 at 100 %, wider with the text size), `rgba(8,12,20,0.95)` | NOT TESTED | SC, DJ | — |
-| UX-21 | List header | CL, CO `SectionTitle` | title 30 sp, count 20 sp, clock 34 sp, badge, connection badge | A-08* | live `header`, css `.mtv-head` | = Android | title 60 px, count 40 px, the list's badge, the clock; no connection badge | PARTIAL | SC, DJ | LIM-04 (font) |
+| UX-21 | List header | CL, CO `SectionTitle` | title 30 sp, count 20 sp, clock 34 sp, badge, connection badge | A-08* | live `header`, css `.mtv-head` | = Android | title 60 px, count 40 px, the list's badge, the clock; while the network is lost or slow, the connection badge under the title ("No network connection" with Wi-Fi struck out, "Slow connection" with it faint), the columns moving down to make room and the focused channel kept in sight (tizen-D17) | NOT TESTED | SC, UT, DJ | LIM-04 (font) |
 | UX-22 | Rail | CL `RailButton` | Settings · Playlists · Movies · Series (§1.5.2) | A-08 | live, css `.mtv-rail` | = Android for Settings and Playlists | Settings only, 80 dp × the text size; no Playlists button (the chooser is not done), no Movies or Series (D-05) | PARTIAL | SC, J-05 | LIM-11 (Movies/Series) |
 | UX-23 | Category entries | CL | Favorites, All channels, groups in order; no group only in All (§1.5.3) | A-08 | live `buildCategories`, `src/core/lineup.ts` `lineupOf` | = Android | Favorites, All channels, then the groups in first-appearance order; a channel without a group only in All (phase C) | NOT TESTED | UT, DJ J-12 | — |
 | UX-24 | Category row look | CO `CategoryRow` | 250 dp wide, ≈ 47 dp high, 20 sp, focus border | A-08 | css `.mtv-krow` | = Android | 500 px wide, 95 px high, 40 px text, the focus with its 6 px white border | NOT TESTED | SC | LIM-04 |
@@ -271,13 +271,13 @@ while START is missing, LIM-01).
 
 | Group | Rows | NOT TESTED | PARTIAL | DIFFERENT | NOT IMPLEMENTED | PLATFORM BLOCKED |
 |---|---|---|---|---|---|---|
-| UX | 52 | 32 | 16 | 1 | 2 | 1 |
+| UX | 52 | 33 | 15 | 1 | 2 | 1 |
 | NAV | 30 | 26 | 2 | 0 | 2 | 0 |
 | FOCUS | 15 | 15 | 0 | 0 | 0 | 0 |
 | PLAY | 13 | 9 | 0 | 0 | 2 | 2 |
 | IPTV | 20 | 15 | 2 | 0 | 2 | 1 |
 | SET | 17 | 13 | 0 | 0 | 1 | 3 |
-| **All** | **147** | **110** | **20** | **1** | **9** | **7** |
+| **All** | **147** | **111** | **19** | **1** | **9** | **7** |
 
 Counted from the tables above by script (`python3` over the rows' ninth column), not by hand.
 Phase A's baseline was 25 / 22 / 30 / 62 / 8; after phase B, 51 / 25 / 13 / 51 / 7; after phase C,

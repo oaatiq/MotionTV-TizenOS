@@ -6,8 +6,8 @@
 #   - a push to main that changes the app: the packages are built and kept as the run's artifact,
 #     with no release, so a packaging problem shows before a release is made.
 #
-# The packages are signed with a Tizen author certificate made for the run and thrown away, and
-# Tizen's public distributor certificate. A Samsung TV installs only a package signed with a
+# The packages are signed by tools/ci-package.sh with a Tizen author certificate made for the run
+# and thrown away, and Tizen's public distributor certificate. A Samsung TV installs only a package signed with a
 # Samsung certificate for that TV, so each tester's installer (Apps2Samsung) or Tizen Studio signs
 # it again. No provider details are ever packaged: tools/package.sh refuses when
 # app/config.local.json exists (MOTIONTV_RELEASE=1), and the check step looks again in each .wgt.
@@ -22,6 +22,7 @@ on:
       - 'src/**'
       - 'app/**'
       - 'tools/package.sh'
+      - 'tools/ci-package.sh'
       - 'tools/bundle.js'
       - 'package.json'
       - 'package-lock.json'
@@ -109,47 +110,22 @@ jobs:
           if [ ! -s "$BIN" ]; then echo "::error::No Tizen Studio CLI found for: $TIZEN_STUDIO_VERSIONS"; exit 1; fi
           chmod +x "$BIN"
           "$BIN" --accept-license "$HOME/tizen-studio"
+          # A keyring for the CLI's passwords (see tools/ci-package.sh).
+          sudo apt-get install -y gnome-keyring libsecret-tools dbus-x11 > /dev/null
           echo "$HOME/tizen-studio/tools/ide/bin" >> "$GITHUB_PATH"
           echo "$HOME/tizen-studio/tools" >> "$GITHUB_PATH"
 
-      - name: Make a signing profile for this run
-        run: |
-          set -euo pipefail
-          tizen version
-          PW="$(openssl rand -hex 16)"
-          echo "::add-mask::$PW"
-          tizen certificate -a MotionTV -p "$PW" -n "MotionTV release build" -o MotionTV -f motiontv-release
-          P12="$(find "$HOME" -name motiontv-release.p12 -print -quit)"
-          if [ -z "$P12" ]; then echo "::error::tizen certificate made no motiontv-release.p12"; exit 1; fi
-          tizen security-profiles add -n MotionTV -a "$P12" -p "$PW"
-          PROFILES="$(find "$HOME/tizen-studio-data" -name profiles.xml -print -quit)"
-          if [ -z "$PROFILES" ]; then echo "::error::No profiles.xml after security-profiles add"; exit 1; fi
-          tizen cli-config "profiles.path=$PROFILES"
-          # With no desktop keyring the CLI cannot read the password files it wrote, so the profile
-          # gets the passwords themselves: this run's author password, and the public one of Tizen's
-          # distributor certificate.
-          AUTHOR_PW="$PW" node -e '
-            var fs = require("fs"), file = process.argv[1], xml = fs.readFileSync(file, "utf8");
-            xml = xml.replace(/<profileitem\b[^>]*>/g, function (tag) {
-              var d = /distributor="(\d)"/.exec(tag);
-              if (!d || !/key="[^"]+"/.test(tag)) return tag;
-              var pw = d[1] === "0" ? process.env.AUTHOR_PW : d[1] === "1" ? "tizenpkcs12passfor" : null;
-              return pw === null ? tag : tag.replace(/password="[^"]*"/, "password=\"" + pw + "\"");
-            });
-            fs.writeFileSync(file, xml);
-          ' "$PROFILES"
-          tizen security-profiles list
-
-      - name: Package both builds
+      - name: Sign and package both builds
+        timeout-minutes: 15
         env:
           MOTIONTV_VERSION: ${{ steps.version.outputs.number }}
           MOTIONTV_RELEASE: '1'
-          TIZEN_PROFILE: MotionTV
           NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
-          MOTIONTV_FLAVOUR=viewer bash tools/package.sh
-          MOTIONTV_FLAVOUR=developer bash tools/package.sh
+          # The Tizen CLI keeps certificate passwords in the desktop keyring: tools/ci-package.sh
+          # unlocks one made for the run, in a D-Bus session of its own.
+          dbus-run-session -- bash tools/ci-package.sh
           mkdir -p release
           mv dist/MotionTV-all.wgt "release/MotionTV-$NAME.wgt"
           mv dist/MotionTVProbe-all.wgt "release/MotionTV-Probe-$NAME.wgt"

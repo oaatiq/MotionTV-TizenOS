@@ -19,7 +19,7 @@ screens) are done and checked on the desktop. None has been run on a TV.
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
 | — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D |
-| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 121 checks) |
+| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 124 checks) |
 | — | [`dev/parity-shots.js`](../../dev/parity-shots.js) | re-renders the phase A Tizen captures and measures the list (developer build) |
 
 Not yet producible, and why: journeys on a Samsung TV, and with them the final report (deliverable
@@ -79,7 +79,8 @@ Films/Series (D-05), no saved guide after a restart, no live account check on th
 ## Phase D: what changed
 
 - **Channel list and banner** (`src/app/listView.ts`, `live.ts`): Android's rows with what is on and
-  the minutes left, the playing mark, ★, the hint strip for each column, Find a channel (typed with
+  the minutes left, the playing mark, ★, the hint strip for each column, the connection badge under the title while
+  the network is lost or slow, Find a channel (typed with
   the TV keyboard, "Find “…”" with its count), and the banner with Now and Next and the clock card.
 - **More** (▶ on a channel): Now with its bar, Next and Watch; Android's gap cards when there is no
   guide or no programme. ◀ and Back close it; nothing it does changes what plays.
@@ -95,8 +96,7 @@ Films/Series (D-05), no saved guide after a restart, no live account check on th
   while there are no channels.
 
 Not in phase D, recorded in the matrix: the START and PHONE pages (D-01 spike, LIM-01); Even volume,
-Maximum quality and Match refresh rate (D-04); Movies and Series (D-05); the marquee (UX-33); the
-list header's connection badge (UX-21); the Playlists chooser and "Let viewers switch playlists"
+Maximum quality and Match refresh rate (D-04); Movies and Series (D-05); the marquee (UX-33); the Playlists chooser and "Let viewers switch playlists"
 (UX-47, IPTV-18, NAV-30); and the short EPG for a channel the guide lacks (D-02). LIM-17 records
 that every return to MotionTV counts as opening it, for Opens on.
 
@@ -106,8 +106,8 @@ that every return to MotionTV counts as opening it, for Opens on.
 |---|---|---|---|---|
 | Matrix rows | 147 | 147 | 147 | 147 |
 | IDENTICAL | 0 | 0 | 0 | 0 (no journey has been run on a TV) |
-| NOT TESTED (implemented, matches by code review; desktop journey where one exists) | 25 | 51 | 66 | 110 |
-| PARTIAL | 22 | 25 | 28 | 20 |
+| NOT TESTED (implemented, matches by code review; desktop journey where one exists) | 25 | 51 | 66 | 111 |
+| PARTIAL | 22 | 25 | 28 | 19 |
 | DIFFERENT | 30 | 13 | 5 | 1 (UX-50, the typeface: Roboto in phase E, D-03) |
 | NOT IMPLEMENTED | 62 | 51 | 41 | 9 |
 | PLATFORM BLOCKED | 8 | 7 | 7 | 7 (LIM-01, -08, -09, -16; see the register) |
@@ -118,8 +118,8 @@ is missing (LIM-01). None has been pressed on a Samsung TV yet.
 
 Phase D evidence:
 
-- `npm test`: 273 unit tests.
-- `npm run journeys`: 121 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
+- `npm test`: 275 unit tests.
+- `npm run journeys`: 124 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
   phase D sections (viewer build, mock TV; doc 04 §4.2.1).
 - `npm run smoke`: the probe's own checks (developer build).
 

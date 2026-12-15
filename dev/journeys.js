@@ -569,6 +569,16 @@ async function main() {
     check(/mtv-crow two focus[^]*?Cartoons[^]*?min left[^]*?mtv-more-chip/.test(await html()),
       'the focused row: the programme, "N min left", and the ▶ (i) chip');
     await shot('tizen-D01-list-programmes.png');
+    await page.evaluate(function () { window.__mock.gateway(false); });
+    check(await rootHas('mtv-conn-text">No network connection<', 6000) &&
+      /mtv-head[^]*?mtv-conn[^]*?class="mtv-body" style="top:/.test(await html()),
+      'the network lost for 3 s: "No network connection" under the list\'s title, the columns moved down');
+    check(/mtv-crow two focus[^]*?Cartoons/.test(await html()), 'the focus stays on its channel');
+    await shot('tizen-D17-list-no-network.png');
+    await page.evaluate(function () { window.__mock.gateway(true); });
+    check(await page.waitForFunction(function () { return !/mtv-conn/.test(document.getElementById('root').innerHTML); },
+      null, { timeout: 5000, polling: 100 }).then(function () { return true; }, function () { return false; }),
+      'the network back: the badge goes');
     await key('ArrowRight', 400);
     var more = await text();
     check(/mtv-more"/.test(await html()) && /Now\s+Cartoons show 1/.test(more) && /min left/.test(more) && /Next\s+\d+:\d\d( [AP]M)?\s+Cartoons show 2/.test(more) && /OK\s+▶︎?\s*Watch/.test(more),

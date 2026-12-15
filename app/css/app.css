@@ -142,6 +142,10 @@ html, body {
 .mtv-title { flex: 0 1 auto; min-width: 0; font-size: 60px; font-weight: bold; line-height: 70px; overflow: hidden; text-overflow: ellipsis; }
 .mtv-count { flex: none; font-size: 40px; line-height: 47px; color: #b7c2d0; margin-left: 32px; padding-bottom: 8px; }
 .mtv-clock { flex: none; margin-left: 32px; font-size: 68px; font-weight: bold; line-height: 80px; }
+/* ConnectionBadge under the title: 12 dp round corners, 20 × 12 dp padding, a 32 dp icon, 22 sp SemiBold. */
+.mtv-conn { position: absolute; left: 96px; display: flex; align-items: center; padding: 24px 40px; border-radius: 24px; background: #1e2a3a; font-size: 44px; font-weight: 600; line-height: 52px; white-space: nowrap; }
+.mtv-conn-icon { flex: none; width: 64px; height: 64px; margin-right: 24px; }
+.mtv-conn-icon svg { display: block; width: 64px; height: 64px; }
 .mtv-body { position: absolute; left: 96px; top: 166px; width: 1496px; height: 779px; display: flex; }
 .mtv-foot { position: absolute; left: 96px; bottom: 54px; width: 1496px; }
 .mtv-foot-line { height: 2px; margin-bottom: 16px; background: rgba(255, 255, 255, 0.1); }

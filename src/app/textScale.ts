@@ -28,6 +28,11 @@ export interface ListLayout {
   bodyHeight: number;
   /** The categories under the search field. */
   categoriesHeight: number;
+  /**
+   * What the connection badge takes from the columns while it shows (ChannelListOverlay: 12 dp, the
+   * badge with 12 dp above and below a line of 22 sp or its 32 dp icon; the 16 dp under it were there).
+   */
+  badge: number;
   header: number;
   mark: number;
   number: number;
@@ -77,6 +82,7 @@ export function layoutFor(percent: number): ListLayout {
     bodyTop: bodyTop,
     bodyHeight: bodyHeight,
     categoriesHeight: bodyHeight - 96 - 20,
+    badge: 24 + 48 + Math.max(64, px(52, s)),
     header: header,
     mark: px(32, s),
     number: px(116, s),
