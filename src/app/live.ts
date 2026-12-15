@@ -44,6 +44,7 @@ import { settings } from './settings';
 import * as records from './records';
 import { developerBuild } from './flavour';
 import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, currentScreen, getDeps, rootElement } from './screen';
+import { exactNow } from './netTime';
 
 var LAST_CHANNEL_SAVE_DELAY_MS = 3000;
 /** OK held this long on the picture opens Settings, on letting go (AppViewModel.HOLD_FOR_SETTINGS_MS). */
@@ -651,7 +652,7 @@ export class WatchScreen implements Screen {
     var self = this;
     this.bannerTimer = setTimeout(function () {
       var channel = self.channels[self.currentIndex];
-      if (channel && now() < self.bannerUntil + 100 && currentGuide().nowAndNext(channel.entry, Date.now()) !== null) {
+      if (channel && now() < self.bannerUntil + 100 && currentGuide().nowAndNext(channel.entry, exactNow()) !== null) {
         self.bannerUntil += BANNER_WITH_GUIDE_MS - BANNER_MS;
         self.bannerTimer = setTimeout(refresh, BANNER_WITH_GUIDE_MS - BANNER_MS + 50);
       }
@@ -1399,7 +1400,7 @@ export class WatchScreen implements Screen {
     // with the connection. Not twice: a retry and the reconnecting screen show the reason themselves.
     var notice = view.notice && this.overlay !== 'list' && !problem && !view.retry ? view.notice : '';
     if (showBanner || notice) {
-      html += '<div class="mtv-topright">' + (showBanner ? clockCard(Date.now()) : '') +
+      html += '<div class="mtv-topright">' + (showBanner ? clockCard(exactNow()) : '') +
         (notice ? '<div class="corner-notice' + (showBanner ? ' under' : '') + '">' + esc(notice) + '</div>' : '') + '</div>';
     }
     if (this.overlay === 'number') html += this.numberOverlay();
@@ -1441,7 +1442,7 @@ export class WatchScreen implements Screen {
   /** The channel banner (ChannelInfoBanner): the name without the label its category says; Now and Next unless brief. */
   private bannerOf(channel: Channel, status: string): string {
     var g = currentGuide();
-    var nowMs = Date.now();
+    var nowMs = exactNow();
     var nn = this.bannerBrief ? null : g.nowAndNext(channel.entry, nowMs);
     var group = channel.group && !/^\s*$/.test(channel.group) ? channel.group : null;
     return banner({
@@ -1478,7 +1479,7 @@ export class WatchScreen implements Screen {
     var title = list === this.searchCat ? { badge: null, text: list.name } : this.showerFor(null).show(list.name);
     return '<div class="mtv-head-main">' + (title.badge !== null ? tagBadge(title.badge, 'b40 mtv-head-badge') : '') +
       '<span class="mtv-title" dir="auto">' + esc(title.text) + '</span><span class="mtv-count">' + esc(channelsText(list.members.length)) + '</span></div>' +
-      '<span class="mtv-clock">' + esc(timeText(Date.now())) + '</span>';
+      '<span class="mtv-clock">' + esc(timeText(exactNow())) + '</span>';
   }
 
   /** The categories in sight, under the search field. */
@@ -1507,7 +1508,7 @@ export class WatchScreen implements Screen {
     var shower = this.showerFor(list === this.searchCat || list.key === BROWSE_ALL || list.key === BROWSE_FAVORITES ? null : list.key);
     var two = programmeInList();
     var g = currentGuide();
-    var nowMs = two && g.channelCount > 0 ? Date.now() : 0;
+    var nowMs = two && g.channelCount > 0 ? exactNow() : 0;
     // The first row in sight, and where it starts.
     var first = 0;
     var top = 0;
@@ -1547,7 +1548,7 @@ export class WatchScreen implements Screen {
     if (!c) return '';
     var readiness = this.readiness();
     var g = currentGuide();
-    var nowMs = Date.now();
+    var nowMs = exactNow();
     var nn = readiness === 'READY' ? g.nowAndNext(c.entry, nowMs) : null;
     var found = readiness === 'READY' && (nn !== null || g.programmesFor(c.entry) !== null);
     var group = c.group && !/^\s*$/.test(c.group) ? c.group : null;

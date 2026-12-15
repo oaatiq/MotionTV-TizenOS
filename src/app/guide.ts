@@ -20,6 +20,7 @@ import { InflateStream, TextStream, isGzip, isTooLarge } from '../core/inflate';
 import { now } from '../platform/clock';
 import * as records from './records';
 import { channelsText } from './words';
+import { exactNow } from './netTime';
 
 /** How old the guide may get before it is fetched again (GuideRepository.MAX_AGE_MS). */
 export var MAX_AGE_MS = 12 * 3600000;
@@ -310,7 +311,7 @@ function refreshGuide(sources: string[], playlistId: string | null, channels: Gu
   changed();
   var started = now();
   var wanted = wantedKeys(channels);
-  var nowMs = Date.now();
+  var nowMs = exactNow();
   var fromMs = nowMs - KEEP_BEFORE_MS;
   var toMs = nowMs + KEEP_AFTER_MS;
   var lang = language();
@@ -359,7 +360,7 @@ function refreshGuide(sources: string[], playlistId: string | null, channels: Gu
       changed();
       return false;
     }
-    var made = guideOf(all, Date.now(), sources, playlistId, wanted);
+    var made = guideOf(all, exactNow(), sources, playlistId, wanted);
     made.madeFor(channels);
     guide = made;
     problem = null;

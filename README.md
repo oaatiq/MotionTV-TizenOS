@@ -208,6 +208,17 @@ plays with no sound, press it. The audio and every audio track, as AVPlay has th
 go into the records, and the banner says what was found (TEST-PROTOCOL.md section 7c). Back with no
 channels returns to the probe's home. In the probe's menus, CH+ and CH− move a page.
 
+## The time shown
+
+The clocks, the guide and the history show the exact time wherever the TV is. MotionTV checks it on
+the internet at start and every 6 hours: the moment, and the offset of the TV's time zone by that
+zone's current rules, from the World Time API (worldtimeapi.org, else time.now). It asks by the zone
+set on the TV, or by the TV's internet address when that zone is only an offset. If neither answers,
+Cloudflare's trace (www.cloudflare.com) gives the moment alone. Until a check answers, and when
+none can, the TV's own clock and zone are used, with zone rules newer than many TVs carry (Morocco
+on GMT since 20 September 2026). Nothing about the viewer, the playlist or the provider is sent.
+The records say "Time checked", with how far off the TV's clock and zone data were.
+
 ## Credentials
 
 User names, passwords, tokens and account paths are removed from every record, log line and export.

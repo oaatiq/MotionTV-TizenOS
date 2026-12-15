@@ -135,7 +135,26 @@ async function main() {
   var browser = await chromium.launch();
   var problems = [];
   try {
-    var context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+    // The browser on UTC, whatever this computer's zone: the time check below depends on it.
+    var context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, timezoneId: 'UTC' });
+    // The exact time (src/app/netTime.ts), never from the real services here. The mock TV's zone is
+    // the browser's UTC, which names no place, so the time is asked by the TV's address; the answer
+    // is an hour ahead of UTC (as Lagos), so the list's clock shows the service's time, not the browser's.
+    var timeAsked = 0;
+    await context.route(/^https:\/\/(worldtimeapi\.org|time\.now|www\.cloudflare\.com)\//, function (route) {
+      if (!/^https:\/\/worldtimeapi\.org\/api\/ip$/.test(route.request().url())) return route.abort();
+      timeAsked++;
+      var t = Date.now();
+      var utc = new Date(t).toISOString().replace('Z', '+00:00');
+      var local = new Date(t + 3600000).toISOString().replace('Z', '+01:00');
+      return route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' },
+        body: JSON.stringify({
+          abbreviation: 'WAT', client_ip: '203.0.113.9', datetime: local, dst: false, dst_from: null, dst_offset: 0,
+          dst_until: null, raw_offset: 3600, timezone: 'Africa/Lagos', unixtime: Math.floor(t / 1000), utc_datetime: utc, utc_offset: '+01:00'
+        })
+      });
+    });
     var page = await context.newPage();
     page.on('pageerror', function (e) { problems.push('page error: ' + e.message); });
     page.on('console', function (m) {
@@ -569,6 +588,15 @@ async function main() {
     check(/mtv-crow two focus[^]*?Cartoons[^]*?min left[^]*?mtv-more-chip/.test(await html()),
       'the focused row: the programme, "N min left", and the ▶ (i) chip');
     await shot('tizen-D01-list-programmes.png');
+    var clockText = await page.evaluate(function () { var c = document.querySelector('.mtv-clock'); return c ? c.textContent : ''; });
+    var shownMinutes = (function (m) {
+      if (!m) return -1;
+      var h = Number(m[1]) % (m[3] ? 12 : 24) + (m[3] === 'PM' ? 12 : 0);
+      return h * 60 + Number(m[2]);
+    })(/(\d+):(\d\d)\s*([AP]M)?/.exec(clockText));
+    var aheadMinutes = function (ms) { var d = new Date(ms + 3600000); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+    check(timeAsked > 0 && (shownMinutes === aheadMinutes(Date.now()) || shownMinutes === aheadMinutes(Date.now() - 60000)),
+      'the list\'s clock: the time service\'s, an hour ahead of the browser\'s UTC (' + clockText + ')');
     await page.evaluate(function () { window.__mock.gateway(false); });
     check(await rootHas('mtv-conn-text">No network connection<', 6000) &&
       /mtv-head[^]*?mtv-conn[^]*?class="mtv-body" style="top:/.test(await html()),

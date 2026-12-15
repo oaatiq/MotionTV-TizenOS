@@ -15,6 +15,7 @@ import * as screen from './screen';
 import { WatchScreen } from './live';
 import { flavour } from './flavour';
 import { timeZoneFacts } from '../platform/timeFormat';
+import * as netTime from './netTime';
 
 export interface App {
   playback: Playback;
@@ -101,6 +102,7 @@ export function boot(): App {
     } else {
       records.info('App visible again');
       if (watch && screen.currentScreen() === watch) watch.resume();
+      netTime.appVisible();
     }
   });
 
@@ -119,6 +121,7 @@ export function boot(): App {
         else if (name === 'GATEWAY_CONNECTED') {
           playback.networkChanged(true);
           if (watch) watch.networkBack();
+          netTime.networkBack();
         }
       });
     }
@@ -141,6 +144,8 @@ export function boot(): App {
 
   // The TV's zone and the web engine's, which can differ: the times shown follow the TV's (timeFormat).
   records.info('Started', { build: w.MOTIONTV_BUILD || null, flavour: flavour(), keys: keys, time: timeZoneFacts() });
+  // The exact time, checked on the internet; the TV's own until it answers (netTime).
+  netTime.startChecking(function () { screen.refresh(); });
   var configured = importLocalConfig().then(function (note) {
     records.info(note);
   }, function (e) {

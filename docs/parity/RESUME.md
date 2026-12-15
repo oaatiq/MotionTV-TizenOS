@@ -1,7 +1,7 @@
 # Where the parity work stands (resume here)
 
 Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–D: 282 unit tests, 124 journey checks and the smoke run pass.
+`main` has phases A–D: 293 unit tests, 125 journey checks and the smoke run pass.
 
 ## Done
 
@@ -25,7 +25,10 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
   - the times shown follow the TV's own time zone (`tizen.time`), not the web engine's, and rules
     newer than the TV's data win over it: Morocco has been on GMT since 20 September 2026, which a
     tester in Casablanca saw as GMT+1 (LIM-18, `src/platform/timeFormat.ts` `tvTime`, `NEWER_RULES`);
-    the "Started" record and the developer build's device facts give the zone and its offsets.
+    the "Started" record and the developer build's device facts give the zone and its offsets;
+  - the exact time, checked on the internet (`src/app/netTime.ts`): the World Time API by the TV's
+    zone (by its address when the zone names no place), Cloudflare's trace for the moment alone,
+    the TV's own until then. Still to confirm on a TV: that the services answer a packaged app.
 
 ## Next
 

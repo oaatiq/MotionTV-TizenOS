@@ -11,7 +11,8 @@
 // reads the zone as it starts, and the TV can set its clock later, or by an offset of its own), and
 // the times shown were then off by that much. Elsewhere, the browser's zone. Where a country changed
 // its rules after many TVs' zone data was made (Morocco back on GMT since 20 September 2026), the newer
-// rule wins over the TV's (NEWER_RULES), so the time shown is the exact one.
+// rule wins over the TV's (NEWER_RULES). Above both, the zone's offset as a time service on the
+// internet gives it (src/app/netTime.ts, setCheckedZone), so the time shown is the exact one.
 
 var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -68,6 +69,20 @@ var offsetsRead = 0;
 var forcedOffset: number | null = null;
 var zoneRead: string | null | undefined;
 
+/** The zone's offset as a time service gave it (src/app/netTime.ts), for the moments it holds for. */
+export interface CheckedZone { offsetMin: number; fromMs: number; untilMs: number; zone: string | null; service: string }
+var checked: CheckedZone | null = null;
+
+/** The time service's answer, which wins over the TV's own zone data while it holds; null to drop it. */
+export function setCheckedZone(zone: CheckedZone | null): void {
+  checked = zone;
+  offsets = {};
+}
+
+export function checkedZone(): CheckedZone | null {
+  return checked;
+}
+
 /**
  * Zone rules newer than the ones many TVs carry, applied over what the TV says, so its clock is the
  * country's exact time even when the TV's own zone data is older than the change.
@@ -79,7 +94,7 @@ var NEWER_RULES: Array<{ zones: string[]; from: number; offset: number }> = [
 ];
 
 /** The TV's zone as tizen.time names it, else the web engine's; null when neither says. */
-function tvZoneName(): string | null {
+export function tvZoneName(): string | null {
   var w: any = typeof window !== 'undefined' ? window : {};
   try {
     if (w.tizen && w.tizen.time && typeof w.tizen.time.getLocalTimezone === 'function') {
@@ -138,8 +153,9 @@ function tizenOffset(ms: number): number | null {
 }
 
 /**
- * The TV's offset from UTC at [ms], in minutes: its zone as its clock settings give it, with a rule
- * newer than the TV's own data where one applies (NEWER_RULES).
+ * The offset from UTC at [ms], in minutes: the time service's (checked on the internet) while its
+ * answer holds; else the TV's zone as its clock settings give it, with a rule newer than the TV's own
+ * data where one applies (NEWER_RULES).
  */
 export function tvOffsetMinutes(ms: number): number {
   if (forcedOffset !== null) return forcedOffset;
@@ -153,7 +169,8 @@ export function tvOffsetMinutes(ms: number): number {
   var known = offsets[span];
   if (known === undefined) {
     if (zoneRead === undefined) zoneRead = tvZoneName();
-    var newer = newerRuleOffset(zoneRead, ms);
+    var net = checked !== null && ms >= checked.fromMs && ms < checked.untilMs ? checked.offsetMin : null;
+    var newer = net !== null ? net : newerRuleOffset(zoneRead, ms);
     var tv = newer !== null ? newer : tizenOffset(ms);
     known = tv !== null ? tv : -new Date(ms).getTimezoneOffset();
     offsets[span] = known;
@@ -189,6 +206,7 @@ export function forceOffsetForTests(minutes: number | null): void {
   offsets = {};
   offsetsRead = 0;
   zoneRead = undefined;
+  checked = null;
 }
 
 /** "7:00 PM" or "19:00", on the TV's clock, as its settings say. */

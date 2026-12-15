@@ -19,6 +19,7 @@ import { updatedAt, guideUrlsOf } from './sources';
 import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
 import * as flows from './playlistFlows';
 import { channelsText, kindText, accountLine, updatedText, whenText } from './words';
+import { exactNow } from './netTime';
 
 function svg(path: string): string {
   return '<svg viewBox="0 0 24 24"><path d="' + path + '"/></svg>';
@@ -480,7 +481,7 @@ export class PlaylistPages {
       (inUse ? '<span class="mtv-in-use">' + ICON_CHECK + 'IN USE</span>' : '') + '</div>' +
       '<div class="mtv-pl-about">' + esc(about) + '</div>';
     if (login && p.account) {
-      var line = accountLine(p.account, Date.now());
+      var line = accountLine(p.account, exactNow());
       html += '<div class="mtv-pl-status' + (line.warning ? ' warning' : '') + '">' + (line.warning ? ICON_WARNING : ICON_CHECK_CIRCLE) + esc(line.text) + '</div>';
     }
     html += '</div><span class="mtv-chevron">' + ICON_CHEVRON + '</span></div>';
@@ -731,7 +732,7 @@ export class PlaylistPages {
     if (login) {
       html += '<div class="mtv-pl-muted small"' + width(0.9) + '>' + esc('Server: ' + serverLabel(login) + '   •   User name: ' + login.username).replace(/ {2}/g, '&nbsp;&nbsp;') + '</div>';
       if (p.account) {
-        var line = accountLine(p.account, Date.now());
+        var line = accountLine(p.account, exactNow());
         html += '<div class="mtv-pl-text' + (line.warning ? ' warning' : '') + '">' + esc(line.text) + '</div>';
       }
     } else {

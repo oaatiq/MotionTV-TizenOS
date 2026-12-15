@@ -172,9 +172,10 @@ following:
 - checks each step's words, focus and the stream the mock player was asked to open;
 - saves the captures listed in §4.1.
 
-Last run (phase D): **124 of 124 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
+Last run (phase D): **125 of 125 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
 J-06, J-07, J-08, J-10, J-11, J-12, J-14, J-15 and J-16 (through the quick setup), with J-02, J-03
-and J-09 partly; and the phase D sections: what is on in the list, the connection badge, More, Find a channel, the banner's
+and J-09 partly; and the phase D sections: what is on in the list, its clock at the time service's time (the
+service answered by the runner, an hour ahead of the browser's UTC), the connection badge, More, Find a channel, the banner's
 Now and Next, More with no guide, and the account's guide (xmltv.php, gzipped). J-13 is not in the
 runner.
 

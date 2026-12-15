@@ -19,7 +19,7 @@ screens) are done and checked on the desktop. None has been run on a TV.
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
 | — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D |
-| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 124 checks) |
+| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 125 checks) |
 | — | [`dev/parity-shots.js`](../../dev/parity-shots.js) | re-renders the phase A Tizen captures and measures the list (developer build) |
 
 Not yet producible, and why: journeys on a Samsung TV, and with them the final report (deliverable
@@ -89,9 +89,10 @@ Films/Series (D-05), no saved guide after a restart, no live account check on th
   TV at 100 / 125 / 150 %, What is on in the list, Tidy capitals, Start with the TV as guidance,
   Opens on with its channel chooser, Playlist refresh, Player name, Settings PIN); the PIN gate;
   Diagnostics with the last tune's figures and the history. The Settings clock follows the TV's 12-
-  or 24-hour setting, as the list's does. Every time shown (the clocks, the guide, the history) is in
-  the TV's own time zone from `tizen.time`, not the web engine's, with Morocco on GMT since 20 September
-  2026 even where the TV's zone data still says GMT+1 (LIM-18).
+  or 24-hour setting, as the list's does. Every time shown (the clocks, the guide, the history) is
+  the exact time, checked on the internet (the moment and the zone's offset by its current rules),
+  whatever the TV's clock and zone data say; until it answers, the TV's own zone from `tizen.time`,
+  with Morocco on GMT since 20 September 2026 even where the TV's data still says GMT+1 (LIM-18).
 - **Quick setup** (`src/app/welcome.ts`): on a first start with no playlist and no PIN, Android's
   CHOOSE, SIGN_IN and LINK pages, Loading your channels, All set with the count and TV by itself
   after 5 s, the Not added card, and More options in Settings. Back from Settings returns to it
@@ -120,8 +121,8 @@ is missing (LIM-01). None has been pressed on a Samsung TV yet.
 
 Phase D evidence:
 
-- `npm test`: 282 unit tests.
-- `npm run journeys`: 124 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
+- `npm test`: 293 unit tests.
+- `npm run journeys`: 125 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
   phase D sections (viewer build, mock TV; doc 04 §4.2.1).
 - `npm run smoke`: the probe's own checks (developer build).
 
