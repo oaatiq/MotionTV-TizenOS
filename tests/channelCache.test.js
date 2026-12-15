@@ -58,6 +58,7 @@ test('each read and each write closes the connection it opened', async function 
     assert.equal(await other, null, "another provider's list is not given");
     assert.equal(db.opened, 3);
     assert.equal(db.closed, 3);
+    assert.equal(page.pending(), 0, 'no give-up timer left waiting once the work is done');
   } finally {
     delete window.indexedDB;
     page.fake(false);
