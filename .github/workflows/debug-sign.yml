@@ -9,7 +9,7 @@ on:
 jobs:
   sign:
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Install the Tizen CLI
         run: |
@@ -18,11 +18,11 @@ jobs:
           curl -fsSL --retry 3 -o "$BIN" "https://download.tizen.org/sdk/Installer/tizen-studio_6.1/web-cli_Tizen_Studio_6.1_ubuntu-64.bin"
           chmod +x "$BIN"
           "$BIN" --accept-license "$HOME/tizen-studio" > /dev/null
-          sudo apt-get install -y gnome-keyring dbus-x11 libsecret-tools > /dev/null
+          which secret-tool dbus-launch gnome-keyring-daemon || true
 
-      - name: Try each way
+      - name: Make the app and the certificate
         run: |
-          set -u
+          set -euo pipefail
           export PATH="$HOME/tizen-studio/tools/ide/bin:$HOME/tizen-studio/tools:$PATH"
           APP="$RUNNER_TEMP/app"; mkdir -p "$APP"; cd "$APP"
           cat > config.xml <<'EOF'
@@ -35,30 +35,34 @@ jobs:
           </widget>
           EOF
           echo '<html></html>' > index.html
-          PW=throwaway1234
-          PROF="$HOME/tizen-studio-data/profile/profiles.xml"
-          tizen certificate -a T -p "$PW" -n T -f tcert
-          tizen security-profiles add -n T -a "$HOME/tizen-studio-data/keystore/author/tcert.p12" -p "$PW"
-          tizen cli-config "profiles.path=$PROF"
-          echo "--- profiles.xml as written"; cat "$PROF"; cp "$PROF" "$RUNNER_TEMP/profiles.orig"
-          ls -la "$HOME/tizen-studio-data/keystore/author/" "$HOME/tizen-studio/tools/certificate-generator/certificates/distributor/"
-          for f in $(find "$HOME/tizen-studio-data" "$HOME/tizen-studio/tools/certificate-generator" -name '*.pwd'); do echo "$f: $(wc -c < "$f") bytes"; done
-          attempt() {
-            echo; echo "=================== $1"; shift
-            rm -f "$APP"/*.wgt; : > "$HOME/tizen-studio-data/cli/logs/cli.log" 2>/dev/null
-            "$@"; echo "exit $?"
-            ls -la "$APP"/*.wgt 2>/dev/null && unzip -Z1 "$APP"/*.wgt
-            tail -n 12 "$HOME/tizen-studio-data/cli/logs/cli.log" 2>/dev/null
-          }
-          attempt "1 as written" tizen package -t wgt -s T -- "$APP" < /dev/null
-          attempt "2 as written, passwords on stdin" sh -c "printf '%s\n%s\n' '$PW' tizenpkcs12passfor | tizen package -t wgt -s T -- '$APP'"
-          sed -i -E "s#password=\"[^\"]*tcert\.pwd\"#password=\"$PW\"#; s#password=\"[^\"]*tizen-distributor-signer\.pwd\"#password=\"tizenpkcs12passfor\"#" "$PROF"
-          echo "--- profiles.xml with plain passwords"; cat "$PROF"
-          attempt "3 plain passwords" tizen package -t wgt -s T -- "$APP" < /dev/null
-          cp "$RUNNER_TEMP/profiles.orig" "$PROF"
-          attempt "4 keyring" dbus-run-session -- sh -c "
-            printf 'kr' | gnome-keyring-daemon --unlock --components=secrets > /dev/null
-            tizen security-profiles add -n K -a '$HOME/tizen-studio-data/keystore/author/tcert.p12' -p '$PW'
-            echo '--- profiles.xml after add in keyring session'; cat '$PROF'
-            tizen package -t wgt -s K -- '$APP' < /dev/null"
-          exit 0
+          tizen certificate -a T -p throwaway1234 -n T -f tcert
+          tizen cli-config "profiles.path=$HOME/tizen-studio-data/profile/profiles.xml"
+
+      - name: B, a terminal fed the passwords (no keyring)
+        run: |
+          set -u
+          export PATH="$HOME/tizen-studio/tools/ide/bin:$HOME/tizen-studio/tools:$PATH"
+          APP="$RUNNER_TEMP/app"
+          unset DBUS_SESSION_BUS_ADDRESS || true
+          timeout 120 tizen security-profiles add -n B -a "$HOME/tizen-studio-data/keystore/author/tcert.p12" -p throwaway1234 < /dev/null; echo "add exit $?"
+          sed -E 's/(password=")[^"]*/\1<hidden>/g' "$HOME/tizen-studio-data/profile/profiles.xml"
+          rm -f "$APP"/*.wgt
+          printf 'throwaway1234\ntizenpkcs12passfor\n' | timeout 120 script -qec "tizen package -t wgt -s B -- '$APP'" /dev/null; echo "package exit $?"
+          ls -la "$APP"/*.wgt && unzip -Z1 "$APP"/*.wgt
+          tail -n 15 "$HOME/tizen-studio-data/cli/logs/cli.log" || true
+
+      - name: A, an unlocked keyring in one D-Bus session
+        run: |
+          set -u
+          sudo apt-get install -y gnome-keyring libsecret-tools dbus-x11 > /dev/null 2>&1
+          export PATH="$HOME/tizen-studio/tools/ide/bin:$HOME/tizen-studio/tools:$PATH"
+          APP="$RUNNER_TEMP/app"
+          rm -f "$APP"/*.wgt
+          timeout 300 dbus-run-session -- bash -c '
+            printf "kr" | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            timeout 60 tizen security-profiles add -n A -a "$HOME/tizen-studio-data/keystore/author/tcert.p12" -p throwaway1234 < /dev/null; echo "add exit $?"
+            sed -E "s/(password=\")[^\"]*/\1<hidden>/g" "$HOME/tizen-studio-data/profile/profiles.xml"
+            timeout 120 tizen package -t wgt -s A -- "'"$APP"'" < /dev/null; echo "package exit $?"
+          '; echo "session exit $?"
+          ls -la "$APP"/*.wgt && unzip -Z1 "$APP"/*.wgt
+          tail -n 15 "$HOME/tizen-studio-data/cli/logs/cli.log" || true
