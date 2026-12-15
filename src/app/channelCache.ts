@@ -34,6 +34,7 @@ function database(): Promise<IDBDatabase | null> {
       return;
     }
     var done = false;
+    var giveUp: any = null;
     function end(db: IDBDatabase | null): void {
       if (done) {
         // Opened after this gave up on it: nothing will use it, so it is closed at once.
@@ -41,9 +42,10 @@ function database(): Promise<IDBDatabase | null> {
         return;
       }
       done = true;
+      clearTimeout(giveUp);
       resolve(db);
     }
-    setTimeout(function () { end(null); }, GIVE_UP_MS);
+    giveUp = setTimeout(function () { end(null); }, GIVE_UP_MS);
     try {
       var open = idb.open(DB_NAME, 1);
       open.onupgradeneeded = function () {
@@ -76,13 +78,15 @@ export function readSaved(source: string): Promise<SavedList | null> {
     if (!db) return null;
     return new Promise<SavedList | null>(function (resolve) {
       var done = false;
+      var giveUp: any = null;
       function end(v: SavedList | null): void {
         if (done) return;
         done = true;
+        clearTimeout(giveUp);
         release(db);
         resolve(v);
       }
-      setTimeout(function () { end(null); }, GIVE_UP_MS);
+      giveUp = setTimeout(function () { end(null); }, GIVE_UP_MS);
       try {
         var get = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
         get.onsuccess = function () {
@@ -103,13 +107,15 @@ export function save(list: SavedList): Promise<boolean> {
     if (!db) return false;
     return new Promise<boolean>(function (resolve) {
       var done = false;
+      var giveUp: any = null;
       function end(v: boolean): void {
         if (done) return;
         done = true;
+        clearTimeout(giveUp);
         release(db);
         resolve(v);
       }
-      setTimeout(function () { end(false); }, GIVE_UP_MS * 3);
+      giveUp = setTimeout(function () { end(false); }, GIVE_UP_MS * 3);
       try {
         var tx = db.transaction(STORE, 'readwrite');
         tx.objectStore(STORE).put(list, KEY);

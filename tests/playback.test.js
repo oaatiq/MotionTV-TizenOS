@@ -985,6 +985,27 @@ test('an empty list from AVPlay is no news: not "no audio", and the first list i
   } finally { done(); }
 });
 
+test('an empty list from AVPlay is read again on the 30 s round, not every second', function () {
+  var s = setup(false);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    started(s.player, [], []);
+    var before = s.player.reads || 0;
+    plays(s.player, 6000);
+    assert.equal(s.player.reads - before, 1, 'read once, 5 s in');
+    plays(s.player, 28000);
+    assert.equal(s.player.reads - before, 1, 'an empty answer is not asked again at once');
+    s.player.streams = [VIDEO, AAC];
+    plays(s.player, 2000);
+    assert.equal(s.player.reads - before, 2, 'asked again 30 s later');
+    s.playback.play(NEXT, clock.t, 'switch', null);
+    var watched = lastOf('watched');
+    assert.equal(watched.audioKnown, true);
+    assert.equal(watched.audioAtStart, '#1 AAC 2ch ara', 'the first list it gives is still the baseline');
+    assert.equal(watched.audioFirstReadMs, 35000);
+  } finally { done(); }
+});
+
 test('a burst of AVPlay events reads the audio once, and once more a second later', function () {
   var s = setup(false);
   try {
