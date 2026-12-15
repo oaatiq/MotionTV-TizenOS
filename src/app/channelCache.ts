@@ -35,7 +35,11 @@ function database(): Promise<IDBDatabase | null> {
     }
     var done = false;
     function end(db: IDBDatabase | null): void {
-      if (done) return;
+      if (done) {
+        // Opened after this gave up on it: nothing will use it, so it is closed at once.
+        release(db);
+        return;
+      }
       done = true;
       resolve(db);
     }

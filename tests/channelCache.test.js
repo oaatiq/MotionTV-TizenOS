@@ -6,7 +6,7 @@ var assert = require('node:assert/strict');
 var page = require('./fakePage');
 var cache = require('../build/app/channelCache');
 
-function fakeDatabase() {
+function fakeDatabase(openAfterMs) {
   var state = { opened: 0, closed: 0, value: undefined };
   window.indexedDB = {
     open: function () {
@@ -27,7 +27,7 @@ function fakeDatabase() {
           return tx;
         }
       };
-      setTimeout(function () { request.result = db; request.onsuccess(); }, 0);
+      setTimeout(function () { request.result = db; request.onsuccess(); }, openAfterMs || 0);
       return request;
     }
   };
@@ -58,6 +58,24 @@ test('each read and each write closes the connection it opened', async function 
     assert.equal(await other, null, "another provider's list is not given");
     assert.equal(db.opened, 3);
     assert.equal(db.closed, 3);
+  } finally {
+    delete window.indexedDB;
+    page.fake(false);
+  }
+});
+
+test('a database that opens after the cache gave up on it is closed, not left open', async function () {
+  page.reset();
+  var db = fakeDatabase(5000);
+  try {
+    var reading = cache.readSaved('m3u:x');
+    page.advance(3000);
+    await settle();
+    assert.equal(await reading, null, 'given up after 3 s');
+    page.advance(2000);
+    await settle();
+    assert.equal(db.opened, 1);
+    assert.equal(db.closed, 1);
   } finally {
     delete window.indexedDB;
     page.fake(false);

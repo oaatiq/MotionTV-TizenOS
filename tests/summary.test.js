@@ -88,8 +88,9 @@ test('sound checks and the audio of each watched channel', { skip: skip }, funct
       audioChanges: [{ afterMs: 35000, from: '#1 AAC 2ch ara', to: null, on: 'timer' }] },
     { kind: 'watched', tvModel: 'UA55AU7000', channel: 'Chada TV', audioTracks: ['#1 AAC 2ch ara', '#2 AAC 2ch'], audioAtEnd: null,
       audioChanges: [{ afterMs: 35000, from: '#1 AAC 2ch ara', to: null, on: 'timer' }] },
-    { kind: 'watched', tvModel: 'UA55AU7000', channel: 'Chada TV', audioTracks: ['#1 AAC 2ch ara'], audioAtEnd: '#1 AAC 2ch ara', audioChanges: [] }
+    { kind: 'watched', tvModel: 'UA55AU7000', channel: 'Chada TV', audioTracks: ['#1 AAC 2ch ara'], audioAtEnd: '#1 AAC 2ch ara', audioChanges: [] },
+    { kind: 'watched', tvModel: 'UA55AU7000', channel: 'Chada TV', audioTracks: [], audioKnown: false, audioAtEnd: null, audioChanges: [] }
   ]);
   assert.match(out, /\| 2026-12-15T18:10:00\.000Z \| Chada TV \| 65 s \| none \| #1 AAC 2ch ara \| #1 AAC 2ch ara; #2 AAC 2ch \| 35 s: #1 AAC 2ch ara → none \| 3 \|/);
-  assert.match(out, /\| Chada TV \| 2 \| 1 \| 1 \| 1 \|/);
+  assert.match(out, /\| Chada TV \| 3 \| 1 \| 1 \| 1 \|/, 'audio AVPlay never described is not counted as none');
 });

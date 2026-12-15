@@ -238,7 +238,8 @@ def print_sound(checks, watched):
             changes = c.get("audioChanges") or []
             print("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
                 c.get("at"), c.get("channel"), "%d s" % (c["watchedMs"] // 1000) if c.get("watchedMs") is not None else "—",
-                c.get("audio") or "none", c.get("audioAtStart") or "none", "; ".join(c.get("audioTracks") or []) or "—",
+                "not said by AVPlay" if c.get("streamsRead") is False else c.get("audio") or "none",
+                c.get("audioAtStart") or "none", "; ".join(c.get("audioTracks") or []) or "—",
                 "; ".join("%d s: %s → %s" % (x.get("afterMs", 0) // 1000, x.get("from") or "none", x.get("to") or "none") for x in changes) or "—",
                 c.get("eventCount", 0)))
         print()
@@ -251,7 +252,9 @@ def print_sound(checks, watched):
         for channel, ws in by_channel.items():
             print("| %s | %d | %d | %d | %d |" % (
                 channel, len(ws), sum(1 for w in ws if len(w.get("audioTracks") or []) > 1),
-                sum(1 for w in ws if w.get("audioChanges")), sum(1 for w in ws if w.get("audioAtEnd") is None)))
+                sum(1 for w in ws if w.get("audioChanges")),
+                # Audio AVPlay never described is unknown, not none.
+                sum(1 for w in ws if w.get("audioAtEnd") is None and w.get("audioKnown") is not False)))
 
 
 def cors_grade(latest):

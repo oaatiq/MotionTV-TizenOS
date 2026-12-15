@@ -26,7 +26,7 @@ function FakePlayer() {
 FakePlayer.prototype.preload = function (settings) { this.preloads.push(settings.url); return true; };
 FakePlayer.prototype.cancelPreload = function (reason) { this.cancels.push(reason); };
 /** What AVPlay says is playing, and every track, when asked; set by the test. */
-FakePlayer.prototype.streamInfo = function () { return this.streams || []; };
+FakePlayer.prototype.streamInfo = function () { this.reads = (this.reads || 0) + 1; return this.streams || []; };
 FakePlayer.prototype.trackInfo = function () { return this.tracks || []; };
 FakePlayer.prototype.canPreload = function () { return true; };
 FakePlayer.prototype.tune = function (settings, sink) {
@@ -952,5 +952,56 @@ test('a wait for the outcome that times out leaves nothing behind', async functi
     advance(5000);
     assert.equal(await waiting, null);
     assert.equal(s.playback.waiters.length, 0);
+  } finally { done(); }
+});
+
+test('an empty list from AVPlay is no news: not "no audio", and the first list it gives is the baseline', function () {
+  var s = setup(false);
+  records.clearAll();
+  function lines(re) { return records.allLog().filter(function (l) { return re.test(l.message); }).length; }
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    started(s.player, [], []);
+    plays(s.player, 3000);
+    assert.equal(lines(/no audio track/), 0, 'nothing listed is not a stream without audio');
+    s.player.streams = [VIDEO, AAC];
+    plays(s.player, 3000);
+    assert.equal(lines(/^Audio changed/), 0, 'the first list is the baseline, not a change');
+    s.player.streams = [];
+    plays(s.player, 31000);
+    assert.equal(lines(/^Audio changed/), 0, 'an empty list later is not the sound lost');
+    assert.equal(s.playback.soundCheck(), 'Sound check noted: AVPlay gave no stream information');
+    var check = lastOf('sound-check');
+    assert.equal(check.streamsRead, false);
+    assert.equal(check.lastKnownAudio, '#1 AAC 2ch ara');
+    s.player.streams = [VIDEO];
+    plays(s.player, 31000);
+    assert.equal(lines(/^Audio changed on Seven/), 1, 'a list with no audio in it is');
+    s.playback.play(NEXT, clock.t, 'switch', null);
+    var watched = lastOf('watched');
+    assert.equal(watched.audioAtStart, '#1 AAC 2ch ara');
+    assert.equal(watched.audioFirstReadMs, 5000);
+    assert.equal(watched.audioAtEnd, null);
+  } finally { done(); }
+});
+
+test('a burst of AVPlay events reads the audio once, and once more a second later', function () {
+  var s = setup(false);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    started(s.player, [VIDEO, AAC], [VIDEO, AAC]);
+    plays(s.player, 6000);
+    var before = s.player.reads;
+    for (var i = 0; i < 5; i++) {
+      say(s.player, 'event', { type: 'PLAYER_MSG_BITRATE_CHANGE', data: String(i) });
+      advance(100);
+    }
+    assert.equal(s.player.reads - before, 1, 'the first at once');
+    advance(1000);
+    assert.equal(s.player.reads - before, 2, 'then one for the rest of the burst');
+    s.playback.stop('left Watch');
+    records.flush();
+    advance(0);
+    assert.equal(page.pending(), 0, 'no read left waiting');
   } finally { done(); }
 });

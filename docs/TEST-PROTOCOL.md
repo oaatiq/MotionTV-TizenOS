@@ -306,8 +306,10 @@ audio of every channel so that the cause shows in the records:
 
 - **At the start:** every track the stream has (`getTotalTrackInfo`), and the audio playing. A stream
   with more than one audio track is noted in the log; one with none, warned.
-- **While it plays:** the audio playing is read again 5 s into play, every 30 s after, and after every
-  AVPlay event, but not during a stall. A change is logged ("Audio changed on … after N s").
+- **While it plays:** the audio playing is read again 5 s into play, every 30 s after, and after
+  AVPlay's events (at most once a second, so that a burst makes one or two reads), but not during a
+  stall. A change is logged ("Audio changed on … after N s"). An empty list from AVPlay says nothing:
+  it is not taken for "no audio", and the first list it does give is the baseline.
 - **In each `watched` record:** the audio at the start and at the end, every audio track, each change,
   and AVPlay's events (the first 30, with their count).
 - **The yellow key in *Watch*:** a sound check. Press it when you hear nothing. It reads the audio
