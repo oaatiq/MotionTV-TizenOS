@@ -330,7 +330,9 @@ async function main() {
       }
     });
     check(await hasText(/MotionTV Settings/), 'let go after 2 s: Settings');
-    await key('ArrowDown');
+    check(/Playlists[^]*Channels &amp; favorites[^]*Preferences[^]*Diagnostics[^]*Updates[^]*Back to TV[^]*Exit MotionTV/.test(await html()),
+      'the menu: Playlists, Channels & favorites, Preferences, Diagnostics, Updates, then Back to TV and Exit MotionTV');
+    for (var dn = 0; dn < 4; dn++) await key('ArrowDown');
     await key('ArrowRight', 300);
     check(await hasText(/This MotionTV/), '▶ opens Updates');
     await shot('tizen-B11-updates.png');
@@ -341,8 +343,7 @@ async function main() {
     check(!(await hasText(/MotionTV Settings/)) && (await opened()) === before + 1, 'Back: TV, the channel tuned again');
     await remote(KEY.menu, 300);
     check(await hasText(/MotionTV Settings/), 'Menu opens Settings');
-    await key('ArrowDown');
-    await key('ArrowDown');
+    for (var db = 0; db < 5; db++) await key('ArrowDown');
     await key('Enter', 600);
     check(!(await hasText(/MotionTV Settings/)), 'Back to TV');
 
@@ -372,6 +373,128 @@ async function main() {
     check(await hasText(said('removed from Favorites')) && await hasText(/No favorite channels yet\./),
       'held again in Favorites: removed, "No favorite channels yet."');
     await remote(KEY.back, 400);
+
+    // ---- J-15: Channels & favorites, Preferences, the Settings PIN, Diagnostics ----
+    console.log('J-15  Channels & favorites, Preferences, Settings PIN, Diagnostics');
+    var clearField = function () { return page.evaluate(function () { var e = document.getElementById('edit'); if (e) e.value = ''; }); };
+    await remote(KEY.menu, 400);
+    await key('ArrowDown');
+    check(await hasText(/Mark the channels watched most with ★\./) && await hasText(/TV shows\s+All channels/), 'the menu\'s panel on Channels & favorites');
+    await key('Enter', 400);
+    check(await hasText(/Show only favorite channels\s+OFF/) && await hasText(/OK: add or remove a favorite ★/), 'Channels & favorites: the switch and the channels');
+    await key('ArrowDown');
+    await key('Enter', 300);
+    check(/mtv-crow focus"><span class="mtv-mark"><\/span><span class="mtv-num">1<[^]*?mtv-star">★</.test(await html()), 'OK on a channel: ★');
+    await key('ArrowUp');
+    await key('Enter', 300);
+    check(await hasText(/Show only favorite channels\s+ON/), 'OK on the switch: favorites only');
+    await shot('tizen-D06-channels-favorites.png');
+    await remote(KEY.back, 300);
+    check(/mtv-menu-row focus[^]*?Channels &amp; favorites[^]*?1 ★/.test(await html()), 'Back: the menu, on Channels & favorites, "1 ★"');
+    await remote(KEY.back, 600);
+    await remote(KEY.chup, 600);
+    check(/\/live\/c1\.m3u8$/.test(await lastOpened()), 'favorites only: CH+ goes through the favorites alone (channel 1)');
+    await remote(KEY.chup, 600);
+    check(/\/live\/c1\.m3u8$/.test(await lastOpened()), 'and stays on it, the only one');
+    await remote(KEY.menu, 400);
+    await key('ArrowDown');
+    await key('Enter', 400);
+    await key('Enter', 300);
+    check(await hasText(/Show only favorite channels\s+OFF/), 'favorites only off again');
+    await remote(KEY.back, 300);
+    await remote(KEY.back, 600);
+
+    await remote(KEY.menu, 400);
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 400);
+    check(await hasText(/Preferences/) && /mtv-set-row focus[^]*?Text size on TV[^]*?Normal/.test(await html()), 'Preferences: on Text size on TV, Normal');
+    check(!(await hasText(/Even volume|Match refresh rate|Maximum quality/)), 'no Even volume, Match refresh rate or Maximum quality (D-04, LIM-07)');
+    await key('ArrowRight', 300);
+    check(/mtv-set-row focus[^]*?Large/.test(await html()) && await hasText(/◀︎ ▶︎ or OK: change\s+•\s+Back: Settings/), '▶: Large, the panel\'s preview at that size');
+    await shot('tizen-D07-preferences-text-size.png');
+    await remote(KEY.back, 300);
+    await remote(KEY.back, 600);
+    await key('Enter', 600);
+    var big = await page.evaluate(function () {
+      var row = document.querySelector('.mtv-crow.focus');
+      return { cls: document.getElementById('root').className, h: row ? Math.round(row.getBoundingClientRect().height) : 0,
+        font: row ? getComputedStyle(row.querySelector('.mtv-cname')).fontSize : '' };
+    });
+    check(/ts125/.test(big.cls) && big.font === '55px' && big.h === 166, 'Large: the list\'s text 125 % (44 → 55 px), a two-line row 166 px (' + JSON.stringify(big) + ')');
+    await shot('tizen-D08-list-large-text.png');
+    await key('Enter', 600);
+    await remote(KEY.menu, 400);
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 400);
+    await key('ArrowLeft', 300);
+    check(/mtv-set-row focus[^]*?Normal/.test(await html()), '◀: Normal again');
+    for (var dp = 0; dp < 4; dp++) await key('ArrowDown');
+    check(/mtv-set-row focus[^]*?Opens on[^]*?Last channel/.test(await html()) && await hasText(/◀︎ ▶︎: change\s+•\s+OK: choose\s+•\s+Back: Settings/),
+      'Opens on: Last channel; "◀ ▶: change • OK: choose"');
+    await key('ArrowRight', 300);
+    check(await hasText(/Always 1\s+Channel One/), '▶: A chosen channel, the one on (1  Channel One)');
+    await key('Enter', 400);
+    check(await hasText(/Choose the channel MotionTV opens on/) && /mtv-crow focus[^]*?mtv-check/.test(await html()), 'OK: the channels to choose from, on the one chosen (✓)');
+    await key('7', 300);
+    check(/mtv-crow focus"><span class="mtv-mark"><\/span><span class="mtv-num">7</.test(await html()) && /mtv-set-typed">7</.test(await html()), '7: to channel 7');
+    await shot('tizen-D09-start-channel.png');
+    await key('Enter', 400);
+    check(/mtv-set-row focus[^]*?Opens on[^]*?7&nbsp;&nbsp;Sport D|mtv-set-row focus[^]*?Opens on[^]*?7  Sport D/.test(await html()), 'OK: back in Preferences, on Opens on: 7  Sport D');
+    await key('ArrowLeft', 300);
+    check(/mtv-set-row focus[^]*?Opens on[^]*?Last channel/.test(await html()), '◀: Last channel again');
+    for (var dq = 0; dq < 3; dq++) await key('ArrowDown');
+    check(/mtv-set-row focus[^]*?Settings PIN[^]*?None/.test(await html()), 'Settings PIN: None');
+    await key('ArrowRight', 300);
+    await key('Enter', 300);
+    await page.keyboard.type('1234');
+    await key('Enter', 300);
+    await key('ArrowDown');
+    await key('Enter', 300);
+    check(/mtv-set-row focus[^]*?Settings PIN[^]*?Set/.test(await html()), 'a PIN typed and saved: Set');
+    await remote(KEY.back, 300);
+    await remote(KEY.back, 600);
+    await remote(KEY.menu, 400);
+    check(await hasText(/Enter settings PIN/) && !(await hasText(/MotionTV Settings/)), 'Settings asks for the PIN');
+    await key('Enter', 300);
+    await page.keyboard.type('9999');
+    await key('Enter', 300);
+    check(await hasText(/Incorrect PIN/), 'a wrong PIN: "Incorrect PIN"');
+    await shot('tizen-D10-pin.png');
+    await key('Enter', 300);
+    await clearField();
+    await page.keyboard.type('1234');
+    await key('Enter', 400);
+    check(await hasText(/MotionTV Settings/), 'the PIN: Settings');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 400);
+    for (var dr = 0; dr < 7; dr++) await key('ArrowDown');
+    await key('ArrowRight', 300);
+    await key('ArrowDown');
+    await key('ArrowRight');
+    await key('Enter', 300);
+    check(/mtv-set-row focus[^]*?Settings PIN[^]*?None/.test(await html()), 'Clear PIN: None');
+    await remote(KEY.back, 300);
+    await key('ArrowDown');
+    check(await hasText(/How the channel played/), 'the menu\'s panel on Diagnostics');
+    await key('Enter', 400);
+    check(await hasText(/Diagnostics/) && await hasText(/Check this channel/) && await hasText(/Video codec/) && await hasText(/History/), 'Diagnostics: Check this channel, the figures, the history');
+    await key('Enter', 1200);
+    check(await hasText(/Reachability\s+(Reachable|Not reachable)/), 'Check this channel: Reachable or Not reachable');
+    await key('ArrowDown', 300);
+    check(/mtv-diag-entry focus/.test(await html()), '▼: through the history');
+    await shot('tizen-D11-diagnostics.png');
+    await remote(KEY.back, 300);
+    await key('ArrowUp');
+    await key('ArrowUp');
+    await key('Enter', 400);
+    await key('ArrowDown');
+    await key('Enter', 300);
+    check(await hasText(/Show only favorite channels\s+OFF/) && !/mtv-crow focus[^]*?mtv-star/.test(await html()), 'channel 1 no longer a favorite');
+    await remote(KEY.back, 300);
+    await remote(KEY.back, 600);
 
     // ---- J-02, J-03 (Settings › Playlists › A login, until the quick setup of phase D) ----
     console.log('J-02 J-03  A provider login in Settings › Playlists › A login');

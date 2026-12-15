@@ -9,25 +9,15 @@ import { Programme } from '../core/xmltv';
 import { MoreGuide, GuideGap, gapMessage, timeLeftText, programmeProgress } from '../core/moreGuide';
 import { timeText, dayAndDateText } from '../platform/timeFormat';
 
-// ---- heights, for the lists' scrolling (Compose's LazyColumn: no gap between rows) ----
-
-/** A channel row with the programme under the name: two lines, or the logo and its bar, and 9 dp above and below. */
-export var CHANNEL_ROW_TWO_LINES = 142;
-/** A one-line channel row, 12 dp above and below: with a logo of 44 dp, and without. */
-export var CHANNEL_ROW_LOGO = 136;
-export var CHANNEL_ROW_PLAIN = 100;
-/** A category row: 12 dp above and below a line of 20 sp. */
-export var CATEGORY_ROW = 95;
-/** The channels' column, from under the header to above the hint strip. */
-export var CHANNELS_HEIGHT = 779;
-/** The categories under the search field (48 dp) and the 10 dp under it. */
-export var CATEGORIES_HEIGHT = 663;
+// The rows' heights, for the lists' scrolling, follow the text size: textScale.ts listLayout.
 
 /** U+FE0E: the plain sign, never an emoji. */
 var PLAY = '▶︎';
 
 // Material Design icons (Apache 2.0), as Android MotionTV draws them.
 var INFO_ICON = '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>';
+/** Material's check (Icons.Filled.Check). */
+export var CHECK_ICON = '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>';
 export var SEARCH_ICON = '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>';
 var REFRESH_ICON = '<svg viewBox="0 0 24 24"><path fill="#ffc53d" d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
 
@@ -88,6 +78,8 @@ export interface ChannelRowModel {
   nowMs: number;
   /** The focused row says that ▶ shows more about the channel. */
   moreHint: boolean;
+  /** The one chosen, in a list to choose from (✓): Preferences › When MotionTV opens. */
+  checked?: boolean;
 }
 
 /** One channel of the list (ChannelRow): ▶ for the one on, number, logo and bar, badge, name, programme, ★. */
@@ -117,6 +109,7 @@ export function channelRow(r: ChannelRowModel): string {
   }
   if (r.moreHint && r.focused) html += '<span class="mtv-more-chip"><span class="mtv-more-arrow">' + PLAY + '</span>' + INFO_ICON + '</span>';
   if (r.favorite) html += '<span class="mtv-star">★</span>';
+  if (r.checked) html += '<span class="mtv-check">' + CHECK_ICON + '</span>';
   return html + '</div>';
 }
 

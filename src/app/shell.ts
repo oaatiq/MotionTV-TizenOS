@@ -14,7 +14,7 @@
 import * as records from './records';
 import { show, currentScreen } from './screen';
 import { WatchScreen } from './live';
-import { AdminScreen } from './admin';
+import { AdminScreen, installedVersion } from './admin';
 import { StartingScreen } from './starting';
 import { App } from './boot';
 import { hasSource, guideUrlsOf, Channel } from './sources';
@@ -48,6 +48,13 @@ export function makeShell(app: App, options: { backWithoutChannels?: () => void 
     flow: {
       current: function () { return watch.currentChannels(); },
       loaded: function () { return watch.hasChannels(); }
+    },
+    data: {
+      channels: function () { return watch.currentChannels(); },
+      playlistId: function () { return watch.channelsPlaylistId(); },
+      lineup: function () { return watch.lineup(); },
+      channelOn: function () { return watch.channelOn(); },
+      version: installedVersion
     }
   });
   var starting = new StartingScreen(watch, function () { show(watch); });

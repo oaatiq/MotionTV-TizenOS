@@ -342,7 +342,7 @@ html, body {
 .mtv-menu-row.focus .mtv-menu-chevron svg { fill: #00131c; }
 .mtv-menu-spacer { width: 64px; }
 .mtv-menu-divider { height: 2px; margin: 16px 36px; background: rgba(255, 255, 255, 0.2); }
-.mtv-panel { flex: 1; display: flex; flex-direction: column; margin-left: 64px; background: #121a26; border-radius: 32px; padding: 48px 56px; }
+.mtv-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; margin-left: 64px; background: #121a26; border-radius: 32px; padding: 48px 56px; }
 .mtv-panel-head { display: flex; align-items: center; }
 .mtv-panel-icon { display: flex; align-items: center; justify-content: center; width: 104px; height: 104px; border-radius: 52px; background: #1e2a3a; margin-right: 32px; flex: none; }
 .mtv-panel-icon svg { display: block; width: 56px; height: 56px; fill: #2ec4f3; }
@@ -485,3 +485,74 @@ html, body {
 .mtv-soon-text { font-size: 36px; font-weight: 600; }
 .mtv-soon-bar { height: 12px; border-radius: 6px; background: #1e2a3a; overflow: hidden; }
 .mtv-soon-fill { height: 12px; border-radius: 6px; background: #2ec4f3; }
+
+/* Settings after Playlists (settingsPages.ts), at 2 px per dp and sp: the PIN, Channels & favorites,
+   Preferences in two panes (TvSettingsList, TvSettingRow, SwitchMark, TvOptionLine), the channels of
+   When MotionTV opens, Diagnostics. */
+.mtv-pin { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.mtv-pin > * { margin-top: 40px; }
+.mtv-pin > *:first-child { margin-top: 0; }
+.mtv-pin-wrong { font-size: 36px; font-weight: 600; color: #ffc53d; }
+.mtv-pin-buttons > .mtv-btn:last-child { margin-right: 0; }
+.mtv-set-page { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 72px; }
+.mtv-set-page > * { flex: none; margin-top: 24px; }
+.mtv-set-page > .mtv-set-gap { margin-top: 0; }
+.mtv-set-muted { font-size: 36px; color: #b7c2d0; }
+.mtv-set-small { font-size: 32px; color: #b7c2d0; }
+.mtv-set-empty { font-size: 44px; color: #b7c2d0; }
+.mtv-set-text { font-size: 36px; line-height: 50px; color: #b7c2d0; }
+.mtv-set-warning { margin-top: 24px; font-size: 36px; line-height: 50px; color: #ffc53d; }
+.mtv-set-list { flex: 1 1 auto; position: relative; min-height: 0; overflow: hidden; }
+.mtv-set-rows { position: absolute; left: 0; right: 0; }
+.mtv-check { flex: none; margin-left: 24px; }
+.mtv-check svg { display: block; width: 52px; height: 52px; fill: #2ec4f3; }
+.mtv-crow.focus .mtv-check svg { fill: #00131c; }
+.mtv-set-head { display: flex; align-items: center; }
+.mtv-set-typed { margin-left: 32px; padding: 12px 40px; border-radius: 24px; background: #121a26; color: #2ec4f3; font-size: 60px; font-weight: bold; }
+.mtv-set-body { margin-top: 0; margin-bottom: 0; }
+.mtv-set-title { margin-bottom: 32px; }
+.mtv-set-row { display: flex; align-items: center; margin-bottom: 8px; padding: 22px 36px; border-radius: 24px; box-shadow: inset 0 0 0 6px transparent; white-space: nowrap; }
+.mtv-set-row.focus { background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; }
+.mtv-set-label-box { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mtv-set-label { font-size: 40px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.mtv-set-note { font-size: 30px; color: #ffc53d; overflow: hidden; text-overflow: ellipsis; }
+.mtv-set-row.focus .mtv-set-note { color: #00131c; }
+.mtv-set-value { flex: none; margin-left: 24px; font-size: 34px; font-weight: 600; color: #b7c2d0; }
+.mtv-set-value.limited { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+.mtv-set-arrow + .mtv-set-value { margin-left: 0; }
+.mtv-set-row.focus .mtv-set-value { color: #00131c; }
+.mtv-set-arrow { flex: none; opacity: 0; }
+.mtv-set-arrow.on { opacity: 1; }
+.mtv-set-arrow.dim { opacity: 0.3; }
+.mtv-set-arrow svg, .mtv-set-chevron svg { display: block; width: 48px; height: 48px; fill: #00131c; }
+.mtv-set-chevron { flex: none; margin-left: 8px; }
+.mtv-set-chevron svg { fill: #b7c2d0; }
+.mtv-set-row.focus .mtv-set-chevron svg { fill: #00131c; }
+.mtv-switch { flex: none; display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; width: 104px; height: 60px; margin-left: 20px; padding: 8px; border-radius: 30px; background: #1e2a3a; box-shadow: inset 0 0 0 4px #b7c2d0; }
+.mtv-switch i { display: block; width: 36px; height: 36px; border-radius: 18px; background: #b7c2d0; }
+.mtv-switch.on { justify-content: flex-end; background: #2ec4f3; box-shadow: inset 0 0 0 4px #2ec4f3; }
+.mtv-switch.on i { width: 44px; height: 44px; border-radius: 22px; background: #00131c; }
+.mtv-set-row.focus .mtv-switch { background: transparent; box-shadow: inset 0 0 0 4px #00131c; }
+.mtv-set-row.focus .mtv-switch i { background: #00131c; }
+.mtv-set-row.focus .mtv-switch.on { background: #00131c; }
+.mtv-set-row.focus .mtv-switch.on i { background: #ffffff; }
+.mtv-set-options { margin-top: 28px; }
+.mtv-set-option { display: flex; align-items: center; padding: 10px 0; }
+.mtv-set-check { flex: none; width: 48px; height: 48px; margin-right: 24px; }
+.mtv-set-check svg { display: block; width: 44px; height: 44px; margin: 2px; fill: #2ec4f3; }
+.mtv-set-option-text { display: block; font-size: 38px; color: #b7c2d0; }
+.mtv-set-option.chosen .mtv-set-option-text { color: #ffffff; font-weight: bold; }
+.mtv-set-option-note { display: block; font-size: 32px; line-height: 42px; color: #b7c2d0; }
+.mtv-set-panel-part { margin-top: 32px; }
+.mtv-set-preview { color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtv-set-buttons { margin-top: 32px; }
+.mtv-diag { flex: 1; min-height: 0; position: relative; overflow: hidden; margin-top: 24px; margin-bottom: 72px; }
+.mtv-diag-inner { position: absolute; left: 0; right: 0; }
+.mtv-diag-buttons { margin-bottom: 24px; }
+.mtv-diag-facts { margin-bottom: 24px; }
+.mtv-diag-facts .mtv-info-row { padding: 6px 0; font-size: 34px; }
+.mtv-diag-heading { margin-bottom: 24px; font-size: 44px; font-weight: bold; }
+.mtv-diag-entry { margin: 4px 0; padding: 16px 28px; border-radius: 24px; box-shadow: inset 0 0 0 6px transparent; }
+.mtv-diag-entry.focus { background: #1e2a3a; box-shadow: inset 0 0 0 6px #2ec4f3; }
+.mtv-diag-when { font-size: 28px; color: #b7c2d0; }
+.mtv-diag-what { font-size: 32px; }

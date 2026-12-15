@@ -20,11 +20,12 @@
 
 import { Key, digitOf } from '../platform/keys';
 import { now } from '../platform/clock';
-import { StepRun, HeldZapPace, stepFrom, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from '../core/steps';
+import { StepRun, HeldZapPace, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from '../core/steps';
 import { BUSY_GRACE_MS } from '../core/recovery';
 import { otherVersion, Versioned } from '../core/channelVersions';
 import { Channel, LoadResult, loadForWatch, hasSource } from './sources';
-import { activePlaylist, playlistById, setLastChannel, toggleFavorite, favoritesOnly, takeLegacyLastChannel, programmeInList, tidyNames } from './playlists';
+import { activePlaylist, playlistById, setLastChannel, toggleFavorite, favoritesOnly, takeLegacyLastChannel, programmeInList, tidyNames, openOnChosenChannel } from './playlists';
+import { lineupOf, stepInLineup, startChannelOf } from '../core/startChannel';
 import { guideUrlsOf } from './sources';
 import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
 import { NameShower, withoutSharedStart } from '../core/names';
@@ -33,9 +34,9 @@ import { ChannelSearchIndex } from '../core/channelSearch';
 import { channelsText } from './words';
 import { timeText } from '../platform/timeFormat';
 import {
-  channelRow, categoryRow, searchField, morePanel, banner, clockCard, tagBadge, logoFailed, retryLogos,
-  CHANNEL_ROW_TWO_LINES, CHANNEL_ROW_LOGO, CHANNEL_ROW_PLAIN, CATEGORY_ROW, CHANNELS_HEIGHT, CATEGORIES_HEIGHT
+  channelRow, categoryRow, searchField, morePanel, banner, clockCard, tagBadge, logoFailed, retryLogos
 } from './listView';
+import { listLayout } from './textScale';
 import { groupsOf } from '../core/lineup';
 import { PlaybackView } from './playback';
 import { problemIcon } from './icons';
@@ -180,11 +181,15 @@ export interface LiveHooks {
 export class WatchScreen implements Screen {
   /** See-through to the video only when there are channels; a message alone gets the dark page. */
   get transparent(): boolean { return this.channels.length > 0; }
+  scaledText = true;
   private channels: Channel[] = [];
   /** The saved playlist [channels] are from: favorites and the last channel are kept for it. */
   private playlistId: string | null = null;
   private played = false;
   private loaded = false;
+  /** Whether a lineup has been loaded since the app started: the next load is not an opening. */
+  private opened = false;
+  private lineupKept: { channels: Channel[]; key: string; lineup: Channel[] } | null = null;
   private loading = false;
   /** A provider is set, but no channels could be loaded: tried again by itself (firstLoadFailed). */
   private failed = false;
@@ -330,6 +335,29 @@ export class WatchScreen implements Screen {
   }
 
   /**
+   * The channels TV goes through (UiState.lineup): all of them, or in favorites-only mode those marked
+   * ★ (all again while none is). Worked out once for the same channels and favorites.
+   */
+  lineup(): Channel[] {
+    var p = this.playlistId ? playlistById(this.playlistId) : null;
+    var favorites = p ? p.favorites : [];
+    var only = favoritesOnly();
+    var key = (only ? '1' : '0') + favorites.join('\n');
+    if (this.lineupKept && this.lineupKept.channels === this.channels && this.lineupKept.key === key) return this.lineupKept.lineup;
+    var lineup = lineupOf(this.channels, favorites, only);
+    this.lineupKept = { channels: this.channels, key: key, lineup: lineup };
+    return lineup;
+  }
+
+  /** The place of [channel] among the playlist's channels, or -1. */
+  private indexOfChannel(channel: Channel | null): number {
+    if (!channel) return -1;
+    if (this.channels[channel.number - 1] === channel) return channel.number - 1;
+    for (var i = 0; i < this.channels.length; i++) if (this.channels[i] === channel) return i;
+    return -1;
+  }
+
+  /**
    * Starts loading the channels, if they are not in and no load runs; [onStep] hears what a download
    * is doing (none comes for the list saved on the TV), [onDone] once the load has an answer.
    */
@@ -377,9 +405,29 @@ export class WatchScreen implements Screen {
     getDeps().playback.stop('left Watch');
   }
 
-  /** The app was hidden and is back: the channel on before plays again. */
+  /**
+   * The app was hidden and is back: the channel on before plays again; or, with Preferences › When
+   * MotionTV opens on a chosen channel, that one (onOpenedAgain, channelToResume). The TV does not say
+   * whether the app was opened from its home screen or came back from its recent apps: both count as
+   * opening (docs/parity/03, LIM-17).
+   */
   resume(): void {
-    if (this.channels.length && this.currentIndex >= 0) this.tune(this.currentIndex, now(), 'resume');
+    if (!this.channels.length || this.currentIndex < 0) return;
+    var chosen = this.chosenStartChannel();
+    if (chosen !== null) {
+      var index = this.indexOfChannel(chosen);
+      if (index >= 0) this.currentIndex = index;
+    }
+    this.tune(this.currentIndex, now(), 'resume');
+  }
+
+  /** The channel chosen in Preferences › When MotionTV opens, while the lineup has it; else null. */
+  private chosenStartChannel(): Channel | null {
+    var p = this.playlistId ? playlistById(this.playlistId) : null;
+    if (!p || !openOnChosenChannel() || p.startChannelStableId === null) return null;
+    var lineup = this.lineup();
+    for (var i = 0; i < lineup.length; i++) if (lineup[i].stableId === p.startChannelStableId) return lineup[i];
+    return null;
   }
 
   /** The network is back: a first load that failed is tried again, after a moment for it to settle. */
@@ -440,7 +488,8 @@ export class WatchScreen implements Screen {
       if (self.loaded) {
         self.failed = false;
         self.retryWait = FIRST_LOAD_RETRY_MS;
-        self.currentIndex = self.startIndex();
+        self.currentIndex = self.startIndex(!self.opened);
+        self.opened = true;
         if (currentScreen() === self) self.tune(self.currentIndex, now(), 'start');
       } else {
         self.firstLoadFailed();
@@ -479,14 +528,16 @@ export class WatchScreen implements Screen {
   }
 
   /**
-   * The channel TV starts on (StartChannel.startChannelOf): the playlist's own last channel, else the
-   * first. "When MotionTV opens: a chosen channel" comes with Preferences (phase D).
+   * The channel TV starts on (tuneStartChannel, StartChannel.startChannelOf), from the lineup: at an
+   * opening, the one chosen in Preferences › When MotionTV opens, if any; else the playlist's own last
+   * channel; else the first. Another playlist put in use in Settings is not an opening.
    */
-  private startIndex(): number {
-    var p = activePlaylist();
+  private startIndex(opening: boolean): number {
+    var p = this.playlistId ? playlistById(this.playlistId) : null;
     var last = p ? p.lastChannelStableId : null;
-    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].stableId === last) return i;
-    return 0;
+    var chosen = opening && p && openOnChosenChannel() ? p.startChannelStableId : null;
+    var index = this.indexOfChannel(startChannelOf(this.lineup(), last, chosen));
+    return index >= 0 ? index : 0;
   }
 
   /**
@@ -556,7 +607,9 @@ export class WatchScreen implements Screen {
     // Zapping: the next channel the same way is loaded in advance once this one plays. A channel chosen
     // another way gets its neighbour in the last zap's direction, when Setup asks for it.
     var way = direction || (settings().preloadAfterPick ? this.lastDirection : 0);
-    var next = way && this.channels.length > 1 ? this.channels[stepFrom(this.channels.length, index, way)] : null;
+    var lineup = this.lineup();
+    var next = way && lineup.length > 1 ? stepInLineup(lineup, channel.stableId, way) : null;
+    if (next === channel) next = null;
     this.pendingPlay = channel;
     this.startBanner(false);
     drawNow();
@@ -623,7 +676,9 @@ export class WatchScreen implements Screen {
   }
 
   private step(direction: number, held: boolean, t: number, brief?: boolean): void {
-    var next = stepFrom(this.channels.length, this.currentIndex, direction);
+    var on = this.channels[this.currentIndex];
+    var next = this.indexOfChannel(stepInLineup(this.lineup(), on ? on.stableId : null, direction));
+    if (next < 0) return;
     if (!this.stepRun.step(t, held)) {
       this.tune(next, t, 'switch', direction);
       return;
@@ -689,9 +744,14 @@ export class WatchScreen implements Screen {
     refresh();
   }
 
-  /** The lineup's channel with number [n] (UiState.channelNumbered). */
+  /**
+   * The channel a number typed goes to (UiState.channelNumbered): one of the lineup first, else any
+   * channel with that number.
+   */
   private channelNumbered(n: number): number {
-    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].number === n) return i;
+    var lineup = this.lineup();
+    for (var i = 0; i < lineup.length; i++) if (lineup[i].number === n) return this.indexOfChannel(lineup[i]);
+    for (var j = 0; j < this.channels.length; j++) if (this.channels[j].number === n) return j;
     return -1;
   }
 
@@ -825,14 +885,14 @@ export class WatchScreen implements Screen {
 
   /** The height of the channels' rows: all alike with the programme line; a logo makes a one-line row taller. */
   private chanHeight(i: number): number {
-    if (programmeInList()) return CHANNEL_ROW_TWO_LINES;
+    if (programmeInList()) return listLayout().twoLines;
     var index = this.shownList().members[i];
     var c = this.channels[index];
-    return c && c.entry.logo && !/^\s*$/.test(c.entry.logo) ? CHANNEL_ROW_LOGO : CHANNEL_ROW_PLAIN;
+    return c && c.entry.logo && !/^\s*$/.test(c.entry.logo) ? listLayout().logoRow : listLayout().plainRow;
   }
 
   private chanTop(i: number): number {
-    if (programmeInList()) return i * CHANNEL_ROW_TWO_LINES;
+    if (programmeInList()) return i * listLayout().twoLines;
     var top = 0;
     for (var k = 0; k < i; k++) top += this.chanHeight(k);
     return top;
@@ -843,7 +903,7 @@ export class WatchScreen implements Screen {
   }
 
   private clampScroll(scroll: number, total: number, view?: number): number {
-    return Math.max(0, Math.min(scroll, total - (view || CHANNELS_HEIGHT)));
+    return Math.max(0, Math.min(scroll, total - (view || listLayout().bodyHeight)));
   }
 
   /**
@@ -854,19 +914,19 @@ export class WatchScreen implements Screen {
     var top = this.chanTop(this.focus);
     var h = this.chanHeight(this.focus);
     var s = this.chanScroll;
-    if (jump && (top + h <= s || top >= s + CHANNELS_HEIGHT)) s = top;
+    if (jump && (top + h <= s || top >= s + listLayout().bodyHeight)) s = top;
     else if (top < s) s = top;
-    else if (top + h > s + CHANNELS_HEIGHT) s = top + h - CHANNELS_HEIGHT;
+    else if (top + h > s + listLayout().bodyHeight) s = top + h - listLayout().bodyHeight;
     this.chanScroll = this.clampScroll(s, this.chanTotal());
   }
 
   /** The focused category in view; [toTop]: put at the top, as coming back to the categories does. */
   private catIntoView(toTop: boolean): void {
-    var top = this.catFocus * CATEGORY_ROW;
+    var top = this.catFocus * listLayout().categoryRow;
     var s = this.catScroll;
     if (toTop || top < s) s = top;
-    else if (top + CATEGORY_ROW > s + CATEGORIES_HEIGHT) s = top + CATEGORY_ROW - CATEGORIES_HEIGHT;
-    this.catScroll = this.clampScroll(s, this.categories.length * CATEGORY_ROW, CATEGORIES_HEIGHT);
+    else if (top + listLayout().categoryRow > s + listLayout().categoriesHeight) s = top + listLayout().categoryRow - listLayout().categoriesHeight;
+    this.catScroll = this.clampScroll(s, this.categories.length * listLayout().categoryRow, listLayout().categoriesHeight);
   }
 
   // ---- opening, closing, moving between the columns ----
@@ -1014,7 +1074,7 @@ export class WatchScreen implements Screen {
   /** ▼ from the field: to the category under it, the first in sight. */
   private fieldDown(): void {
     this.onSearch = false;
-    this.catFocus = Math.min(this.categories.length - 1, Math.ceil(this.catScroll / CATEGORY_ROW));
+    this.catFocus = Math.min(this.categories.length - 1, Math.ceil(this.catScroll / listLayout().categoryRow));
     this.previewSoon();
   }
 
@@ -1403,9 +1463,9 @@ export class WatchScreen implements Screen {
   /** The categories in sight, under the search field. */
   private categoryRows(): string {
     var shower = this.showerFor(null);
-    var first = Math.floor(this.catScroll / CATEGORY_ROW);
-    var html = '<div class="mtv-krows" style="top:' + (first * CATEGORY_ROW - this.catScroll) + 'px">';
-    for (var c = first; c < this.categories.length && c * CATEGORY_ROW < this.catScroll + CATEGORIES_HEIGHT; c++) {
+    var first = Math.floor(this.catScroll / listLayout().categoryRow);
+    var html = '<div class="mtv-krows" style="top:' + (first * listLayout().categoryRow - this.catScroll) + 'px">';
+    for (var c = first; c < this.categories.length && c * listLayout().categoryRow < this.catScroll + listLayout().categoriesHeight; c++) {
       var cat = this.categories[c];
       html += categoryRow(shower.show(cat.name), cat.members.length, !this.searchShown && c === this.shownCat,
         this.column === 'categories' && !this.onSearch && c === this.catFocus);
@@ -1431,14 +1491,14 @@ export class WatchScreen implements Screen {
     var first = 0;
     var top = 0;
     if (two) {
-      first = Math.floor(this.chanScroll / CHANNEL_ROW_TWO_LINES);
-      top = first * CHANNEL_ROW_TWO_LINES;
+      first = Math.floor(this.chanScroll / listLayout().twoLines);
+      top = first * listLayout().twoLines;
     } else {
       while (first < n - 1 && top + this.chanHeight(first) <= this.chanScroll) top += this.chanHeight(first++);
     }
     var html = '<div class="mtv-crows" style="top:' + (top - this.chanScroll) + 'px">';
     var focusedHere = this.column === 'channels';
-    for (var i = first; i < n && top < this.chanScroll + CHANNELS_HEIGHT; i++) {
+    for (var i = first; i < n && top < this.chanScroll + listLayout().bodyHeight; i++) {
       var index = list.members[i];
       var c = this.channels[index];
       var nn = nowMs ? g.nowAndNext(c.entry, nowMs) : null;

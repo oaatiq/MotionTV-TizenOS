@@ -11,6 +11,7 @@ import { WatchScreen } from './live';
 export var FIRST_LOAD_WAIT_MS = 20000;
 
 export class StartingScreen implements Screen {
+  scaledText = true;
   private message = 'Starting television…';
   private step = '';
   private timer: any = null;

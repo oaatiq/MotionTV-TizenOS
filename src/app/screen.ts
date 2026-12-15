@@ -9,10 +9,13 @@
 import { Key } from '../platform/keys';
 import { utcClockText } from '../platform/clock';
 import { Playback } from './playback';
+import { scaleClass } from './textScale';
 
 export interface Screen {
   /** The page shows the video under it (no opaque background). */
   transparent?: boolean;
+  /** Its text follows Preferences › Text size on TV (Android's ScaledText): TV and the start-up screen. */
+  scaledText?: boolean;
   render(): string;
   /** A key, [phase] down or up; [repeat] for a key held down. True when handled. */
   key(k: Key, phase: 'down' | 'up', repeat: boolean, t: number, e: KeyboardEvent): boolean;
@@ -52,7 +55,8 @@ export function show(next: Screen): void {
 function draw(): void {
   pending = false;
   if (!(current.drawInPlace && current.drawInPlace())) {
-    root.className = current.transparent ? 'see-through' : '';
+    var scaled = current.scaledText ? scaleClass() : '';
+    root.className = (current.transparent ? 'see-through' : '') + (scaled ? (current.transparent ? ' ' : '') + scaled : '');
     root.innerHTML = current.render();
   }
   if (current.after) current.after();

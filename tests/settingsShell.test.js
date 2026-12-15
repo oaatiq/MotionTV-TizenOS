@@ -65,7 +65,8 @@ test('with no playlist, MotionTV opens Settings on Playlists; Back goes to the m
     assert.match(html, /Back to TV/);
     assert.match(html, /Exit MotionTV/);
     assert.match(html, /OK or ▶︎: open&nbsp;&nbsp; •&nbsp;&nbsp; Back: return to TV/);
-    assert.doesNotMatch(html, /Channels &amp; favorites|Preferences|Diagnostics/, 'no line opens onto nothing yet');
+    assert.match(html, /Playlists[\s\S]*Channels &amp; favorites[\s\S]*Preferences[\s\S]*Diagnostics[\s\S]*Updates[\s\S]*Back to TV[\s\S]*Exit MotionTV/,
+      'the menu in Android order (TvSettingsMenu)');
   } finally { page.fake(false); }
 });
 
@@ -74,6 +75,13 @@ test('▶ opens a part of Settings; Back returns to the menu with the focus on t
   try {
     s.shell.route();
     press('back');
+    press('down');
+    press('right');
+    assert.match(s.root.innerHTML, /mtv-section-title">Channels &amp; favorites</);
+    press('back');
+    assert.match(s.root.innerHTML, /mtv-menu-row focus"><span class="mtv-menu-icon">[\s\S]*?Channels &amp; favorites/);
+    press('down');
+    press('down');
     press('down');
     press('right');
     assert.match(s.root.innerHTML, /This MotionTV/);
@@ -101,8 +109,7 @@ test('Back from the menu, and Back to TV, leave Settings for TV', function () {
     press('ok');
     assert.equal(screen.currentScreen(), s.shell.admin, 'with no channels, OK opens Settings');
     press('back');
-    press('down');
-    press('down');
+    for (var i = 0; i < 5; i++) press('down');
     press('ok');
     assert.equal(screen.currentScreen(), s.shell.watch);
   } finally { page.fake(false); }

@@ -275,6 +275,16 @@ export function toggleFavorite(playlistId: string, stableId: string): void {
   });
 }
 
+/**
+ * Preferences › When MotionTV opens, a channel chosen (SettingsRepository.chooseStartChannel): the
+ * playlist's own, and opening on it from now on.
+ */
+export function chooseStartChannel(playlistId: string, stableId: string): void {
+  if (!playlistById(playlistId)) return;
+  current.openOnChosenChannel = true;
+  editPlaylist(playlistId, function (p) { p.startChannelStableId = stableId; });
+}
+
 export function setFavoritesOnly(value: boolean): void {
   current.favoritesOnly = value;
   store();
