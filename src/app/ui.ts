@@ -6,7 +6,8 @@
 //   on the picture  ▲ CH+ next channel, ▼ CH− previous, ◀ the banner, ▶ and Info show or hide it,
 //                   OK the channel list (held 2 s: Setup), Back the channel list
 //   in the list     ▲ ▼ move the focus and never tune, CH+ CH− a page, OK tunes the focused channel
-//                   (the one already on just closes the list), Back leaves Watch
+//                   (the one already on just closes the list), Back leaves the app, at once
+//                   (EasyModeScreen's BackHandler: the list is the last stop)
 // Moving the focus never changes what plays; only OK does.
 
 import { Key } from '../platform/keys';
@@ -1067,7 +1068,14 @@ export class WatchScreen implements Screen {
   private listKey(k: Key, phase: 'down' | 'up', repeat: boolean, t: number): boolean {
     if (phase !== 'down') return true;
     var first = !repeat;
-    if (k === 'back') { if (first) this.back(); return true; }
+    if (k === 'back') {
+      // As on Android: Back on the picture opened the list; Back here leaves the app, with no question.
+      if (first) {
+        records.info('Leaving: Back in the channel list');
+        deps.exit();
+      }
+      return true;
+    }
     var page = LIST_ROWS - 1;
     var step = k === 'up' ? -1 : k === 'down' ? 1 : k === 'chup' ? -page : k === 'chdown' ? page : 0;
     if (this.column === 'rail') {
@@ -1129,8 +1137,8 @@ export class WatchScreen implements Screen {
         html += '<div class="mtv-row' + (this.column === 'channels' && i === this.focus ? ' focus' : '') + '"><span class="mtv-mark">' + (index === this.currentIndex ? '▸' : '') +
           '</span><span class="mtv-num">' + (i + 1) + '</span><span class="mtv-name">' + esc(this.channels[index].name) + '</span></div>';
       }
-      var hints = this.column === 'channels' ? 'OK: watch • ◀: categories • Back: home'
-        : this.column === 'categories' ? 'OK: open • ◀: settings • Back: home' : 'OK: settings • ▶: categories • Back: home';
+      var hints = this.column === 'channels' ? 'OK: watch • ◀: categories • Back: leave'
+        : this.column === 'categories' ? 'OK: open • ◀: settings • Back: leave' : 'OK: settings • ▶: categories • Back: leave';
       html += '</div><div class="mtv-hints">' + hints + '</div></div>';
     }
     var mine = view.channel === shownChannel && this.pendingPlay === null;

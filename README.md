@@ -108,11 +108,12 @@ A `.wgt` built with it contains your credentials, so install it only on your own
 | Where | Key | Does |
 |---|---|---|
 | Picture | ▲ / CH+ | Next channel. ▼ / CH− goes to the previous one. After several quick presses, only the channel you stop on tunes. |
-| Picture | OK | Opens the channel list. Held for 2 s: opens Setup. On a channel that failed: tries it again. |
+| Picture | OK | Opens the channel list. Held for 2 s: opens Setup. On a channel that failed: tries it again, or, on one the provider says is not on, goes to its other version or the channel watched before. |
 | Picture | ◀ | Shows the banner. ▶ and Info show or hide it. |
 | Picture | Back | Opens the channel list. |
 | List | ▲ ▼ | Moves the focus only. Nothing tunes until you press OK. |
-| List | OK | Watches the focused channel. Back goes home. |
+| List | OK | Watches the focused channel. |
+| List | Back | Leaves the app, with no question asked (as Android MotionTV). Back on the picture opened the list, so Back twice leaves. |
 | List | ◀ ▶ | ◀ moves to the categories, then to Settings; ▶ comes back. Moving through the categories shows each one's channels. |
 | Menus | ▲ ▼ OK Back | Choose, open, go back. CH+ and CH− move a page. |
 
