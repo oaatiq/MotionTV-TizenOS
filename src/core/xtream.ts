@@ -106,6 +106,11 @@ export function apiUrl(login: XtreamLogin, action?: string): string {
   return file(login, 'player_api.php') + query(pairs);
 }
 
+/** The account's programme guide (XMLTV): xmltv.php, as XtreamLogin.guideUrl. */
+export function guideUrlOf(login: XtreamLogin): string {
+  return file(login, 'xmltv.php') + query([['username', login.username], ['password', login.password]]);
+}
+
 /** The get.php link: the panel's M3U playlist of the account. */
 export function linkOf(login: XtreamLogin): string {
   return file(login, 'get.php') + query([

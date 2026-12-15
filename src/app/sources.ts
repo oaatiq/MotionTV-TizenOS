@@ -19,7 +19,7 @@ import { parseM3uSliced, M3uEntry } from '../core/m3u';
 import { safeTarget } from '../core/redact';
 import { merge, sortedByNumber, LineupChannel } from '../core/lineup';
 import {
-  XtreamLogin, XtreamAccount, AccountProblem, apiUrl, linkOf, loginFromLink, readSignIn, readLiveChannels, streamExtension,
+  XtreamLogin, XtreamAccount, AccountProblem, apiUrl, linkOf, guideUrlOf, loginFromLink, readSignIn, readLiveChannels, streamExtension,
   describeProblem as accountWords, refusalHint, describeAccount, isFilmOrEpisode, serverLabel
 } from '../core/xtream';
 import { request, HttpResult } from '../platform/http';
@@ -242,7 +242,9 @@ function loadM3u(url: string, onStep: (text: string) => void, login: XtreamLogin
     }).then(function (playlist) {
       data.parseMs = Math.round(now() - parseStart);
       if (playlist.entries.length === 0) return failed(login ? 'no live channels' : 'the playlist lists no channels', data, { noChannels: true });
-      return fetched(playlist.entries, playlist.guideUrls, null, channelsText(playlist.entries.length) + ' from the ' + (login ? "account's get.php" : 'M3U link'), data);
+      // An account's own guide, when its get.php names none (XtreamClient.fromM3u).
+      var guides = login && !playlist.guideUrls.length ? [guideUrlOf(login)] : playlist.guideUrls;
+      return fetched(playlist.entries, guides, null, channelsText(playlist.entries.length) + ' from the ' + (login ? "account's get.php" : 'M3U link'), data);
     });
   });
 }
@@ -285,7 +287,8 @@ function loadAccount(login: XtreamLogin, onStep: (text: string) => void): Promis
         }
         if (live.listed === 0) return withAccount(loadM3u(linkOf(login), onStep, login), account);
         if (live.entries.length === 0) return failed('only adult channels', data, { noChannels: true });
-        return fetched(live.entries, [], account, channelsText(live.entries.length) + ' (' + data.account + ', ' + extension + ')', data);
+        // The account's guide, as XtreamClient lists it when the panel's answer names none.
+        return fetched(live.entries, [guideUrlOf(login)], account, channelsText(live.entries.length) + ' (' + data.account + ', ' + extension + ')', data);
       });
     });
   });
