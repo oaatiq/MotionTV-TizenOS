@@ -6,6 +6,8 @@
 // same reading runs in Node's tests and on the TV, whichever way the TV manages to fetch.
 
 import { M3uEntry } from './m3u';
+import { Programme, cleanTitle } from './xmltv';
+import { utf8Text } from './inflate';
 import {
   HttpUrl, parseHttpUrl, queryParameter, withPath, encodeQueryComponent
 } from './url';
@@ -469,4 +471,71 @@ var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'A
 export function longDate(ms: number): string {
   var d = new Date(ms);
   return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+}
+
+// ---- the account's short guide (D-02 b) ----
+//
+// A complement to the XMLTV guide, which Android does not have: the panel's own Now and Next for one
+// channel (player_api.php?action=get_short_epg), for a channel the guide has nothing for. Titles come
+// in base64.
+
+/** The stream id at the end of a live channel's address (/live/user/password/101.ts); null if none. */
+export function streamIdOf(url: string): string | null {
+  var m = /\/live\/[^/]+\/[^/]+\/(\d+)(\.[A-Za-z0-9]+)?(\?.*)?$/.exec(url);
+  return m ? m[1] : null;
+}
+
+/** The address of [streamId]'s next [limit] programmes. */
+export function shortEpgUrl(login: XtreamLogin, streamId: string, limit: number): string {
+  return file(login, 'player_api.php') + query([
+    ['username', login.username], ['password', login.password], ['action', 'get_short_epg'], ['stream_id', streamId], ['limit', String(limit)]
+  ]);
+}
+
+function base64Text(value: any): string | null {
+  if (typeof value !== 'string' || !value) return null;
+  var decode = typeof atob === 'function' ? atob : null;
+  if (!decode) return null;
+  try {
+    var binary = decode(value.replace(/\s+/g, ''));
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return utf8Text(bytes);
+  } catch (e) {
+    return null;
+  }
+}
+
+function seconds(value: any): number | null {
+  var n = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value) ? parseInt(value, 10) : NaN;
+  return isNaN(n) || n <= 0 ? null : n * 1000;
+}
+
+/**
+ * The programmes of a get_short_epg answer, by start, or null when it is not one: what the panel
+ * lists, with a start, an end after it and a title. The times are its Unix timestamps, which do not
+ * depend on the panel's time zone.
+ */
+export function readShortEpg(status: number, body: string): Programme[] | null {
+  if (status < 200 || status >= 300) return null;
+  var data: any;
+  try {
+    data = JSON.parse(body);
+  } catch (e) {
+    return null;
+  }
+  var listings = data && data.epg_listings;
+  if (!listings || typeof listings.length !== 'number') return null;
+  var out: Programme[] = [];
+  for (var i = 0; i < listings.length; i++) {
+    var l = listings[i] || {};
+    var start = seconds(l.start_timestamp);
+    var end = seconds(l.stop_timestamp !== undefined ? l.stop_timestamp : l.end_timestamp);
+    var title = base64Text(l.title);
+    var clean = title !== null ? cleanTitle(title) : null;
+    if (start === null || end === null || end <= start || clean === null) continue;
+    out.push({ s: start, e: end, t: clean });
+  }
+  out.sort(function (a, b) { return a.s - b.s; });
+  return out;
 }

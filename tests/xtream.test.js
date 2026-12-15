@@ -217,3 +217,26 @@ test("a refusal is explained by the account's sign-in, as Android MotionTV expla
   assert.equal(hint('{}', 500), null, 'a sign-in that says nothing more');
   assert.equal(hint('not json'), null);
 });
+
+test('the account\'s short guide (get_short_epg): base64 titles, Unix times, by start; anything else is no guide', function () {
+  var login = x.loginFromLink('http://panel.example:8080/get.php?username=anna&password=secret99&type=m3u_plus&output=ts');
+  assert.equal(x.shortEpgUrl(login, '101', 2), 'http://panel.example:8080/player_api.php?username=anna&password=secret99&action=get_short_epg&stream_id=101&limit=2');
+  assert.equal(x.streamIdOf('http://panel.example:8080/live/anna/secret99/101.ts'), '101');
+  assert.equal(x.streamIdOf('http://panel.example:8080/live/anna/secret99/202.m3u8?token=1'), '202');
+  assert.equal(x.streamIdOf('http://cdn.example/channel/stream.m3u8'), null);
+  function b64(s) { return Buffer.from(s, 'utf8').toString('base64'); }
+  var body = JSON.stringify({ epg_listings: [
+    { title: b64('Le Journal de 20h'), start_timestamp: '1773345600', stop_timestamp: '1773347400', description: b64('…') },
+    { title: b64('Météo  &amp;eacute;'), start_timestamp: '1773343800', stop_timestamp: '1773345600' },
+    { title: b64(''), start_timestamp: '1773347400', stop_timestamp: '1773351000' },
+    { title: b64('Backwards'), start_timestamp: '1773351000', stop_timestamp: '1773347400' }
+  ] });
+  assert.deepEqual(x.readShortEpg(200, body), [
+    { s: 1773343800000, e: 1773345600000, t: 'Météo é' },
+    { s: 1773345600000, e: 1773347400000, t: 'Le Journal de 20h' }
+  ]);
+  assert.deepEqual(x.readShortEpg(200, '{"epg_listings":[]}'), []);
+  assert.equal(x.readShortEpg(200, '{"user_info":{"auth":0}}'), null);
+  assert.equal(x.readShortEpg(200, '<html>'), null);
+  assert.equal(x.readShortEpg(404, body), null);
+});

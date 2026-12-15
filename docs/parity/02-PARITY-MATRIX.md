@@ -77,26 +77,26 @@ Abbreviations in the Android source column: `MA` `MainActivity.kt`, `VM` `ui/App
 | UX-20 | List panel | CL | 844 dp [1688 px], `0xF2080C14` (§1.5.2) | A-08* | css `.mtv-list` | = Android | 1686 px, `rgba(8,12,20,0.9)` (measured) | PARTIAL | SC | — |
 | UX-21 | List header | CL, CO `SectionTitle` | title 30 sp, count 20 sp, clock 34 sp, badge, connection badge | A-08* | css `.mtv-title` etc. | = Android | title 57 px, count 38 px, clock 66 px (measured; dp × 2 is 60 / 40 / 68); no badge, no connection badge | PARTIAL | SC | LIM-04 (font) |
 | UX-22 | Rail | CL `RailButton` | Settings · Playlists · Movies · Series (§1.5.2) | A-08 | live, css `.mtv-rail` | = Android for Settings and Playlists | Settings only; tile 100 px | PARTIAL | SC, J-05 | LIM-11 (Movies/Series) |
-| UX-23 | Category entries | CL | Favorites, All channels, groups in order; no group only in All (§1.5.3) | A-08 | live `buildCategories` | = Android | groups only; channels without a group gathered in "Other channels"; no Favorites, no All | DIFFERENT | J-05 | — |
+| UX-23 | Category entries | CL | Favorites, All channels, groups in order; no group only in All (§1.5.3) | A-08 | live `buildCategories`, `src/core/lineup.ts` `lineupOf` | = Android | Favorites, All channels, then the groups in first-appearance order; a channel without a group only in All (phase C) | NOT TESTED | UT, DJ J-12 | — |
 | UX-24 | Category row look | CO `CategoryRow` | 250 dp wide, ≈ 47 dp high, 20 sp, focus border | A-08 | css `.mtv-cats .mtv-row` | = Android | 500 × 90 px, 36 px text, focus without the white border | PARTIAL | SC | LIM-04 |
-| UX-25 | Number shown in a row | CO `ChannelRow`, CR* `merge` | the channel's own number | A-08 | live `list` | = Android | the channel's own number (how numbers are given: IPTV-09) | NOT TESTED | SC, DJ, UT | — |
+| UX-25 | Number shown in a row | CO `ChannelRow`, CR* `merge` | the channel's own number | A-08 | live `list`, `src/core/lineup.ts` | = Android | the channel's own number, as `merge` gives it (IPTV-09) | NOT TESTED | UT, DJ | — |
 | UX-26 | Channel row, one line | CO `ChannelRow` | ≈ 50 dp [≈ 100 px] high, 22 sp name, 58 dp number | A-08 | css `.mtv-chans .mtv-row` | = Android | 90 px + 6 px gap, 40 px name, 110 px number | PARTIAL | SC | LIM-04 |
 | UX-27 | Channel row, two lines | CO `ChannelRow` | programme + time left when a guide is loaded and "What is on in the list" is on (≈ 71 dp) | A-07 (banner only) | — | = Android | none | NOT IMPLEMENTED | SC | LIM-06 |
 | UX-28 | Logos | CO, OV, CM | 44 dp in rows, 64 dp in banner / More | A-07 | — | = Android | none | NOT IMPLEMENTED | SC | — |
 | UX-29 | Badges and shown names | `ui/easymode/ShownNames.kt`, `SharedStart.kt` | quality tag as badge, tidy capitals, shared start trimmed | — | — | = Android | raw names | NOT IMPLEMENTED | SC, UT | — |
-| UX-30 | Favorite star | CO | ★ 22 sp `#FFC53D` | — | — | = Android | none | NOT IMPLEMENTED | SC, J-12 | — |
+| UX-30 | Favorite star | CO | ★ 22 sp `#FFC53D` | — | live `list`, app.css | = Android | ★ after the name, in the warning colour (phase C) | NOT TESTED | DJ J-12 (tizen-C03) | — |
 | UX-31 | Playing channel mark | CO | ▶ 14 sp, row `#1E2A3A` when not focused | A-08 | live `.mtv-mark` | = Android | ▸ (another glyph), no background | PARTIAL | SC | — |
 | UX-32 | Focus indicator | CO, theme | accent fill + 3 dp [6 px] white outline everywhere | A-08, A-09 | css | = Android | list rows and Settings rows: accent fill and a 6 px (3 dp) white border; the probe's menus are the developer build's | NOT TESTED | SC | — |
 | UX-33 | Cut names slide | CO `slidesWhenCut` | focused row marquee | — | — | = Android | ellipsis | NOT IMPLEMENTED | TV | — |
 | UX-34 | More chip on focused row | CO `MoreKeyHint` | ▶ + info icon | — | — | = Android | none | NOT IMPLEMENTED | SC | — |
 | UX-35 | Hint strip texts | CL | exact strings (§1.5.5) | A-08* | live | = Android | "OK: watch • ◀: categories • Back: leave" and two others | DIFFERENT | SC | — |
-| UX-36 | Empty-category texts | CL | four texts (§1.5.1 J) | — | — | = Android | — | NOT IMPLEMENTED | J-12 | — |
+| UX-36 | Empty-category texts | CL | four texts (§1.5.1 J) | — | live `list` | = Android | two of the four: "No favorite channels yet.", "No channels."; the two search texts come with search (phase D) | PARTIAL | DJ | — |
 | UX-37 | Search field | `ui/easymode/ChannelSearch.kt`, CL | "Find a channel" above the categories | — | — | = Android | none | NOT IMPLEMENTED | J-05 | LIM-03 |
 | UX-38 | More panel | CM | §1.6 | R-12 | — | = Android | none | NOT IMPLEMENTED | SC, J-09 | LIM-06 |
 | UX-39 | More gap cards | CM `guideReadiness` | five texts (§1.6 J) | R-13 | — | = Android | none | NOT IMPLEMENTED | SC, J-09 | LIM-06 |
 | UX-40 | Settings menu | AS, `ui/admin/TvSettingsLayout.kt` | "MotionTV Settings", rows + detail panel (§1.9) | A-09 | admin | = Android | "MotionTV Settings" + clock; Playlists, Updates, divider, Back to TV, Exit MotionTV; panel with description, facts and key hint; the Playlists description is Android's cut to what exists (no phone, no saved playlists yet); Channels & favorites, Preferences and Diagnostics not in the menu yet | PARTIAL | SC, J-10, DJ | — |
 | UX-41 | PIN gate | AS `PinGate` | §1.9 | R-14 | — | = Android | none | NOT IMPLEMENTED | J-15 | — |
-| UX-42 | Playlists section | PU `PlaylistsSection` | tiles, saved playlists, status cards (§1.9.1) | R-15 | admin `playlists` | = Android | interim form: "Welcome to MotionTV" / "Playlists", one provider (A link / A login) typed with the TV keyboard; Android's tiles, add status and saved playlists come in phase D | DIFFERENT | SC, J-16 | LIM-01 (phone tile) |
+| UX-42 | Playlists section | PU `PlaylistsSection` | tiles, saved playlists, status cards (§1.9.1) | R-15 | `src/app/playlistsUi.ts`, `playlistFlows.ts` | = Android | Android's section (phase C): Welcome/Playlists, the A link and A login tiles, the demo button, the add status cards, Added with TV starting in 5 s, saved playlist rows with IN USE, account line and Use this playlist, the Switched card. Differences: no phone tile (LIM-01), no local file (LIM-10), the login tile says "Live TV" and has no Films/Series chips (D-05), no BothHint, no appear-delay on the progress line, the link field's label without "or file path" | PARTIAL | UT, DJ J-16 (tizen-C01, C02, C06, C07) | LIM-01 (phone tile) |
 | UX-43 | Channels & favorites | AS `ChannelsSection` | toggle + list, OK toggles ★ | R-16 | — | = Android | none | NOT IMPLEMENTED | J-12 | — |
 | UX-44 | Preferences | AS `TvPreferences` | 11 items in order (§1.9.5) | R-17 | — | = Android, blocked items marked (SET-*) | none | NOT IMPLEMENTED | J-15 | LIM-07..09 |
 | UX-45 | Diagnostics section | AS `DiagnosticsSection` | viewer-level facts, Check this channel | R-18 | — | = Android | viewer build: none; the probe's screens are the developer build's (D-07) | NOT IMPLEMENTED | J-13 | — |
@@ -159,7 +159,7 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | FOCUS-07 | ▲ ▼ at the ends of a column | CL (LazyColumn) | stop, no wrap | — | live | = Android | stop | NOT TESTED | J-05 | — |
 | FOCUS-08 | Scrolling window | CL `InstantScroll` | no animation; keeps the focused row in view | A-08 | live `LIST_ROWS = 8`, window from focus − 3 | = Android | fixed 8 rows; window rule not compared | NOT TESTED | SC, TV | — |
 | FOCUS-09 | OK on the playing channel | VM `selectChannel` | list closes, banner, no retune | — | live | = Android | same | NOT TESTED | J-08 | — |
-| FOCUS-10 | Hold OK on a channel | CL, CO `RemoteOk` | toggle favorite; removing in Favorites moves focus to the neighbour | — | — | = Android | none | NOT IMPLEMENTED | J-12 | — |
+| FOCUS-10 | Hold OK on a channel | CL, CO `RemoteOk` | toggle favorite; removing in Favorites moves focus to the neighbour | — | live `channelOk`, `toggleFavorite` | = Android | OK held 500 ms toggles the favorite on letting go; removing one in Favorites keeps focus on the neighbour (not yet checked by a test), or goes to the categories when none is left | NOT TESTED | UT, DJ J-12 | — |
 | FOCUS-11 | ▶ on a channel → More | CL | More follows the focused channel, takes no focus | R-12 | — | = Android | ▶ does nothing in channels | NOT IMPLEMENTED | J-09 | — |
 | FOCUS-12 | ▲ on the first category → search | CL | search field | — | — | = Android | stays | NOT IMPLEMENTED | J-05 | — |
 | FOCUS-13 | Quick setup first focus | WS | per page (§1.8) | A-01..05 | — | = Android | — | NOT IMPLEMENTED | J-02 | — |
@@ -188,23 +188,23 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 
 | ID | Feature | Android source | Android behaviour | Shot | Tizen file | Expected Tizen | Actual Tizen | Status | Validation | Limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
-| IPTV-01 | Several saved playlists | SR `SavedPlaylist` | list, one in use | R-15 | set | = Android | one source (M3U or Xtream) | NOT IMPLEMENTED | J-16 | — |
-| IPTV-02 | Xtream form and its words | VM `signInFormProblem` | four texts (§1.9.2) | A-03..05 | `src/core/xtream.ts`, ui | = Android | the address check exists; other words | PARTIAL | J-02 | — |
+| IPTV-01 | Several saved playlists | SR `SavedPlaylist` | list, one in use | R-15 | `src/app/playlists.ts` | = Android | saved playlists, one in use; the probe's single provider moved in once (phase C) | NOT TESTED | UT, DJ J-16 | — |
+| IPTV-02 | Xtream form and its words | VM `signInFormProblem` | four texts (§1.9.2) | A-03..05 | `src/app/words.ts` `signInFormProblem`, playlistsUi | = Android | Android's four texts; the password typed as dots, with "Show the password" | NOT TESTED | UT, DJ J-02 (tizen-C04) | — |
 | IPTV-03 | Xtream sign-in | `data/xtream/XtreamClient.kt`, `XtreamLogin.kt` | player_api, account facts | — | src, `src/core/xtream.ts` | = Android | ported | NOT TESTED | J-03, TV | — |
 | IPTV-04 | Xtream lineup | `data/remote/PlaylistFetcher.kt` | live categories + streams, get.php fallback | — | src | = Android | same paths | NOT TESTED | J-03, TV | — |
-| IPTV-05 | Add: saved only once it loads | VM `addPlaylist`, `addSignIn` | Checking → Added / Already saved / Not added | R-05 | admin, live | = Android | the field is saved as typed; TV loads it when Settings is left | DIFFERENT | J-02, J-16 | — |
-| IPTV-06 | Already saved | VM | "This playlist is saved already, as “name”." | — | — | = Android | — | NOT IMPLEMENTED | J-16 | — |
-| IPTV-07 | Playlist name | VM `defaultName` | host without www, "(2)", "My Playlist" | — | — | = Android | — | NOT IMPLEMENTED | J-16 | — |
-| IPTV-08 | Load problem words | VM `describeProblem` | §1.9.3 | R-05 | live `loadMessage`, src | = Android | Tizen's own wording ("Channels not loaded: …"), shown in Settings › Playlists while TV keeps trying | DIFFERENT | J-13, J-16 | — |
-| IPTV-09 | Channel numbers | CR* `merge` | tvg-chno, else kept across refreshes, else after the last | A-08 | src (`number: i + 1`) | = Android | position in the playlist; changes when the playlist changes | DIFFERENT | UT, J-11 | — |
-| IPTV-10 | Channel identity, duplicates | CR* `stableId` | id:tvg-id or name + address hash; duplicates dropped | — | src `key` (name + group) | = Android | name + group; duplicates kept and confused | DIFFERENT | UT | — |
-| IPTV-11 | Group order and "no group" | CL | first appearance; no group only in All | A-08 | live `buildCategories` | = Android | first appearance; "Other channels" | DIFFERENT | J-05 | — |
-| IPTV-12 | Cached lineup and refresh | CR*, `data/cache/PlaylistCache.kt`, `work/` | cache; refresh every 6 / 12 / 24 h (12 default) | — | `src/app/channelCache.ts`, src | = Android | IndexedDB cache; refresh after 1 h with a random 5–20 s wait | PARTIAL | J-14 | — |
+| IPTV-05 | Add: saved only once it loads | VM `addPlaylist`, `addSignIn` | Checking → Added / Already saved / Not added | R-05 | `playlistFlows.ts` `addLink`, `addSignIn` | = Android | Checking… → Added / Already saved / Not added; saved only once it loads | NOT TESTED | UT, DJ J-02, J-16 | — |
+| IPTV-06 | Already saved | VM | "This playlist is saved already, as “name”." | — | `playlistFlows.ts` | = Android | as Android | NOT TESTED | UT, DJ J-16 | — |
+| IPTV-07 | Playlist name | VM `defaultName` | host without www, "(2)", "My Playlist" | — | `playlists.ts` `defaultName` | = Android | as Android | NOT TESTED | UT, DJ J-16 | — |
+| IPTV-08 | Load problem words | VM `describeProblem` | §1.9.3 | R-05 | `src/app/words.ts` `describeProblem` | = Android | Android's words, in the add status and on the playlist page; TV keeps trying (IPTV-13) | NOT TESTED | UT, DJ J-16 | — |
+| IPTV-09 | Channel numbers | CR* `merge` | tvg-chno, else kept across refreshes, else after the last | A-08 | `src/core/lineup.ts` `merge` | = Android | tvg-chno, else kept across refreshes, else after the last; renumbered when mostly new | NOT TESTED | UT | — |
+| IPTV-10 | Channel identity, duplicates | CR* `stableId` | id:tvg-id or name + address hash; duplicates dropped | — | `src/core/lineup.ts` `stableId`, `src/core/sha1.ts` | = Android | id:tvg-id, or the SHA-1 of name and address; duplicates dropped; a moved server recognized | NOT TESTED | UT | — |
+| IPTV-11 | Group order and "no group" | CL | first appearance; no group only in All | A-08 | `src/core/lineup.ts` `groupsOf` | = Android | first appearance; no group only in All | NOT TESTED | UT | — |
+| IPTV-12 | Cached lineup and refresh | CR*, `data/cache/PlaylistCache.kt`, `work/` | cache; refresh every 6 / 12 / 24 h (12 default) | — | `src/app/channelCache.ts`, src | = Android | IndexedDB cache per playlist; refreshed in the background once older than 12 h (Android's default), after a random 5–20 s wait; choosing 6 or 24 h comes with Preferences (phase D) | PARTIAL | UT, DJ J-14 | — |
 | IPTV-13 | First load wait and retry | VM `start`, `recoverFirstLoad` | up to 20 s on Starting; retry 15 s doubling to 15 min and on network return | R-06 | starting, live | = Android | 20 s first-load wait on the start-up screen; then "Can't load the channels", tried again after 15 s doubling to 15 min, and 3 s after the gateway is back | NOT TESTED | UT, TV | — |
-| IPTV-14 | TV guide (XMLTV) | `data/guide/GuideRepository.kt`, `XmltvParser.kt` | from `url-tvg` etc., xmltv.php, or a set link; cached | A-07 | — (`src/core/m3u.ts` reads the links) | = Android | none | NOT IMPLEMENTED | J-09, TV | LIM-06 |
+| IPTV-14 | TV guide (XMLTV) | `data/guide/GuideRepository.kt`, `XmltvParser.kt` | from `url-tvg` etc., xmltv.php, or a set link; cached | A-07 | `src/core/xmltv.ts`, `src/core/inflate.ts`, `src/app/guide.ts` | = Android | per D-02: the set link, else the guides the playlist names (three at most), an account's xmltv.php; streamed (fetch), unpacked when gzipped and read in 15 ms slices, keeping the playlist's channels from 3 h ago to 36 h ahead; first look 20 s after a channel plays, then hourly, 12 h at most; Android's problem texts. Differences: no saved guide (after a restart the banner waits for the first download), no User-Agent on the request, a page whose first element is not <tv> counts as no guide. The account's short EPG is read (`readShortEpg`) for phase D. Measured on desktop only: a 347 MB guide (14.6 MB gzipped) read in 6.0 s, 80 000 programmes kept in 7 MB | PARTIAL | UT, DJ (tizen-C08), TV | LIM-06 |
 | IPTV-15 | Phone setup | `setup/PhoneSetupServer.kt` | local web server, QR, code | A-01 | — | = Android | none | PLATFORM BLOCKED | TV | LIM-01 |
-| IPTV-16 | Demo playlist | `play/demo-playlist.m3u` | "No provider yet", "Use sample test playlist" | A-02 | — | = Android | none | NOT IMPLEMENTED | J-02 | — |
-| IPTV-17 | Manage a playlist | AS `PLAYLIST`, `ui/Accounts.kt` | use, refresh, rename, guide link, edit link / sign-in, check account, delete | — | — | = Android | — | NOT IMPLEMENTED | J-16 | — |
+| IPTV-16 | Demo playlist | `play/demo-playlist.m3u` | "No provider yet", "Use sample test playlist" | A-02 | playlistsUi | = Android | "No provider yet? Try the demo channels" on first run; "Use sample test playlist" on A link | NOT TESTED | DJ | — |
+| IPTV-17 | Manage a playlist | AS `PLAYLIST`, `ui/Accounts.kt` | use, refresh, rename, guide link, edit link / sign-in, check account, delete | — | `playlistsUi.ts` playlist page, `playlistFlows.ts` | = Android | Use this playlist / Refresh now, Rename, Change link / Change sign-in, Programme guide, Delete (press twice); the account line from the last sign-in; no live account check on opening the page | PARTIAL | UT, DJ J-16 | — |
 | IPTV-18 | Viewer switching | VM `watchPlaylist` | chooser on the rail | — | — | = Android | — | NOT IMPLEMENTED | J-05 | — |
 | IPTV-19 | Credentials kept private | `util/`, `data/cache/DiagnosticsStore.kt` | never in logs or exports; password masked, "Show the password" | A-03 | `src/core/redact.ts`, set `setSecrets` | = Android | redaction in records and exports; password masked; no "Show the password" | PARTIAL | UT, CR | — |
 | IPTV-20 | Local playlist file | AS "Source is a local file" | file path | — | — | where the TV allows | — | NOT IMPLEMENTED | TV | LIM-10 |
@@ -213,8 +213,8 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 
 | ID | Feature | Android source | Android behaviour | Shot | Tizen file | Expected Tizen | Actual Tizen | Status | Validation | Limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
-| SET-01 | Store | SR (DataStore) | `flux_settings`, per-playlist records (§1.13) | — | set (localStorage `motiontv.poc.settings`) | same model, Tizen storage | flat probe record | DIFFERENT | J-14 | — |
-| SET-02 | Favorites | SR `favorites` per playlist | by stable id | — | — | = Android | — | NOT IMPLEMENTED | J-12, J-14 | — |
+| SET-01 | Store | SR (DataStore) | `flux_settings`, per-playlist records (§1.13) | — | `playlists.ts` (localStorage `motiontv.playlists`), set | same model, Tizen storage | Android's per-playlist record; the probe's record moved in once | NOT TESTED | UT, DJ J-14 | — |
+| SET-02 | Favorites | SR `favorites` per playlist | by stable id | — | `playlists.ts` `toggleFavorite` | = Android | per playlist, by stable id | NOT TESTED | UT, DJ J-12 | — |
 | SET-03 | Show only favorite channels | SR `favoritesOnly` | zapping and list use Favorites | — | — | = Android | — | NOT IMPLEMENTED | J-12 | — |
 | SET-04 | Settings PIN | SR `adminPin` | gate before Settings; quick setup does not fit | — | — | = Android | — | NOT IMPLEMENTED | J-15 | — |
 | SET-05 | Text size on TV | SR `textSizePercent` | 100 | — | — | = Android | — | NOT IMPLEMENTED | J-15 | — |
@@ -229,7 +229,7 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | SET-14 | Player name | SR `userAgent` | "" | — | set `userAgent` | = Android | the developer build's Setup only; viewer Settings has none yet (Preferences: phase E) | NOT IMPLEMENTED | J-15 | — |
 | SET-15 | Unreadable settings | SR | empty settings → Settings opens | — | set (`catch` → defaults) | = Android | defaults → Settings on Playlists | NOT TESTED | UT | — |
 | SET-16 | Developer settings apart | — | (Android: Diagnostics only) | — | flavour, devmain | lab, reference stream, buffer, preload, calibration in a separate developer interface (spec §10) | the probe's settings (lab, buffering, calibration, preloading) in the developer build's Setup only; viewer Settings has none | NOT TESTED | UT | — |
-| SET-17 | Everything restored on relaunch | SR, VM `start` | playlist, channel, favorites, preferences | — | set, `channelCache.ts` | = Android | source, last channel, cached lineup | PARTIAL | J-14, J-15 | — |
+| SET-17 | Everything restored on relaunch | SR, VM `start` | playlist, channel, favorites, preferences | — | set, `playlists.ts`, `channelCache.ts` | = Android | playlists, the one in use, its last channel, favorites and lineup; preferences come in phase D | PARTIAL | DJ J-14 | — |
 
 ## 2.3 Remote-control behaviour matrix (Android vs Tizen, after phase B)
 
@@ -268,16 +268,16 @@ favorites).
 
 | Group | Rows | NOT TESTED | PARTIAL | DIFFERENT | NOT IMPLEMENTED | PLATFORM BLOCKED |
 |---|---|---|---|---|---|---|
-| UX | 52 | 8 | 15 | 6 | 22 | 1 |
+| UX | 52 | 10 | 17 | 4 | 20 | 1 |
 | NAV | 30 | 23 | 2 | 0 | 5 | 0 |
-| FOCUS | 15 | 9 | 1 | 0 | 5 | 0 |
+| FOCUS | 15 | 10 | 1 | 0 | 4 | 0 |
 | PLAY | 13 | 6 | 3 | 0 | 2 | 2 |
-| IPTV | 20 | 3 | 3 | 5 | 8 | 1 |
-| SET | 17 | 2 | 1 | 2 | 9 | 3 |
-| **All** | **147** | **51** | **25** | **13** | **51** | **7** |
+| IPTV | 20 | 13 | 4 | 0 | 2 | 1 |
+| SET | 17 | 4 | 1 | 1 | 8 | 3 |
+| **All** | **147** | **66** | **28** | **5** | **41** | **7** |
 
 Counted from the tables above by script (`python3` over the rows' ninth column), not by hand.
-Phase A's baseline was 25 / 22 / 30 / 62 / 8.
+Phase A's baseline was 25 / 22 / 30 / 62 / 8; after phase B, 51 / 25 / 13 / 51 / 7.
 
 IDENTICAL: 0 of 147. No journey has been run on a Samsung TV yet; the desktop journeys (DJ) show
 the web layer's behaviour with a mock AVPlay and remote, which the status rules do not count as

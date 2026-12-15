@@ -19,7 +19,7 @@ P1 changes what the viewer sees on a screen that exists; P2 is visual refinement
 | GAP-10 | No More panel, no search field; Back has no "close More" / "clear search" steps | UX-37..39, FOCUS-11, FOCUS-12, NAV-15, NAV-16 | P0 |
 | GAP-11 | Back on the picture with no channels goes to the probe menu (Android: nothing); OK with no channels and hold-OK open the probe Setup | NAV-10, NAV-12, NAV-13 | P0 |
 | GAP-12 | No starting screen, no 20 s first-load wait, no retry schedule; failure words are the probe's | UX-02, IPTV-13, IPTV-08, UX-11 | P0 |
-| GAP-13 | No TV guide: no Now/Next in the banner, no programme lines in the list, no More guide | IPTV-14, UX-27, UX-38, UX-39, SET-06 | P1 (blocked on D-02) |
+| GAP-13 | No TV guide: no Now/Next in the banner, no programme lines in the list, no More guide | IPTV-14, UX-27, UX-38, UX-39, SET-06 | P1 (D-02 approved: (a) + (b)) |
 | GAP-14 | Banner: full-width, no logo, badge, clock card, guide; shows the probe's codec and timing line | UX-12, UX-13, UX-52 | P1 |
 | GAP-15 | Rows: no logos, badges, tidy names, ★, More chip, marquee; playing row has no background; focus has no white outline | UX-26..34 | P1 |
 | GAP-16 | Hint strip and empty texts differ from Android's exact words | UX-35, UX-36 | P1 |
@@ -62,6 +62,21 @@ desktop journeys. No gap is closed on a TV yet (phase F).
 | GAP-21 | closed in code: the probe's settings are in the developer build's Setup only | — |
 | GAP-22 | open | phase E |
 
+### 3.1.2 After phase C
+
+Phase C (IPTV sources) changed these gaps; the rest stand as after phase B. Checked by unit tests and
+the desktop journeys only.
+
+| # | After phase C | What is left |
+|---|---|---|
+| GAP-02 | narrowed: Android's add flow in Settings › Playlists (Checking, Added, Already saved, Not added; TV starting in 5 s) | quick setup (phase D) |
+| GAP-04 | closed in code, save for the live account check: saved playlists, Use this playlist, Refresh now, Rename, Change link or sign-in, Programme guide, Delete | the account check on opening a playlist; "Let viewers switch playlists" (phase D) |
+| GAP-05 | closed in code: numbers and identities as ChannelRepository (tvg-chno, kept across refreshes, SHA-1 identities, moved servers) | — |
+| GAP-06 | narrowed: Favorites and All channels categories, OK held toggles a favorite, ★ in the row, favorites per playlist | "Show only favorite channels" in Channels & favorites (phase D) |
+| GAP-12 | closed in code: Android's problem words (describeProblem) in the add status and on the playlist page | — |
+| GAP-13 | narrowed: the guide is read on the TV per D-02 and kept current; Settings says how it stands | Now/Next in the banner, programme lines in the list, More (phase D); the measurement on the TV (phase F) |
+| GAP-19 | narrowed: the last channel is kept per playlist | "When MotionTV opens" (phase D) |
+
 ## 3.2 Platform limitation register
 
 "Certainty" says how sure the limitation is: **documented** (platform documentation or this repo's
@@ -86,6 +101,21 @@ the alternatives below is adopted: each needs approval (decisions in §3.3).
 | LIM-14 | TV standby closes Settings when channels exist | Tizen may suspend or end the app on standby; telling standby from Home needs a platform signal | unknown | power or visibility signals, to be measured | Measure on the test TV, then propose |
 | LIM-15 | Paused by the system (another app's sound): "Paused", OK resumes | Tizen hides or ends the app instead | believed | nothing to do if no such pause exists | Verify; drop the row if Tizen never pauses AVPlay for another app |
 | LIM-16 | Start with the TV (on by default) | third-party apps cannot start themselves when the TV turns on; some models offer the TV's own "Autorun Last App" setting | believed | point to the TV's own setting in the row's text | Replace the switch by guidance (approval) |
+
+Phase C notes, none checked on a TV yet:
+
+- LIM-01: Settings › Playlists has no phone tile; adding needs the remote and the TV keyboard. The
+  D-01 spikes still need the test TV.
+- LIM-06 (D-02 a and b): the guide is downloaded through fetch's stream (the probe measured no CORS
+  barrier for fetch), unpacked as it arrives by a hand-written inflater (no DecompressionStream before
+  Chromium 80) and read in 15 ms slices. Only the playlist's channels from 3 h ago to 36 h ahead are
+  kept (250 000 programmes at most, as Android). Where the TV has no fetch stream, the whole answer is
+  read, 64 MB at most. On desktop, a 347 MB guide (14.6 MB gzipped, 8 000 channels over a week) took
+  6.0 s and kept 80 000 programmes in 7 MB; the TV's figures and the gate's limits are phase F's
+  measurement. The account's short EPG (get_short_epg) is read by `readShortEpg`, for the banner in
+  phase D. No guide is saved on the TV yet: after a restart, Now/Next waits for the first download.
+- LIM-10: no "Source is a local file"; the link field's label leaves out "or file path".
+- LIM-11 (D-05): the login tile says "Live TV" and has no Films/Series chips; the BothHint is left out.
 
 Phase B notes, none checked on a TV yet:
 

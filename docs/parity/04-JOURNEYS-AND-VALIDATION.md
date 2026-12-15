@@ -99,8 +99,8 @@ credentials redacted.
 | J | Journey | Keys and Android result | Matrix rows | Tizen after phase B |
 |---|---|---|---|---|
 | J-01 | First launch, no source | Launch → Starting → quick setup START, focus "Use the remote instead" (no key) | UX-01..03, UX-10 | differs at step 2: start-up screen (DJ), then Settings › Playlists instead of the quick setup (phase D, D-01) |
-| J-02 | Configure Xtream | OK → CHOOSE (login card focused) → OK → SIGN_IN (Server address focused); type the three fields; Sign in. Wrong address → "That is not a server address…"; missing user → "Enter the user name and password your provider gave you." | UX-04, UX-05, IPTV-02, FOCUS-13 | fails: no quick setup; server, user name and password are rows of the interim Settings form, saved as typed, without Android's checks (phase C–D) |
-| J-03 | Authenticate and load | after Sign in: "Signing in…" at once → "Loading your channels" → All set (counts, Watch live TV now focused, TV in 5 s) → picture, first channel, banner | UX-07, UX-08, IPTV-03, IPTV-04, FOCUS-15 | fails: no Signing in / Loading / All set; the channels load on leaving Settings and the first plays with its banner (DJ) |
+| J-02 | Configure Xtream | OK → CHOOSE (login card focused) → OK → SIGN_IN (Server address focused); type the three fields; Sign in. Wrong address → "That is not a server address…"; missing user → "Enter the user name and password your provider gave you." | UX-04, UX-05, IPTV-02, FOCUS-13 | partly, DJ: Settings › Playlists › A login (the quick setup comes in phase D): the three fields typed with the TV keyboard, the password as dots with "Show the password"; a missing password gives Android's words; Sign in and add (tizen-C04) |
+| J-03 | Authenticate and load | after Sign in: "Signing in…" at once → "Loading your channels" → All set (counts, Watch live TV now focused, TV in 5 s) → picture, first channel, banner | UX-07, UX-08, IPTV-03, IPTV-04, FOCUS-15 | partly, DJ: "Signing in…", then Added with the channel count, TV starting in 5 s, Use this playlist and Watch now; TV on the account's first channel (tizen-C05). No quick-setup "All set" screen until phase D |
 | J-04 | Open Live TV | relaunch with a playlist: Starting → picture on the last channel, no key | NAV-29, PLAY-01 | DJ passes: start-up screen, then the picture on the last channel with no key |
 | J-05 | Browse categories | OK → list on the playing channel's group; ◀ → categories; ▲ ▼ (channels follow after 140 ms); ▶ → channels, focus kept per list; ◀ ◀ → rail (fresh press only); ▶ back | FOCUS-02..07, UX-23, IPTV-11 | DJ passes for the 140 ms preview, focus kept per list, ◀ ◀ to the rail; no Favorites / All channels (phase C) |
 | J-06 | Move focus without retuning | in the list, ▲ ▼ through 20 channels and categories: nothing tunes, the picture keeps playing | FOCUS-01 | DJ passes: moving the focus tunes nothing |
@@ -109,11 +109,11 @@ credentials redacted.
 | J-09 | Open and close More | ▶ on a channel → More for that channel; ▲ ▼ More follows; ◀ closes; ▶ again; Back closes More (list stays) | UX-38, UX-39, FOCUS-11, NAV-15 | fails: no More (phase D) |
 | J-10 | Back through nested states | Settings › Preferences › When MotionTV opens: Back → Preferences (Opens on focused) → Back → menu (Preferences focused) → Back → picture; list: Back leaves the app | NAV-13, NAV-14, NAV-24..26, FOCUS-14 | partly, DJ: hold OK → Settings; Updates → Back → menu on Updates → Back → TV, tuned again; Menu key; no Preferences yet (phase D) |
 | J-11 | Change channels with shortcuts | CH+ ×1 tunes at once; CH+ ×4 quickly → banners, last tuned after 700 ms; held CH+ → paced; in the list CH− zaps and closes it; digits "1","2" → number entry → OK; PRE-CH → previous channel | NAV-01..04, NAV-17..19 | DJ passes: CH+ tunes at once; CH− in the list zaps and closes it; digits, OK, "No channel 99"; PRE-CH and back; quick and held CH+ pacing by unit tests (unchanged since phase A) |
-| J-12 | Add and remove favorites | in the list hold OK on a channel → ★ and "“name” added to Favorites"; Favorites count +1; in Favorites hold OK → removed, focus to the neighbour; "No favorite channels yet." | FOCUS-10, UX-30, UX-36, SET-02 | fails: no favorites (phases C–D) |
+| J-12 | Add and remove favorites | in the list hold OK on a channel → ★ and "“name” added to Favorites"; Favorites count +1; in Favorites hold OK → removed, focus to the neighbour; "No favorite channels yet." | FOCUS-10, UX-30, UX-36, SET-02 | passes, DJ: OK held marks ★ and says "“name” added to Favorites"; Favorites counts it; removing the last one there says "No favorite channels yet." (tizen-C03). Focus moving to the neighbour when others are left is in the code, not yet checked |
 | J-13 | Recover from playback failure | a channel that is not on → dots after 1.5 s → retries → reconnecting screen with "OK  Back to N · name" / "OK  Watch N · name" → OK takes the way out; network lost → "No network connection" | PLAY-04..06, UX-15, UX-16, NAV-11 | dots after 1.5 s per channel (unit tests); reconnecting screen and way out unchanged since phase A; not in the runner yet |
 | J-14 | Exit and relaunch | Back in the list → app ends; relaunch → picture on the same channel, list and settings as left; Home and back → retune | NAV-14, NAV-28, PLAY-02, PLAY-07, SET-17 | DJ passes: Back in the list leaves the app; opened again, TV on the same channel with no key |
 | J-15 | Restore preferences | set text size Large, PIN, Opens on a chosen channel, refresh 24 h; relaunch → all kept; PIN asked on hold OK | SET-04..14, UX-41, UX-48 | fails: no preferences (phase D) |
-| J-16 | Configure and use M3U | quick setup LINK (or Settings › Playlists › A link) → Add the link → Checking → Added / All set; bad link → describeProblem words, "Nothing was changed."; same link again → "Already saved"; second playlist → "Use this playlist" | UX-06, IPTV-05..08, IPTV-01, IPTV-17 | interim, DJ: Settings › Playlists › A link, typed with the keyboard field; the menu names it; leaving Settings loads it. No Checking / Added / Already saved; Tizen's problem words (phase C) |
+| J-16 | Configure and use M3U | quick setup LINK (or Settings › Playlists › A link) → Add the link → Checking → Added / All set; bad link → describeProblem words, "Nothing was changed."; same link again → "Already saved"; second playlist → "Use this playlist" | UX-06, IPTV-05..08, IPTV-01, IPTV-17 | passes, DJ, from Settings › Playlists › A link (the quick setup comes in phase D): Not added with Android's words (tizen-C01); Added, TV in 5 s (tizen-C02); Already saved; Saved playlists and Use this playlist (tizen-C06, C07); the account's guide on its playlist page (tizen-C08) |
 
 Keys per journey must be the same count on both platforms (spec, "functional vs UX parity"): the
 runner records the count and fails a journey whose count differs.
@@ -133,7 +133,7 @@ following:
 - saves the captures listed in §4.1.
 
 Last run: **38 of 38 checks passed**, over J-01 (as far as phase B goes), J-04, J-05, J-06, J-07,
-J-08, J-10 (partly), J-11, J-14 and the interim J-16.
+J-08, J-10 (partly), J-11, J-12, J-14 and J-16 (from Settings), with J-02 and J-03 partly (phase C).
 
 The runner cannot show any of the following:
 
@@ -154,12 +154,12 @@ Its gate, from the spec's parity table:
 
 | Dimension | Required | Now |
 |---|---|---|
-| User journeys | 100 % | 0 of 16 run on a TV; on the desktop (DJ), J-04, J-05 (without Favorites), J-06, J-07 (logic), J-08, J-11 and J-14 pass; J-01, J-10 and J-16 partly |
+| User journeys | 100 % | 0 of 16 run on a TV; on the desktop (DJ), J-04, J-05, J-06, J-07 (logic), J-08, J-11, J-12, J-14 and J-16 (from Settings) pass; J-01, J-02, J-03 and J-10 partly |
 | Remote-control semantics | 100 % | doc 02 §2.3: 19 of 23 key/context pairs match in code and desktop journeys (NOT TESTED on a TV); 2 PARTIAL, 2 NOT IMPLEMENTED (More, favorites) |
 | Navigation transitions | 100 % | doc 02 NAV: 23 of 30 NOT TESTED, 2 PARTIAL, 5 NOT IMPLEMENTED |
 | Focus behaviour | 100 % | 0 of 15 rows IDENTICAL; 9 NOT TESTED, 1 PARTIAL, 5 NOT IMPLEMENTED |
 | Screen hierarchy | 100 % | PARTIAL: Android's modes in the viewer build, no quick setup, Settings with two of its sections (doc 02 §2.1) |
-| IPTV configuration journey | 100 % | J-02, J-03 fail; J-16 passes only in its interim form (phases C–D) |
+| IPTV configuration journey | 100 % | J-16 passes from Settings › Playlists, J-02 and J-03 partly (DJ); the quick setup comes in phase D; nothing run on a TV |
 | Visual appearance | maximum achievable | measured differences in CMP-02, CMP-03 (phase A); phase B captures not yet compared (D-08) |
 | Playback engine | platform-specific | AVPlay controller kept |
 | Playback performance | validated independently | PRODUCTION-READINESS.md, TEST-PROTOCOL.md |
