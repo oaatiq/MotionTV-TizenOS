@@ -86,6 +86,8 @@ function panel(req, res) {
 
 var TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
 var configDelayMs = 0;
+/** The playlist answered late, so that a load can be seen. */
+var playlistDelayMs = 0;
 
 function serve() {
   var server = http.createServer(function (req, res) {
@@ -93,8 +95,10 @@ function serve() {
     if (rel === 'panel/player_api.php') return panel(req, res);
     if (rel === 'panel/xmltv.php') return panelGuide(res);
     if (rel === 'journeys.m3u') {
-      res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl', 'Access-Control-Allow-Origin': '*' });
-      res.end(PLAYLIST);
+      setTimeout(function () {
+        res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl', 'Access-Control-Allow-Origin': '*' });
+        res.end(PLAYLIST);
+      }, playlistDelayMs);
       return;
     }
     // No config.local.json here: answered late on request, so that the start-up screen stays long
@@ -191,60 +195,76 @@ async function main() {
     };
     var hasText = async function (pattern) { return pattern.test(await text()); };
 
-    // ---- J-01 (as far as phase B goes): first launch, no playlist ----
-    console.log('J-01  First launch with no playlist');
+    // ---- J-01: first launch, no playlist: the quick setup ----
+    console.log('J-01  First launch with no playlist: the quick setup');
     configDelayMs = 1500;
     await page.goto(BASE + '/index.html');
     await wait(600);
     check(await hasText(/MotionTV\s+Starting television…/), 'the start-up screen: "MotionTV", "Starting television…"');
     await shot('tizen-B01-starting.png');
-    await waitForText(/Welcome to MotionTV/);
+    await waitForText(/What did your provider send you\?/);
     configDelayMs = 0;
-    check(true, 'then Settings on Playlists ("Welcome to MotionTV"); the quick setup is phase D');
+    check(await hasText(/Step 1 of 3/) && await hasText(/You will type it with the remote\./), 'then the quick setup: "What did your provider send you?", Step 1 of 3');
+    check(/mtv-ws-card focus[^]*?A user name and password/.test(await html()), 'the sign-in card has the focus');
+    check(await hasText(/A link/) && await hasText(/No provider yet/) && await hasText(/More options in Settings/), 'A link, No provider yet, More options in Settings');
+    check(!(await hasText(/Use my phone instead|Scan the code/)), 'no phone setup (D-01, LIM-01)');
+    check(await hasText(/Back: leave MotionTV/), 'CHOOSE is the first page: Back leaves MotionTV');
     check(!(await hasText(/MotionTV Probe|Phase 0|Phase 1/)), 'none of the probe\'s screens in the viewer build');
+    await shot('tizen-D12-quick-setup-choose.png');
+    await key('Enter', 400);
+    check(await hasText(/Your provider's sign-in/) && await hasText(/Server address/) && await hasText(/Show the password/), 'A user name and password: the sign-in page');
+    await shot('tizen-D13-quick-setup-sign-in.png');
+    await remote(KEY.back);
+    check(await hasText(/What did your provider send you\?/), 'Back: CHOOSE again');
+    await key('ArrowDown');
+    await key('Enter', 400);
+    check(await hasText(/Welcome to MotionTV/) && await hasText(/Settings\s+›/), 'More options in Settings: Settings on Playlists ("Welcome to MotionTV")');
     await shot('tizen-B02-settings-playlists-first.png');
     await remote(KEY.back);
     check(await hasText(/MotionTV Settings/), 'Back: the Settings menu');
     check(/mtv-menu-row focus[^]*?Playlists/.test(await html()), 'the focus on Playlists');
     await shot('tizen-B03-settings-menu.png');
     await remote(KEY.back, 400);
-    check(await hasText(/No channels yet/) && await hasText(/Open Settings to add your playlist\./), 'Back again: TV, "No channels yet", "Open Settings"');
-    await shot('tizen-B04-no-channels.png');
-    await key('Enter', 400);
-    check(await hasText(/Welcome to MotionTV/), 'OK with no channels opens Settings, on Playlists while there is none');
+    check(await hasText(/What did your provider send you\?/), 'Back again, with still no playlist: the quick setup (exitAdmin)');
 
-    // ---- J-16 (Settings › Playlists › A link, until the quick setup of phase D) ----
-    console.log('J-16  A playlist link typed in Settings › Playlists › A link');
-    check(/mtv-add-tile focus[^]*?A link/.test(await html()), 'the first way to add, A link, has the focus');
+    // ---- J-16: a playlist link, in the quick setup ----
+    console.log('J-16  A playlist link typed in the quick setup');
+    await key('ArrowRight');
+    check(/mtv-ws-card focus[^]*?A link/.test(await html()), '▶: A link');
     await key('Enter', 400);
-    check(await hasText(/Settings\s+›\s+Playlists\s+›/) && await hasText(/Type a playlist link/) && await hasText(/Back: Playlists/),
-      'A link: "Type a playlist link", under Settings › Playlists ›');
+    check(await hasText(/Your playlist link/) && await hasText(/Back: go back/), 'A link: "Your playlist link"');
     await key('Enter', 400); // into the field: the TV's keyboard
     check(await page.evaluate(function () { return document.activeElement && document.activeElement.id === 'edit'; }), 'OK on the field: it takes the typing');
     await page.keyboard.type('127.0.0.1:18791/journeys.m3u');
     await key('Enter', 400);
     check(await hasText(/127\.0\.0\.1:18791\/journeys\.m3u/), 'the link is kept and shown');
     await key('ArrowDown');
-    await key('ArrowDown');
     await key('Enter', 600);
     check(await hasText(/Not added\s+That is not a playlist link: a playlist link starts with http:\/\/ or https:\/\/\. Nothing was changed\./),
       'a link without http://: "Not added … Nothing was changed."');
-    await shot('tizen-C01-not-added.png');
-    await key('ArrowUp');
+    check(/mtv-btn focus[^]*?Add the link/.test(await html()), 'the focus stays on Add the link');
+    await shot('tizen-D14-quick-setup-not-added.png');
     await key('ArrowUp');
     await key('Enter', 400);
     await page.keyboard.press('Home');
     await page.keyboard.type('http://');
     await key('Enter', 400);
     await key('ArrowDown');
-    await key('ArrowDown');
-    await key('Enter', 100);
-    await waitForText(/Added “127\.0\.0\.1”/);
+    playlistDelayMs = 2500;
+    await key('Enter', 600);
+    check(await hasText(/Loading your channels/) && await hasText(/Step 2 of 3/) && await hasText(/TV starts by itself once your channels have loaded/),
+      'Add the link: "Loading your channels", Step 2 of 3');
+    await shot('tizen-D15-quick-setup-loading.png');
+    await remote(KEY.back);
+    check(await hasText(/Loading your channels/), 'Back waits for the channels');
+    await waitForText(/All set!/);
+    playlistDelayMs = 0;
     var added = await text();
-    check(/Your channels are ready\./.test(added) && /12 channels/.test(added) && /TV starts in \d s/.test(added) && /To stay in Settings, press Back\./.test(added),
-      'Added “127.0.0.1”: "Your channels are ready.", 12 channels, "TV starts in N s"');
-    check(/mtv-btn focus[^]*?Watch now/.test(await html()), 'Watch now has the focus');
-    await shot('tizen-C02-added.png');
+    check(/Your TV service is ready\./.test(added) && /12\s+Live channels/.test(added) && /TV starts in \d s/.test(added) && /Step 3 of 3/.test(added),
+      'All set!: "Your TV service is ready.", 12 Live channels, "TV starts in N s", Step 3 of 3');
+    check(/mtv-btn focus[^]*?Watch live TV now/.test(await html()), 'Watch live TV now has the focus');
+    check(/OK or Back: watch now/.test(added), '"OK or Back: watch now"');
+    await shot('tizen-D16-quick-setup-all-set.png');
     var before = await opened();
     await wait(5600);
     check((await opened()) > before && /\/live\/c1\.m3u8$/.test(await lastOpened()), 'TV starts by itself after 5 s, on the first channel');

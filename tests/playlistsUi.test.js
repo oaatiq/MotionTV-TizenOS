@@ -48,6 +48,10 @@ function setup(extra) {
   screen.start(root, { playback: playback, exit: app.exit }, shell.starting);
   shell.route();
   page.advance(100);
+  // A first start opens the quick setup: Settings › Playlists is its More options in Settings
+  // (openSettingsFromWelcome).
+  press('down');
+  press('ok');
   return { shell: shell, root: root, html: function () { return root.innerHTML; } };
 }
 

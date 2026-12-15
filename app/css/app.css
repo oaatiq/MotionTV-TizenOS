@@ -416,7 +416,7 @@ html, body {
 .mtv-btn-icon svg { display: block; width: 48px; height: 48px; margin-right: 20px; margin-left: -8px; fill: #ffffff; }
 .mtv-btn.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
 .mtv-btn.focus .mtv-btn-icon svg { fill: #00131c; }
-.mtv-toggle { display: flex; align-items: center; padding: 36px 48px; border-radius: 24px; border: 6px solid transparent; background: #121a26; }
+.mtv-toggle { display: flex; align-items: center; box-sizing: border-box; padding: 36px 48px; border-radius: 24px; border: 6px solid transparent; background: #121a26; }
 .mtv-toggle.focus { background: #1e2a3a; border-color: #2ec4f3; }
 .mtv-toggle-label { flex: 1; font-size: 44px; }
 .mtv-toggle-state { margin-left: 32px; font-size: 44px; font-weight: bold; color: #b7c2d0; }

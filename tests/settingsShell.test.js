@@ -47,11 +47,39 @@ test('the start-up screen says "Starting television…" under the name', functio
   } finally { page.fake(false); }
 });
 
-test('with no playlist, MotionTV opens Settings on Playlists; Back goes to the menu, on Playlists', function () {
+test('with no playlist and no PIN, MotionTV opens its quick setup (welcomeFits)', function () {
   var s = setup();
   try {
     s.shell.route();
     page.advance(100);
+    assert.equal(screen.currentScreen(), s.shell.welcome);
+    var html = s.root.innerHTML;
+    assert.match(html, /What did your provider send you\?/);
+    assert.match(html, /Step 1 of 3/);
+    assert.match(html, /mtv-ws-card focus[^>]*>[\s\S]*?A user name and password/, 'the sign-in card has the focus');
+    assert.match(html, /Back: leave MotionTV/, 'CHOOSE is the first page on Samsung (no START, LIM-01)');
+    assert.doesNotMatch(html, /Use my phone instead|Scan the code/, 'no phone setup on Samsung (D-01)');
+  } finally { page.fake(false); }
+});
+
+test('with no playlist but a Settings PIN, MotionTV opens Settings on Playlists behind its PIN', function () {
+  var s = setup();
+  try {
+    store.setAdminPin('1234');
+    s.shell.route();
+    page.advance(100);
+    assert.equal(screen.currentScreen(), s.shell.admin);
+    assert.match(s.root.innerHTML, /Enter settings PIN/);
+  } finally { store.setAdminPin(''); page.fake(false); }
+});
+
+test('More options in Settings opens Settings on Playlists; Back goes to the menu, on Playlists', function () {
+  var s = setup();
+  try {
+    s.shell.route();
+    press('down');
+    assert.match(s.root.innerHTML, /mtv-btn focus[^>]*>[\s\S]*?More options in Settings/);
+    press('ok');
     assert.equal(screen.currentScreen(), s.shell.admin);
     assert.match(s.root.innerHTML, /Welcome to MotionTV/);
     assert.match(s.root.innerHTML, /mtv-crumb">Settings&nbsp;&nbsp;›</);
@@ -62,19 +90,24 @@ test('with no playlist, MotionTV opens Settings on Playlists; Back goes to the m
     assert.match(html, /mtv-menu-row focus"><span class="mtv-menu-icon">[\s\S]*?Playlists/);
     assert.match(html, /None yet/);
     assert.match(html, /Samsung Apps/);
-    assert.match(html, /Back to TV/);
-    assert.match(html, /Exit MotionTV/);
     assert.match(html, /OK or ▶︎: open&nbsp;&nbsp; •&nbsp;&nbsp; Back: return to TV/);
     assert.match(html, /Playlists[\s\S]*Channels &amp; favorites[\s\S]*Preferences[\s\S]*Diagnostics[\s\S]*Updates[\s\S]*Back to TV[\s\S]*Exit MotionTV/,
       'the menu in Android order (TvSettingsMenu)');
   } finally { page.fake(false); }
 });
 
+/** From the quick setup to Settings' menu, by More options in Settings. */
+function toMenu() {
+  press('down');
+  press('ok');
+  press('back');
+}
+
 test('▶ opens a part of Settings; Back returns to the menu with the focus on that part', function () {
   var s = setup();
   try {
     s.shell.route();
-    press('back');
+    toMenu();
     press('down');
     press('right');
     assert.match(s.root.innerHTML, /mtv-section-title">Channels &amp; favorites</);
@@ -98,20 +131,18 @@ test('▶ opens a part of Settings; Back returns to the menu with the focus on t
   } finally { page.fake(false); }
 });
 
-test('Back from the menu, and Back to TV, leave Settings for TV', function () {
+test('with still no playlist, Back from the menu and Back to TV return to the quick setup (exitAdmin)', function () {
   var s = setup();
   try {
     s.shell.route();
+    toMenu();
     press('back');
-    press('back');
-    assert.equal(screen.currentScreen(), s.shell.watch);
-    assert.match(s.root.innerHTML, /No channels yet/);
-    press('ok');
-    assert.equal(screen.currentScreen(), s.shell.admin, 'with no channels, OK opens Settings');
-    press('back');
+    assert.equal(screen.currentScreen(), s.shell.welcome);
+    assert.match(s.root.innerHTML, /What did your provider send you\?/);
+    toMenu();
     for (var i = 0; i < 5; i++) press('down');
     press('ok');
-    assert.equal(screen.currentScreen(), s.shell.watch);
+    assert.equal(screen.currentScreen(), s.shell.welcome);
   } finally { page.fake(false); }
 });
 
