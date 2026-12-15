@@ -22,6 +22,7 @@
 #   MOTIONTV_VERSION  the version written into config.xml, as x.y.z (default: config.xml's own)
 #   MOTIONTV_RELEASE  1 for a package to share (the release workflow sets it): refuses to run
 #                   when app/config.local.json exists, so no credentials can go into it
+#   MOTIONTV_UNSIGNED 1 to create an unsigned .wgt archive for target-specific signing
 #
 # app/config.local.json, if present, is packaged too: it pre-fills Setup on a first start and holds
 # your provider's credentials. Such a .wgt is for your own TVs only; do not share or commit it.
@@ -32,6 +33,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VARIANT="${1:-all}"
 PROFILE="${TIZEN_PROFILE:-MotionTV}"
 FLAVOUR="${MOTIONTV_FLAVOUR:-viewer}"
+UNSIGNED="${MOTIONTV_UNSIGNED:-0}"
+case "$UNSIGNED" in
+  0|1) ;;
+  *) echo "Unknown MOTIONTV_UNSIGNED '$UNSIGNED': use 0 or 1" >&2; exit 2 ;;
+esac
 case "$FLAVOUR" in
   viewer)    BUILD_SCRIPT=build ;     APP_NAME='MotionTV' ;       WGT_BASE='MotionTV' ;;
   developer) BUILD_SCRIPT=build:dev ; APP_NAME='MotionTV Probe' ; WGT_BASE='MotionTVProbe' ;;
@@ -99,6 +105,19 @@ if [ -f "$ROOT/app/config.local.json" ]; then
   echo "Included app/config.local.json (credentials): keep this .wgt to your own TVs."
 fi
 
+NAME="$WGT_BASE-$(printf '%s' "$VARIANT" | sed -E 's#^https?://##; s#[^A-Za-z0-9._-]+#_#g').wgt"
+if [ "$UNSIGNED" = 1 ]; then
+  if ! command -v zip >/dev/null 2>&1; then
+    echo "zip is required to create an unsigned .wgt archive." >&2
+    exit 1
+  fi
+  rm -f "$ROOT/dist/$NAME"
+  (cd "$STAGE" && zip -X -qr "$ROOT/dist/$NAME" .)
+  echo
+  echo "Packaged unsigned: dist/$NAME ($FLAVOUR build, access: $LABEL, commit $COMMIT)"
+  exit 0
+fi
+
 CLI="${TIZEN_CLI:-}"
 if [ -z "$CLI" ]; then
   if command -v tizen >/dev/null 2>&1; then CLI=tizen
@@ -118,7 +137,6 @@ echo "Signing with the security profile '$PROFILE'…"
 
 WGT="$(ls -t "$STAGE"/*.wgt 2>/dev/null | head -n 1 || true)"
 if [ -z "$WGT" ]; then echo "tizen package made no .wgt (see its output above)." >&2; exit 1; fi
-NAME="$WGT_BASE-$(printf '%s' "$VARIANT" | sed -E 's#^https?://##; s#[^A-Za-z0-9._-]+#_#g').wgt"
 mv "$WGT" "$ROOT/dist/$NAME"
 echo
 echo "Packaged: dist/$NAME ($FLAVOUR build, access: $LABEL, commit $COMMIT)"
