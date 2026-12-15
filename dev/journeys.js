@@ -12,6 +12,7 @@
 'use strict';
 
 var http = require('http');
+var zlib = require('zlib');
 var fs = require('fs');
 var os = require('os');
 var path = require('path');
@@ -44,6 +45,26 @@ var PANEL_STREAMS = [
   { name: 'Hits', stream_id: 201, category_id: '2' }, { name: 'Classics', stream_id: 202, category_id: '2' }
 ];
 
+/** The account's programme guide (xmltv.php), gzipped: the channels by name, around now. */
+function panelGuide(res) {
+  function at(ms) {
+    var d = new Date(ms);
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getUTCFullYear() + two(d.getUTCMonth() + 1) + two(d.getUTCDate()) + two(d.getUTCHours()) + two(d.getUTCMinutes()) + '00 +0000';
+  }
+  var start = Date.now() - 20 * 60000;
+  var xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<tv>'];
+  PANEL_STREAMS.forEach(function (s) { xml.push('<channel id="ch' + s.stream_id + '"><display-name>' + s.name + '</display-name></channel>'); });
+  PANEL_STREAMS.forEach(function (s) {
+    for (var h = 0; h < 3; h++) {
+      xml.push('<programme start="' + at(start + h * 3600000) + '" stop="' + at(start + (h + 1) * 3600000) + '" channel="ch' + s.stream_id + '"><title>' + s.name + ' show ' + (h + 1) + '</title></programme>');
+    }
+  });
+  xml.push('</tv>');
+  res.writeHead(200, { 'Content-Type': 'application/gzip', 'Access-Control-Allow-Origin': '*' });
+  res.end(zlib.gzipSync(Buffer.from(xml.join('\n'), 'utf8')));
+}
+
 function panel(req, res) {
   var q = {};
   (req.url.split('?')[1] || '').split('&').forEach(function (pair) {
@@ -70,6 +91,7 @@ function serve() {
   var server = http.createServer(function (req, res) {
     var rel = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html';
     if (rel === 'panel/player_api.php') return panel(req, res);
+    if (rel === 'panel/xmltv.php') return panelGuide(res);
     if (rel === 'journeys.m3u') {
       res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl', 'Access-Control-Allow-Origin': '*' });
       res.end(PLAYLIST);
@@ -399,6 +421,19 @@ async function main() {
     check(/Saved playlists/.test(list) && /127\.0\.0\.1 \(2\)\s+IN USE\s+Xtream login · 4 channels · updated today/.test(list) && /Active until/.test(list),
       'Saved playlists: the login in use, outlined, with its channels and "Active until …"');
     check(/127\.0\.0\.1\s+M3U link\s+Not in use\s+Use this playlist/.test(list), 'the link, with "Not in use" and Use this playlist');
+
+    // ---- IPTV-14: the account's programme guide, read on the TV ----
+    console.log('IPTV-14  The account\'s programme guide (xmltv.php, gzipped)');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 400);
+    check(await hasText(/In use: TV shows this playlist's 4 channels\./), 'the login\'s playlist page');
+    await waitForText(/Programme guide: Now and Next for 4 channels, updated today \d\d:\d\d\./, 15000).then(function () {}, function () {});
+    check(await hasText(/Programme guide: Now and Next for 4 channels, updated today \d\d:\d\d\./),
+      'the guide of the account (xmltv.php) loaded on the TV: "Programme guide: Now and Next for 4 channels, updated today …"');
+    await shot('tizen-C08-guide-status.png');
+    await remote(KEY.back, 400);
     await key('Enter', 400);
     await key('Enter', 300);
     await page.keyboard.type('http://127.0.0.1:18791/journeys.m3u');

@@ -15,9 +15,10 @@ import { loginFromLink, serverLabel } from '../core/xtream';
 import { safeTarget } from '../core/redact';
 import { esc, refresh } from './screen';
 import { SavedPlaylist, playlists, activePlaylist, playlistById, isAccountLink } from './playlists';
-import { updatedAt } from './sources';
+import { updatedAt, guideUrlsOf } from './sources';
+import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
 import * as flows from './playlistFlows';
-import { channelsText, kindText, accountLine, updatedText } from './words';
+import { channelsText, kindText, accountLine, updatedText, whenText } from './words';
 
 function svg(path: string): string {
   return '<svg viewBox="0 0 24 24"><path d="' + path + '"/></svg>';
@@ -154,6 +155,8 @@ export class PlaylistPages {
   constructor(private hooks: PlaylistPagesHooks) {
     var self = this;
     flows.onFlowChange(function () { self.flowChanged(); });
+    // The playlist page says how loading the guide goes, as it goes.
+    onGuideChange(function () { if (self.page === 'playlist') refresh(); });
   }
 
   // ---- where the screens go ----
@@ -779,6 +782,15 @@ export class PlaylistPages {
     if (!inUse && own) return 'Programme guide: the link set here.';
     if (!inUse && account) return 'Programme guide: the provider\'s, for this account.';
     if (!inUse) return 'Programme guide: the one the playlist names, if it names one.';
+    if (isGuideLoading()) return 'Loading the programme guide…';
+    var trouble = guideProblem();
+    if (trouble !== null) return trouble;
+    var g = currentGuide();
+    if (g.updatedAtMs > 0 && g.playlistId === p.id && g.channelCount === 0) return 'The programme guide has none of this playlist\'s channels.';
+    if (g.updatedAtMs > 0 && g.playlistId === p.id) {
+      return 'Programme guide: Now and Next for ' + channelsText(g.channelCount) + ', updated ' + whenText(g.updatedAtMs, Date.now()) + (own ? ' (the link set here).' : '.');
+    }
+    if (!own && !guideUrlsOf(p.id).length) return 'This playlist names no programme guide. Set one with Programme guide.';
     return 'The programme guide loads shortly after TV starts playing.';
   }
 

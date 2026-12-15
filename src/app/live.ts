@@ -177,6 +177,7 @@ export class WatchScreen implements Screen {
   private channels: Channel[] = [];
   /** The saved playlist [channels] are from: favorites and the last channel are kept for it. */
   private playlistId: string | null = null;
+  private played = false;
   private loaded = false;
   private loading = false;
   /** A provider is set, but no channels could be loaded: tried again by itself (firstLoadFailed). */
@@ -354,6 +355,17 @@ export class WatchScreen implements Screen {
     clearTimeout(this.retryTimer);
     var self = this;
     this.retryTimer = setTimeout(function () { self.load(); }, NETWORK_SETTLE_MS);
+  }
+
+  /** Whether a channel has played since TV opened: the programme guide waits for it (keepGuideCurrent). */
+  hasPlayed(): boolean {
+    if (!this.played && getDeps().playback.view().status === 'playing') this.played = true;
+    return this.played;
+  }
+
+  /** The saved playlist the channels on TV are from (ChannelRepository.playlistId). */
+  channelsPlaylistId(): string | null {
+    return this.playlistId;
   }
 
   private load(): void {

@@ -17,7 +17,10 @@ import { WatchScreen } from './live';
 import { AdminScreen } from './admin';
 import { StartingScreen } from './starting';
 import { App } from './boot';
-import { hasSource } from './sources';
+import { hasSource, guideUrlsOf, Channel } from './sources';
+import { playlists } from './playlists';
+import { keepGuideCurrent } from './guide';
+import { GuideEntry } from '../core/xmltv';
 
 export interface Shell {
   watch: WatchScreen;
@@ -48,6 +51,25 @@ export function makeShell(app: App, options: { backWithoutChannels?: () => void 
     }
   });
   var starting = new StartingScreen(watch, function () { show(watch); });
+  // The programme guide of the playlist in use: the link set for it in Settings, else the ones it names.
+  var guideChannels: Channel[] | null = null;
+  var guideEntries: GuideEntry[] = [];
+  keepGuideCurrent({
+    playing: function () { return watch.hasPlayed(); },
+    request: function () {
+      var id = watch.channelsPlaylistId();
+      if (!id) return null;
+      var set = '';
+      var all = playlists();
+      for (var i = 0; i < all.length; i++) if (all[i].id === id) set = all[i].guideUrl;
+      var channels = watch.currentChannels();
+      if (channels !== guideChannels) {
+        guideChannels = channels;
+        guideEntries = channels.map(function (c) { return c.entry; });
+      }
+      return { sources: set ? [set] : guideUrlsOf(id), playlistId: id, channels: guideEntries };
+    }
+  });
   app.watch(watch);
 
   function requestAdmin(): void {

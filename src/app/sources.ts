@@ -311,6 +311,14 @@ function toChannel(c: LineupChannel): Channel {
 /** When each playlist's channels were last loaded, by playlist id (UiState.lastUpdatedMs). */
 var loadedAt: { [playlistId: string]: number } = {};
 
+/** The programme guides each playlist names (its #EXTM3U line, or an account's xmltv.php), by id. */
+var namedGuides: { [playlistId: string]: string[] } = {};
+
+/** The guides [playlistId]'s channels named when last loaded (ChannelRepository.guideUrls). */
+export function guideUrlsOf(playlistId: string): string[] {
+  return namedGuides[playlistId] || [];
+}
+
 /** When [playlistId]'s channels were last loaded, downloaded or from the TV's saved list; 0 if not. */
 export function updatedAt(playlistId: string): number {
   return loadedAt[playlistId] || 0;
@@ -318,6 +326,7 @@ export function updatedAt(playlistId: string): number {
 
 function keep(playlist: SavedPlaylist, channels: Channel[], guideUrls: string[], message: string): void {
   loadedAt[playlist.id] = Date.now();
+  namedGuides[playlist.id] = guideUrls;
   var entries: M3uEntry[] = [];
   var ids: string[] = [];
   var numbers: number[] = [];
@@ -466,6 +475,7 @@ export function loadForWatch(onStep: (text: string) => void, onFresh: (result: L
     if (!list || !channels) return download();
     var age = Date.now() - list.savedAt;
     loadedAt[p.id] = list.savedAt;
+    namedGuides[p.id] = list.guideUrls || [];
     records.info('Channels from the list saved on the TV', { channels: channels.length, ageMin: Math.round(age / 60000) });
     refreshLater(p, age < 0 ? 0 : intervalMs - age, current, onFresh);
     return {
