@@ -258,11 +258,12 @@ async function main() {
 
   // Quick steps: three ▼ within 400 ms show channels and tune only the first step and the one stopped
   // on. From Lab channel 3: Lab channel 1 at once, the reference only shown, Lab channel 3 again. Any
-  // other open of Lab channel 3 is its own retry.
+  // other open of Lab channel 3 is its own retry. The presses come 100 ms apart, a remote's pace: a
+  // second press within the first step's frame cancels that step too (tests/watchPreload.test.js).
   var beforeRun = (await opened()).length;
   var tunesBeforeRun = (await tunes()).length;
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowDown');
+  await key('ArrowDown', 100);
+  await key('ArrowDown', 100);
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(1200);
   var runOpens = (await opened()).slice(beforeRun);
