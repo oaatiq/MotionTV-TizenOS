@@ -30,7 +30,9 @@ import { lineupOf, stepInLineup, startChannelOf } from '../core/startChannel';
 import { guideUrlsOf } from './sources';
 import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
 import { NameShower, withoutSharedStart } from '../core/names';
-import { GuideReadiness, guideReadiness, moreGuideFor } from '../core/moreGuide';
+import { GuideReadiness, MoreGuide, guideReadiness, moreGuideFor } from '../core/moreGuide';
+import { NowNext } from '../core/xmltv';
+import { M3uEntry } from '../core/m3u';
 import { ChannelSearchIndex } from '../core/channelSearch';
 import { channelsText } from './words';
 import { timeText } from '../platform/timeFormat';
@@ -47,6 +49,7 @@ import { developerBuild } from './flavour';
 import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, currentScreen, getDeps, rootElement } from './screen';
 import { exactNow } from './netTime';
 import * as slide from './slide';
+import * as shortGuide from './shortGuide';
 
 var LAST_CHANNEL_SAVE_DELAY_MS = 3000;
 /** OK held this long on the picture opens Settings, on letting go (AppViewModel.HOLD_FOR_SETTINGS_MS). */
@@ -290,6 +293,7 @@ export class WatchScreen implements Screen {
     var self = this;
     // A guide that arrives redraws what shows it: the list's rows, More, the banner.
     onGuideChange(function () { if (currentScreen() === self) refresh(); });
+    shortGuide.onChange(function () { if (currentScreen() === self) refresh(); });
   }
 
   /** The provider was changed: load again next time. */
@@ -416,6 +420,7 @@ export class WatchScreen implements Screen {
     this.pendingPlay = null;
     this.overlay = 'none';
     slide.focusRow('', now());
+    shortGuide.stopWanting();
     setBusy(false, '');
     setCalibrationClock(false);
     getDeps().playback.stop('left Watch');
@@ -665,7 +670,7 @@ export class WatchScreen implements Screen {
     var self = this;
     this.bannerTimer = setTimeout(function () {
       var channel = self.channels[self.currentIndex];
-      if (channel && now() < self.bannerUntil + 100 && currentGuide().nowAndNext(channel.entry, exactNow()) !== null) {
+      if (channel && now() < self.bannerUntil + 100 && self.nowNextOf(channel.entry, exactNow(), false) !== null) {
         self.bannerUntil += BANNER_WITH_GUIDE_MS - BANNER_MS;
         self.bannerTimer = setTimeout(refresh, BANNER_WITH_GUIDE_MS - BANNER_MS + 50);
       }
@@ -1558,11 +1563,23 @@ export class WatchScreen implements Screen {
     return guideReadiness(g.updatedAtMs, g.playlistId, this.playlistId, isGuideLoading(), guideProblem(), hasSource);
   }
 
+  /**
+   * Now and Next for [entry]: the TV guide's, or, when it has nothing on now, the account's short guide
+   * (D-02 b), asked for once the channel is rested on when [ask].
+   */
+  private nowNextOf(entry: M3uEntry, nowMs: number, ask: boolean): NowNext | null {
+    var nn = currentGuide().nowAndNext(entry, nowMs);
+    if (nn && nn.now) return nn;
+    if (ask) shortGuide.want(entry, nowMs);
+    var short = shortGuide.nowAndNext(entry, nowMs);
+    if (short && short.now) return short;
+    return nn || short;
+  }
+
   /** The channel banner (ChannelInfoBanner): the name without the label its category says; Now and Next unless brief. */
   private bannerOf(channel: Channel, status: string): string {
-    var g = currentGuide();
     var nowMs = exactNow();
-    var nn = this.bannerBrief ? null : g.nowAndNext(channel.entry, nowMs);
+    var nn = this.bannerBrief ? null : this.nowNextOf(channel.entry, nowMs, true);
     var group = channel.group && !/^\s*$/.test(channel.group) ? channel.group : null;
     return banner({
       number: channel.number,
@@ -1676,8 +1693,23 @@ export class WatchScreen implements Screen {
     var nowMs = exactNow();
     var nn = readiness === 'READY' ? g.nowAndNext(c.entry, nowMs) : null;
     var found = readiness === 'READY' && (nn !== null || g.programmesFor(c.entry) !== null);
+    var more = moreGuideFor(readiness, found, nn);
+    if (!more.showing && shortGuide.applies(c.entry)) more = this.withShortGuide(more, c.entry, nowMs);
     var group = c.group && !/^\s*$/.test(c.group) ? c.group : null;
-    return morePanel({ number: c.number, name: this.showerFor(group).show(c.name), logo: c.entry.logo, more: moreGuideFor(readiness, found, nn), nowMs: nowMs });
+    return morePanel({ number: c.number, name: this.showerFor(group).show(c.name), logo: c.entry.logo, more: more, nowMs: nowMs });
+  }
+
+  /**
+   * More for an account's channel the TV guide has nothing on now for: what the account's short guide
+   * has (D-02 b); "Loading programme information" while it is asked for; else what the TV guide says.
+   */
+  private withShortGuide(more: MoreGuide, entry: M3uEntry, nowMs: number): MoreGuide {
+    shortGuide.want(entry, nowMs);
+    var short = shortGuide.nowAndNext(entry, nowMs);
+    if (short && short.now) return { showing: true, now: short.now, next: short.next };
+    if (shortGuide.isAsking(entry)) return { showing: false, gap: 'LOADING', next: null };
+    if (short && short.next && !more.next) return { showing: false, gap: 'NOTHING_NOW', next: short.next };
+    return more;
   }
 
   /**

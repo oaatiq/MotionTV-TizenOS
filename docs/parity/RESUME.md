@@ -1,7 +1,7 @@
 # Where the parity work stands (resume here)
 
 Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–D: 306 unit tests, 134 journey checks and the smoke run pass.
+`main` has phases A–D: 311 unit tests, 137 journey checks and the smoke run pass.
 
 ## Done
 
@@ -34,12 +34,12 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
   - the focused row's cut name and programme slide once the row is rested on, with Android's
     timings, sizes and fades, from the right for Arabic or Hebrew (UX-33, `src/app/slide.ts`,
     tizen-D19; the matrix now 116 NOT TESTED, 18 PARTIAL, 1 DIFFERENT, 5 NOT IMPLEMENTED,
-    7 PLATFORM BLOCKED).
+    7 PLATFORM BLOCKED);
+  - the account's short guide (get_short_epg) in the banner and More, for an Xtream channel the TV
+    guide has nothing on now for (D-02 b, `src/app/shortGuide.ts`, tizen-D20). Phase D is done in
+    code, but for START (D-01, which needs the TV).
 
 ## Next
-
-Phase D leftover (in the matrix as PARTIAL), not needing a TV:
-- the short EPG for a channel the guide lacks (D-02 b; `readShortEpg` exists, unused).
 
 Phase E (visual refinement), which needs the Android references first:
 - recapture them on the Play AVD from `69d97c83` (D-08, the recapture list in doc 04 §4.1);

@@ -47,6 +47,11 @@ var PANEL_STREAMS = [
   { name: 'Hits', stream_id: 201, category_id: '2' }, { name: 'Classics', stream_id: 202, category_id: '2' }
 ];
 
+/** Classics is left out of the account's xmltv.php: its banner and More come from get_short_epg (D-02 b). */
+var NOT_IN_GUIDE = 202;
+/** The channels get_short_epg was asked for. */
+var shortAsked = [];
+
 /** The account's programme guide (xmltv.php), gzipped: the channels by name, around now. */
 function panelGuide(res) {
   function at(ms) {
@@ -56,8 +61,9 @@ function panelGuide(res) {
   }
   var start = Date.now() - 20 * 60000;
   var xml = ['<?xml version="1.0" encoding="UTF-8"?>', '<tv>'];
-  PANEL_STREAMS.forEach(function (s) { xml.push('<channel id="ch' + s.stream_id + '"><display-name>' + s.name + '</display-name></channel>'); });
-  PANEL_STREAMS.forEach(function (s) {
+  var inGuide = PANEL_STREAMS.filter(function (s) { return s.stream_id !== NOT_IN_GUIDE; });
+  inGuide.forEach(function (s) { xml.push('<channel id="ch' + s.stream_id + '"><display-name>' + s.name + '</display-name></channel>'); });
+  inGuide.forEach(function (s) {
     for (var h = 0; h < 3; h++) {
       xml.push('<programme start="' + at(start + h * 3600000) + '" stop="' + at(start + (h + 1) * 3600000) + '" channel="ch' + s.stream_id + '"><title>' + s.name + ' show ' + (h + 1) + '</title></programme>');
     }
@@ -80,6 +86,18 @@ function panel(req, res) {
   if (q.username !== PANEL_USER || q.password !== PANEL_PASS) return json({ user_info: { auth: 0 } });
   if (q.action === 'get_live_categories') return json(PANEL_CATEGORIES);
   if (q.action === 'get_live_streams') return json(PANEL_STREAMS);
+  if (q.action === 'get_short_epg') {
+    // As panels answer: titles in base64, Unix timestamps; four programmes of an hour from 20 min ago.
+    shortAsked.push(q.stream_id);
+    var named = PANEL_STREAMS.filter(function (s) { return String(s.stream_id) === q.stream_id; })[0];
+    var from = Math.floor(Date.now() / 1000) - 20 * 60;
+    var listings = [];
+    for (var p = 0; named && p < Number(q.limit || 4); p++) {
+      listings.push({ title: Buffer.from(named.name + ' live ' + (p + 1), 'utf8').toString('base64'),
+        start_timestamp: String(from + p * 3600), stop_timestamp: String(from + (p + 1) * 3600) });
+    }
+    return json({ epg_listings: listings });
+  }
   return json({
     user_info: { auth: 1, status: 'Active', exp_date: String(Math.floor(Date.now() / 1000) + 90 * 86400), max_connections: '2', active_cons: '0', allowed_output_formats: ['m3u8', 'ts'] },
     server_info: { url: '127.0.0.1', port: String(PORT) }
@@ -676,6 +694,23 @@ async function main() {
       'Info: the banner with Now (and its bar) and Next; the clock card at the top right');
     check(/mtv-clock-card/.test(await html()), 'the clock card shows with the banner');
     await shot('tizen-D04-banner-now-next.png');
+
+    // ---- D-02 b: the account's short guide, for a channel its TV guide lacks ----
+    console.log('D-02 b  The account\'s short guide, for a channel its TV guide lacks');
+    shortAsked.length = 0;
+    for (var z = 0; z < 3; z++) await remote(KEY.chup, 300);
+    check(await waitForText(/Now\s+Classics live 1/, 6000).then(function () { return true; }, function () { return false; }) && await hasText(/Next\s+Classics live 2/),
+      'CH+ to Classics, which the account\'s xmltv.php lacks: the banner\'s Now and Next from its short guide (get_short_epg)');
+    check(shortAsked.join(',') === String(NOT_IN_GUIDE), 'the panel asked for the channel stopped on only (' + shortAsked.join(',') + ')');
+    await key('Enter', 400);
+    await key('ArrowRight', 400);
+    check(await hasText(/Now\s+Classics live 1/) && await hasText(/Next\s+\d+:\d\d( [AP]M)?\s+Classics live 2/) && shortAsked.length === 1,
+      '▶: More on Classics, from the same answer, not asked again');
+    await shot('tizen-D20-short-guide-more.png');
+    await key('ArrowLeft', 300);
+    await remote(KEY.back, 400);
+    for (z = 0; z < 3; z++) await remote(KEY.chdown, 300);
+    await wait(600);
     await remote(KEY.guide, 300);
 
     // ---- J-16, again: Saved playlists, Already saved, and switching back ----
@@ -695,9 +730,9 @@ async function main() {
     await key('ArrowDown');
     await key('Enter', 400);
     check(await hasText(/In use: TV shows this playlist's 4 channels\./), 'the login\'s playlist page');
-    await waitForText(/Programme guide: Now and Next for 4 channels, updated today \d\d:\d\d\./, 15000).then(function () {}, function () {});
-    check(await hasText(/Programme guide: Now and Next for 4 channels, updated today \d\d:\d\d\./),
-      'the guide of the account (xmltv.php) loaded on the TV: "Programme guide: Now and Next for 4 channels, updated today …"');
+    await waitForText(/Programme guide: Now and Next for 3 channels, updated today \d\d:\d\d\./, 15000).then(function () {}, function () {});
+    check(await hasText(/Programme guide: Now and Next for 3 channels, updated today \d\d:\d\d\./),
+      'the guide of the account (xmltv.php) loaded on the TV: "Programme guide: Now and Next for 3 channels, updated today …" (Classics left out of it)');
     await shot('tizen-C08-guide-status.png');
     await remote(KEY.back, 400);
     await key('Enter', 400);

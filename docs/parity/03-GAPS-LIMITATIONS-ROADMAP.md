@@ -89,7 +89,7 @@ by unit tests and the desktop journeys only.
 | GAP-04 | closed in code: the Playlists chooser on the rail and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30, tizen-D18) | the live account check |
 | GAP-06 | closed in code: "Show only favorite channels" puts the list, CH± and the numbers within the favorites | — |
 | GAP-10 | closed in code: More, Find a channel, ▲ from the first category to the search, Back closes More and clears a search first | "Looking for “…”…" (the search runs at once) |
-| GAP-13 | closed in code for what is shown: Now/Next in the banner, programme lines in the list, More and its gap cards | the account's short EPG for channels the guide lacks (D-02 b); the measurement on the TV (phase F) |
+| GAP-13 | closed in code: Now/Next in the banner, programme lines in the list, More and its gap cards; the account's short guide for its channels the guide lacks, in the banner and More (D-02 b, `src/app/shortGuide.ts`, tizen-D20) | the measurement on the TV (phase F) |
 | GAP-14 | closed in code: Android's card with logo, badge, Now/Next; the clock card; 7 s with a guide | — |
 | GAP-15 | closed in code: logos, badges, tidy names, ★, More chip, ▶, the playing row's background, and the cut names that slide on the focused row (UX-33, `src/app/slide.ts`, tizen-D19) | the check on a TV |
 | GAP-16 | narrowed: Android's hint strip words for each place the focus can be; three of the four empty texts | "Looking for “…”…" |
@@ -140,7 +140,12 @@ Phase D notes, none checked on a TV yet:
   languages (`tools/placenames`), where Android reads the device's own locale data.
 - Search runs at once, on the page's one thread, so "Looking for “…”…" never shows. A remote has no
   letter keys, so a letter never starts a search.
-- Not done yet: the account's short EPG for the banner and More (D-02 b). Done after D5: the
+- Done after D5: the account's short guide for the banner and More (D-02 b, `src/app/shortGuide.ts`):
+  for an Xtream channel the TV guide has nothing on now for, get_short_epg for that one channel, asked
+  once the banner or More has rested on it for 0.5 s (CH+ held or ▲ ▼ in More ask only for the channel
+  stopped on), one request at a time, kept 30 min or until its programmes end, 5 min before a failed
+  one is asked again, never for the list's rows; the address holds the account's password, so no
+  record keeps it. Android has no such fallback: where its guide lacks a channel, More says so. The
   Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30): what each playlist
   brings says "Live TV" for every one, a login included (D-05); and the focused row's cut lines that
   slide (UX-33): Android's timings and sizes, one CSS animation for its three slides so that the
@@ -158,8 +163,8 @@ Phase C notes, none checked on a TV yet:
   kept (250 000 programmes at most, as Android). Where the TV has no fetch stream, the whole answer is
   read, 64 MB at most. On desktop, a 347 MB guide (14.6 MB gzipped, 8 000 channels over a week) took
   6.0 s and kept 80 000 programmes in 7 MB; the TV's figures and the gate's limits are phase F's
-  measurement. The account's short EPG (get_short_epg) is read by `readShortEpg`, for the banner in
-  phase D. No guide is saved on the TV yet: after a restart, Now/Next waits for the first download.
+  measurement. The account's short EPG (get_short_epg) is read by `readShortEpg`; the banner and More
+  use it since phase D (`src/app/shortGuide.ts`). No guide is saved on the TV yet: after a restart, Now/Next waits for the first download.
 - LIM-10: no "Source is a local file"; the link field's label leaves out "or file path".
 - LIM-11 (D-05): the login tile says "Live TV" and has no Films/Series chips; the BothHint is left out.
 
@@ -255,13 +260,13 @@ Evidence: all journeys in the runner; screenshots of every screen at 1920 × 108
 
 **Status: items 1–5 done in code, checked by unit tests and the desktop journeys only.**
 
-- `npm test` passes 306 unit tests. `npm run journeys` passes all 134 of its checks (doc 04
-  §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D19 in
+- `npm test` passes 311 unit tests. `npm run journeys` passes all 137 of its checks (doc 04
+  §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D20 in
   `screenshots/phase-d/`.
 - Item 3: START is not built (D-01, LIM-01); the quick setup starts on CHOOSE.
-- Left from items 1–4: the short EPG fallback (D-02 b), in the matrix as PARTIAL. The Playlists
-  chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30) and the sliding names
-  (UX-33) are done.
+- Items 1–4 are done in code, except START (D-01): the Playlists chooser with "Let viewers switch
+  playlists" (UX-47, IPTV-18, NAV-30), the sliding names (UX-33) and the account's short guide
+  (D-02 b) since D5.
 - Item 5: `src/app/playback.ts` and the AVPlay controller are unchanged.
 
 ### Phase E — visual refinement

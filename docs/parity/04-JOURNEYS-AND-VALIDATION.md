@@ -106,6 +106,7 @@ Added in Settings › Playlists › A link) are no longer taken: J-16 now goes t
 | `tizen-D17-list-no-network.jpg` | channel list with "No network connection" under the title | R-08, R-19 |
 | `tizen-D18-playlists.jpg` | Playlists over the picture, the focus on the one watched | R-20 |
 | `tizen-D19-name-slides.jpg` | channel list, the focused row's cut name sliding, both edges faded | R-21 |
+| `tizen-D20-short-guide-more.jpg` | More on an account's channel its xmltv.php lacks: Now and Next from get_short_epg | — (Android shows the gap card there, R-13) |
 | `tizen-B02-settings-playlists-first.jpg` | Settings › Playlists, nothing saved (from More options in Settings) | R-15 (first run) |
 | `tizen-B03-settings-menu.jpg` | "MotionTV Settings" menu in Android's order, Playlists focused | A-09 |
 | `tizen-B05-banner.jpg` | the TV started by itself after All set, banner | A-06 |
@@ -175,11 +176,11 @@ following:
 - checks each step's words, focus and the stream the mock player was asked to open;
 - saves the captures listed in §4.1.
 
-Last run (phase D): **134 of 134 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
+Last run (phase D): **137 of 137 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
 J-06, J-07, J-08, J-10, J-11, J-12, J-14, J-15 and J-16 (through the quick setup), with J-02, J-03
 and J-09 partly; and the phase D sections: a cut name that keeps its "…" while the focus has just come, then slides leftwards at 40 dp a second (UX-33, measured in the browser), what is on in the list, its clock at the time service's time (the
 service answered by the runner, an hour ahead of the browser's UTC), the connection badge, Playlists (Settings' switch, the rail, the chooser, a switch and back), More, Find a channel, the banner's
-Now and Next, More with no guide, and the account's guide (xmltv.php, gzipped). J-13 is not in the
+Now and Next, the account's short guide for a channel its xmltv.php lacks (the banner and More, asked once, for the channel stopped on only), More with no guide, and the account's guide (xmltv.php, gzipped). J-13 is not in the
 runner.
 
 The runner cannot show any of the following:

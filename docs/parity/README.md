@@ -19,7 +19,7 @@ screens) are done and checked on the desktop. None has been run on a TV.
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
 | — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D |
-| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 134 checks) |
+| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 137 checks) |
 | — | [`dev/parity-shots.js`](../../dev/parity-shots.js) | re-renders the phase A Tizen captures and measures the list (developer build) |
 
 Not yet producible, and why: journeys on a Samsung TV, and with them the final report (deliverable
@@ -69,7 +69,8 @@ but have not been compared with captures yet (phase E, D-08).
   sign-in, Programme guide, Delete).
 - **Programme guide** per D-02 (`src/core/xmltv.ts`, `src/core/inflate.ts`, `src/app/guide.ts`):
   Android's XmltvParser and Guide, read on the TV as the guide downloads; kept current as Android
-  keeps it; the playlist page says how it stands. The account's short EPG is read for phase D.
+  keeps it; the playlist page says how it stands. The account's short EPG is read, for the banner and
+  More in phase D.
 
 Not in phase C, as planned: the quick setup, Now/Next in the banner and the list, More, "Let viewers
 switch playlists", "Show only favorite channels" and the other Preferences (phase D). Recorded
@@ -99,10 +100,11 @@ Films/Series (D-05), no saved guide after a restart, no live account check on th
   while there are no channels.
 
 Not in phase D, recorded in the matrix: the START and PHONE pages (D-01 spike, LIM-01); Even volume,
-Maximum quality and Match refresh rate (D-04); Movies and Series (D-05); and the short EPG for a channel the guide lacks (D-02).
+Maximum quality and Match refresh rate (D-04); Movies and Series (D-05).
 After phase D: the Playlists chooser on the rail and "Let viewers switch playlists" (UX-47, IPTV-18,
 NAV-30, tizen-D18); the focused row's cut name and programme, which slide once the row is rested on
-(UX-33, `src/app/slide.ts`, tizen-D19). LIM-17 records
+(UX-33, `src/app/slide.ts`, tizen-D19); and the account's short guide in the banner and More for its
+channels the TV guide lacks (D-02 b, `src/app/shortGuide.ts`, tizen-D20). LIM-17 records
 that every return to MotionTV counts as opening it, for Opens on.
 
 ## Where things stand
@@ -126,8 +128,8 @@ is missing (LIM-01). None has been pressed on a Samsung TV yet.
 
 Phase D evidence:
 
-- `npm test`: 306 unit tests.
-- `npm run journeys`: 134 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
+- `npm test`: 311 unit tests.
+- `npm run journeys`: 137 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
   phase D sections (viewer build, mock TV; doc 04 §4.2.1).
 - `npm run smoke`: the probe's own checks (developer build).
 
