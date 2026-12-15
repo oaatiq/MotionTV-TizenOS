@@ -39,8 +39,26 @@ function serveApp() {
   return new Promise(function (resolve) { server.listen(APP_PORT, '127.0.0.1', function () { resolve(server); }); });
 }
 
-function startLab() {
+function answers(port) {
+  return new Promise(function (resolve) {
+    http.get('http://127.0.0.1:' + port + '/hello', function (res) { res.resume(); resolve(true); }).on('error', function () { resolve(false); });
+  });
+}
+
+// The lab started here is stopped however this script ends: one left running would answer the next
+// run's requests with its own results folder.
+var labProcess = null;
+process.on('exit', function () {
+  if (labProcess && labProcess.exitCode === null) labProcess.kill();
+});
+
+async function startLab() {
+  // A lab already answering, left from an earlier run, would pass for this one.
+  if (await answers(LAB_PORT) || await answers(LAB_PORT + 1)) {
+    throw new Error('something already answers on port ' + LAB_PORT + ' or ' + (LAB_PORT + 1) + ' (a lab left from an earlier run?): stop it first');
+  }
   var lab = childProcess.spawn('python3', [path.join(ROOT, 'tools/probe-lab/lab.py'), '--port', String(LAB_PORT), '--bind', '127.0.0.1', '--results', RESULTS], { stdio: ['ignore', 'pipe', 'pipe'] });
+  labProcess = lab;
   var output = '';
   lab.stdout.on('data', function (d) { output += d; });
   lab.stderr.on('data', function (d) { output += d; });
@@ -108,13 +126,39 @@ async function main() {
   }
   var BACK = 10009;
   async function text() { return page.evaluate(function () { return document.body.innerText; }); }
+  // The app writes its records to localStorage once changes pause for 4 s, and at once when the page is
+  // left (src/app/records.ts). A run's last cases are still in memory when "Done" shows, so the page is
+  // told it is being left, as a reload or a closing app tells it, before what it kept is read.
   async function results() {
-    return page.evaluate(function () { return JSON.parse(window.localStorage.getItem('motiontv.poc.results') || '[]'); });
+    return page.evaluate(function () {
+      window.dispatchEvent(new Event('pagehide'));
+      return JSON.parse(window.localStorage.getItem('motiontv.poc.results') || '[]');
+    });
   }
   async function waitForText(pattern, ms) {
     await page.waitForFunction(function (p) { return new RegExp(p).test(document.body.innerText); }, pattern.source, { timeout: ms, polling: 250 });
   }
   async function opened() { return page.evaluate(function () { return window.__mock.opened.slice(); }); }
+  async function exited() { return page.evaluate(function () { return window.__mock.exited; }); }
+  // Lab channel 3, which the mock AVPlay fails: whether [url] is it.
+  function gone(url) { return /\/3\.m3u8/.test(url); }
+  function shortly(urls) {
+    return urls.map(function (u) { return gone(u) ? '3' : /\/1\.m3u8/.test(u) ? '1' : /devstreaming-cdn/.test(u) ? 'reference' : u; }).join(', ') || 'none';
+  }
+  // Every tune makes one record, with why it was made: a person's choice ("list", "retry", "switch",
+  // "switch-run") or the app's own ("auto-retry"). As "<channel> <reason>", from record [from] on.
+  async function tunes() { return (await results()).filter(function (r) { return r.kind === 'tune'; }); }
+  async function tunesSince(from) {
+    return (await tunes()).slice(from).map(function (t) {
+      var channel = /^Lab channel 3/.test(t.channel) ? '3' : /^Lab channel 1/.test(t.channel) ? '1' : /^Reference/.test(t.channel) ? 'reference' : t.channel;
+      return channel + ' ' + (t.timing ? t.timing.reason : '?');
+    });
+  }
+  // Whether [made] holds [mine] once each, and otherwise only the app's own tries of Lab channel 3.
+  function onlyThese(made, mine) {
+    return mine.every(function (m) { return made.filter(function (x) { return x === m; }).length === 1; }) &&
+      made.every(function (x) { return mine.indexOf(x) >= 0 || x === '3 auto-retry'; });
+  }
 
   console.log('Start');
   await page.goto('http://127.0.0.1:' + APP_PORT + '/index.html');
@@ -186,33 +230,64 @@ async function main() {
   var beforeFocus = (await opened()).length;
   await key('ArrowDown', 1200);
   check((await opened()).length === beforeFocus, 'moving focus in the list tunes nothing');
+  // The focused channel is Lab channel 3, which the mock fails, and MotionTV tries a failed channel
+  // again by itself (src/core/recovery.ts): every open from here on is that channel, and only one of
+  // them is OK's.
+  var tunesBeforeOk = (await tunes()).length;
   await key('Enter', 1500);
-  var afterOk = await opened();
-  check(afterOk.length === beforeFocus + 1 && /\/3\.m3u8/.test(afterOk[afterOk.length - 1]), 'OK in the list tunes the focused channel');
-  check(/try again/.test(await text()), 'a failed channel shows the retry prompt');
-  await key('Enter', 1200);
-  check((await opened()).length === afterOk.length + 1, 'OK on a failed channel tries it again');
+  var okOpens = (await opened()).slice(beforeFocus);
+  var okTunes = await tunesSince(tunesBeforeOk);
+  check(okOpens.length >= 1 && okOpens.every(gone) && onlyThese(okTunes, ['3 list']),
+    'OK in the list tunes the focused channel (opened: ' + shortly(okOpens) + '; tunes: ' + okTunes.join(', ') + ')');
+  // This browser cannot read the lab's 404, sent without CORS headers as most IPTV servers send it, so
+  // the failure has no answer and is a connection's (docs/PRODUCTION-READINESS.md). The TV reads the
+  // 404 and says instead that the provider does not have the channel.
+  check(/Connection interrupted\. Trying again/.test(await text()), 'a failed channel is tried again, and the screen says why');
 
-  // Quick steps: three ▼ within 400 ms show channels and tune only the last one.
+  // Six tries in all, after 1, 2, 4, 8, 15 and 15 s, each drawn between half and all of it.
+  console.log('  (waiting up to a minute for the failed channel\'s tries to be used up)');
+  var usedUp = await waitForText(/Reconnecting…/, 60000).then(function () { return true; }, function () { return false; });
+  check(usedUp && /The connection to this channel keeps failing/.test(await text()), 'once its tries are used up, the reconnecting screen says why');
+  var beforeRetry = (await opened()).length;
+  var tunesBeforeRetry = (await tunes()).length;
+  await key('Enter', 1200);
+  var retryOpens = (await opened()).slice(beforeRetry);
+  var retryTunes = await tunesSince(tunesBeforeRetry);
+  check(retryOpens.length >= 1 && retryOpens.every(gone) && onlyThese(retryTunes, ['3 retry']),
+    'OK on a failed channel tries it again (opened: ' + shortly(retryOpens) + '; tunes: ' + retryTunes.join(', ') + ')');
+
+  // Quick steps: three ▼ within 400 ms show channels and tune only the first step and the one stopped
+  // on. From Lab channel 3: Lab channel 1 at once, the reference only shown, Lab channel 3 again. Any
+  // other open of Lab channel 3 is its own retry.
   var beforeRun = (await opened()).length;
+  var tunesBeforeRun = (await tunes()).length;
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(1200);
-  var afterRun = await opened();
-  check(afterRun.length - beforeRun <= 2, 'a quick run of steps tunes the first step and the stop channel only (' + (afterRun.length - beforeRun) + ' tunes for 3 steps)');
+  var runOpens = (await opened()).slice(beforeRun);
+  var runTunes = await tunesSince(tunesBeforeRun);
+  var others = runOpens.filter(function (u) { return !gone(u); });
+  check(others.length === 1 && /\/1\.m3u8/.test(others[0]) && runOpens.length > runOpens.indexOf(others[0]) + 1 && gone(runOpens[runOpens.length - 1]) &&
+    onlyThese(runTunes, ['1 switch', '3 switch-run']),
+    'a quick run of steps tunes the first step and the stop channel only (opened: ' + shortly(runOpens) + '; tunes: ' + runTunes.join(', ') + ')');
 
   await remote(BACK, 300);
-  check(/\d+ channels?\b/.test(await text()), 'Back on the picture opens the list');
+  check(/\d+ channels?\b/.test(await text()) && !(await exited()), 'Back on the picture opens the list');
+  // As Android MotionTV: Back in the list leaves the app at once (README, "Remote keys"). The mock's
+  // exit() only notes it; the page stays as it was.
   await remote(BACK, 500);
-  check(/Watch TV/.test(await text()), 'Back in the list returns home');
+  check(await exited(), 'Back in the list leaves the app');
 
-  var tunes = (await results()).filter(function (r) { return r.kind === 'tune'; });
-  check(tunes.length >= 3, 'tune records written (' + tunes.length + ')');
-  check(tunes.some(function (t) { return t.playbackSucceeded && t.channelSwitchMs !== null; }), 'a switch time recorded');
-  check(tunes.some(function (t) { return !t.playbackSucceeded && t.errorCode; }), 'a failed tune recorded with its error code');
+  var allTunes = await tunes();
+  check(allTunes.length >= 3, 'tune records written (' + allTunes.length + ')');
+  check(allTunes.some(function (t) { return t.playbackSucceeded && t.channelSwitchMs !== null; }), 'a switch time recorded');
+  check(allTunes.some(function (t) { return !t.playbackSucceeded && t.errorCode; }), 'a failed tune recorded with its error code');
 
   console.log('Export');
+  // The app has left: start it again, as the TV would, for the home screen.
+  await page.reload();
+  await waitForText(/Watch TV/, 10000);
   await key('ArrowDown');
   await key('ArrowDown');
   await key('ArrowDown');
