@@ -39,6 +39,7 @@ jobs:
           tizen cli-config "profiles.path=$HOME/tizen-studio-data/profile/profiles.xml"
 
       - name: B, a terminal fed the passwords (no keyring)
+        continue-on-error: true
         run: |
           set -u
           export PATH="$HOME/tizen-studio/tools/ide/bin:$HOME/tizen-studio/tools:$PATH"
@@ -48,10 +49,11 @@ jobs:
           sed -E 's/(password=")[^"]*/\1<hidden>/g' "$HOME/tizen-studio-data/profile/profiles.xml"
           rm -f "$APP"/*.wgt
           printf 'throwaway1234\ntizenpkcs12passfor\n' | timeout 120 script -qec "tizen package -t wgt -s B -- '$APP'" /dev/null; echo "package exit $?"
-          ls -la "$APP"/*.wgt && unzip -Z1 "$APP"/*.wgt
-          tail -n 15 "$HOME/tizen-studio-data/cli/logs/cli.log" || true
+          ls -la "$APP"/*.wgt && unzip -Z1 "$APP"/*.wgt || true
+          echo "--- cli.log"; tail -n 60 "$HOME/tizen-studio-data/cli/logs/cli.log" || true
 
       - name: A, an unlocked keyring in one D-Bus session
+        if: always()
         run: |
           set -u
           sudo apt-get install -y gnome-keyring libsecret-tools dbus-x11 > /dev/null 2>&1
@@ -64,5 +66,5 @@ jobs:
             sed -E "s/(password=\")[^\"]*/\1<hidden>/g" "$HOME/tizen-studio-data/profile/profiles.xml"
             timeout 120 tizen package -t wgt -s A -- "'"$APP"'" < /dev/null; echo "package exit $?"
           '; echo "session exit $?"
-          ls -la "$APP"/*.wgt && unzip -Z1 "$APP"/*.wgt
-          tail -n 15 "$HOME/tizen-studio-data/cli/logs/cli.log" || true
+          ls -la "$APP"/*.wgt && unzip -Z1 "$APP"/*.wgt || true
+          echo "--- cli.log"; tail -n 60 "$HOME/tizen-studio-data/cli/logs/cli.log" || true
