@@ -745,3 +745,94 @@ test('a channel left failing is tried every 30 s, but a try that fails as the la
     assert.ok(records.allLog().some(function (l) { return /plays again after 6 background tries/.test(l.message); }));
   } finally { done(); }
 });
+
+/** Fails the tune on until its six tries are used up, as a refusal has them. */
+function useUpTries(player) {
+  for (var i = 0; i < 6; i++) {
+    cannotOpen(player);
+    var before = player.tunes.length;
+    while (player.tunes.length === before) advance(100);
+  }
+  cannotOpen(player);
+}
+
+test('a background try whose refusal changes its words, under the same HTTP 458, is written again', function () {
+  var answer = [458, 'Unavailable', ''];
+  var s = setup(true, answer);
+  records.clearAll();
+  function answers() { return records.allResults().filter(function (r) { return r.kind === 'provider-answer'; }); }
+  function stillNot() { return records.allLog().filter(function (l) { return /^Still not playing Seven/.test(l.message); }).length; }
+  function round() { advance(30100); cannotOpen(s.player); }
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    useUpTries(s.player);
+    assert.equal(s.playback.view().status, 'failed');
+    round();
+    round();
+    var n = answers().length;
+    assert.equal(stillNot(), 0, 'the same refusal again is not written');
+    assert.notEqual(s.playback.view().problem.hint, recovery.SCREEN_LIMIT_HINT);
+
+    // The same status line, now with a page that names the screen limit.
+    answer[2] = 'Maximum connections reached';
+    round();
+    assert.equal(answers().length, n + 1);
+    assert.equal(stillNot(), 1);
+    assert.equal(s.playback.view().problem.hint, recovery.SCREEN_LIMIT_HINT);
+
+    // The same status, other words.
+    answer[1] = 'Max Connections Reached';
+    round();
+    assert.equal(answers().length, n + 2);
+    assert.equal(answers().pop().reason, 'Max Connections Reached');
+    assert.equal(stillNot(), 2);
+
+    round();
+    assert.equal(answers().length, n + 2, 'and unchanged, it is not written again');
+    assert.equal(stillNot(), 2);
+  } finally { done(); }
+});
+
+test('after the network comes back, the background tries made before it are not counted on', function () {
+  function lines(re) { return records.allLog().filter(function (l) { return re.test(l.message); }).length; }
+  function failedOut(s) {
+    cannotOpen(s.player);
+    advance(1000);
+    cannotOpen(s.player);
+    advance(2000);
+    cannotOpen(s.player);
+    assert.equal(s.playback.view().status, 'failed');
+  }
+  // Brought back by the network, and failing again: its tries are used up afresh, and said so.
+  var s = setup(true, [404, 'Not Found', 'Not Found']);
+  records.clearAll();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    failedOut(s);
+    advance(30100);
+    cannotOpen(s.player);
+    advance(30100);
+    cannotOpen(s.player);
+    assert.equal(lines(/^Tries used up on Seven/), 1);
+    s.playback.networkChanged(false);
+    s.playback.networkChanged(true);
+    failedOut(s);
+    assert.equal(lines(/^Tries used up on Seven/), 2);
+    assert.equal(lines(/^Still not playing Seven/), 0);
+  } finally { done(); }
+
+  // Brought back by the network, and playing: not one of the background tries.
+  s = setup(true, [404, 'Not Found', 'Not Found']);
+  records.clearAll();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    failedOut(s);
+    advance(30100);
+    cannotOpen(s.player);
+    s.playback.networkChanged(false);
+    s.playback.networkChanged(true);
+    plays(s.player, 1000);
+    assert.equal(s.playback.view().status, 'playing');
+    assert.equal(lines(/plays again after/), 0);
+  } finally { done(); }
+});

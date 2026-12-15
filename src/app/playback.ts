@@ -190,9 +190,11 @@ export class Playback {
   private retryTimer: any = null;
   private healTimer: any = null;
   /**
-   * How the last background try failed ("code|problem|answer"), and how many have since the tries
-   * were used up: a try that fails as the last one did is not written again (FluxTV's failAndKeepTrying),
-   * so that a channel left failing overnight does not fill the records with the same line every 30 s.
+   * How the last background try failed (decide's note: AVPlay's code, the problem, the provider's answer
+   * with its status words, and whether it named the screen limit), and how many have failed since the
+   * tries were used up: a try that fails as the last one did is not written again (FluxTV's
+   * failAndKeepTrying), so that a channel left failing overnight does not fill the records with the
+   * same line every 30 s. A changed answer is written, even under the same status.
    */
   private healFailure: string | null = null;
   private healRounds = 0;
@@ -367,7 +369,10 @@ export class Playback {
     var tune = this.tune;
     if (!tune || tune.testId || (!this.waitingForNetwork && tune.errorCode === null)) return;
     records.info('Network back: ' + tune.channel.name + ' is opened again');
+    // Its tries start afresh, and so does the count of background tries: what follows is not one of them.
     this.policy.reset();
+    this.healFailure = null;
+    this.healRounds = 0;
     this.play(tune.channel, now(), 'network-back', null);
   }
 
@@ -629,7 +634,8 @@ export class Playback {
     var hadPicture = tune.firstPlaytimeAt !== null;
     this.limitReported = f.problem === 'refused' && f.limit;
     var said = answer ? answer.kind + (answer.status ? ' ' + answer.status : '') : 'not asked';
-    var note = code + '|' + f.problem + '|' + said;
+    // The status words and the screen limit too: a 458 that comes to name the limit is news, and is written.
+    var note = code + '|' + f.problem + '|' + said + '|' + (f.limit ? 'limit' : '') + '|' + (answer ? answer.reason : '');
     var again = tune.reason === 'auto-heal' && note === this.healFailure;
     if (!again) {
       if (answer) {
@@ -667,7 +673,7 @@ export class Playback {
     if (heals(f.problem)) {
       if (tune.reason === 'auto-heal') this.healRounds++;
       if (this.healFailure === null) records.error('Tries used up on ' + tune.channel.name, { code: code, problem: f.problem, tries: this.policy.attempt });
-      else if (!again) records.error('Still not playing ' + tune.channel.name + ' after ' + this.healRounds + ' background tries', { code: code, problem: f.problem, answer: said });
+      else if (!again) records.error('Still not playing ' + tune.channel.name + ' after ' + this.healRounds + ' background tries', { code: code, problem: f.problem, answer: said, screenLimit: this.limitReported || undefined });
       this.healFailure = note;
       var self = this;
       this.healTimer = setTimeout(function () {
