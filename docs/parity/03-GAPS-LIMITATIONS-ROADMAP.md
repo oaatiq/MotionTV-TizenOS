@@ -77,6 +77,26 @@ the desktop journeys only.
 | GAP-13 | narrowed: the guide is read on the TV per D-02 and kept current; Settings says how it stands | Now/Next in the banner, programme lines in the list, More (phase D); the measurement on the TV (phase F) |
 | GAP-19 | narrowed: the last channel is kept per playlist | "When MotionTV opens" (phase D) |
 
+### 3.1.3 After phase D
+
+Phase D (Live TV UI and Settings screens) changed these gaps; the rest stand as after phase C. Checked
+by unit tests and the desktop journeys only.
+
+| # | After phase D | What is left |
+|---|---|---|
+| GAP-02 | closed in code, save for START: the quick setup (CHOOSE, SIGN_IN, LINK, Loading, All set, Not added) on a first start with no playlist and no PIN | START and "Use my phone instead" (LIM-01, the D-01 spikes) |
+| GAP-03 | closed in code: PIN gate, the menu in Android's order, Channels & favorites, Preferences, viewer Diagnostics, Back to TV / Exit rows | Diagnostics' figures beyond the last tune's (phase D notes below) |
+| GAP-04 | as after phase C | the Playlists chooser on the rail and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30); the live account check |
+| GAP-06 | closed in code: "Show only favorite channels" puts the list, CH± and the numbers within the favorites | — |
+| GAP-10 | closed in code: More, Find a channel, ▲ from the first category to the search, Back closes More and clears a search first | "Looking for “…”…" (the search runs at once) |
+| GAP-13 | closed in code for what is shown: Now/Next in the banner, programme lines in the list, More and its gap cards | the account's short EPG for channels the guide lacks (D-02 b); the measurement on the TV (phase F) |
+| GAP-14 | closed in code: Android's card with logo, badge, Now/Next; the clock card; 7 s with a guide | — |
+| GAP-15 | narrowed: logos, badges, tidy names, ★, More chip, ▶ and the playing row's background | the marquee of cut names (UX-33) |
+| GAP-16 | narrowed: Android's hint strip words for each place the focus can be; three of the four empty texts | "Looking for “…”…" |
+| GAP-19 | closed in code: Preferences › Opens on (Last channel or A chosen channel), the start channel taken in the lineup as `StartChannel.kt` | which returns count as opening (LIM-17) |
+| GAP-20 | closed in code save Maximum quality: text size 100 / 125 / 150 %, tidy capitals, refresh every 6 / 12 / 24 h, PIN, player name | Maximum quality (LIM-07) |
+| GAP-22 | narrowed: sizes are Android's dp × 2 from its code (list title 60 px, rows 100 px, panel alpha 0.95) | typeface (D-03) and the comparison with captures (phase E, D-08) |
+
 ## 3.2 Platform limitation register
 
 "Certainty" says how sure the limitation is: **documented** (platform documentation or this repo's
@@ -101,6 +121,27 @@ the alternatives below is adopted: each needs approval (decisions in §3.3).
 | LIM-14 | TV standby closes Settings when channels exist | Tizen may suspend or end the app on standby; telling standby from Home needs a platform signal | unknown | power or visibility signals, to be measured | Measure on the test TV, then propose |
 | LIM-15 | Paused by the system (another app's sound): "Paused", OK resumes | Tizen hides or ends the app instead | believed | nothing to do if no such pause exists | Verify; drop the row if Tizen never pauses AVPlay for another app |
 | LIM-16 | Start with the TV (on by default) | third-party apps cannot start themselves when the TV turns on; some models offer the TV's own "Autorun Last App" setting | believed | point to the TV's own setting in the row's text | Replace the switch by guidance (approval) |
+| LIM-17 | "Opens on" a chosen channel: shown each time MotionTV opens, "from the TV's home screen or when the TV turns on or wakes" | Tizen tells a return to the app only by the page becoming visible again, which may also follow the TV's own menus or overlays | believed | (a) every return counts as opening (in code now, as Android's words say); (b) only a relaunch counts, so a return from an overlay keeps the channel that was on | Measure on the test TV which returns make the page visible again, then choose (approval) |
+
+Phase D notes, none checked on a TV yet:
+
+- LIM-01 (D-01): the quick setup starts on CHOOSE. There is no START page and no "Use my phone
+  instead"; Back on CHOOSE leaves MotionTV, as Back on Android's first page does.
+- LIM-11 (D-05): the quick setup's cards, the link hint and All set speak of live TV only. All set
+  has no Films and Series tiles or buttons.
+- LIM-07..09, LIM-16 (D-04): Preferences leaves out Even volume, Maximum quality and Match refresh
+  rate. Start with the TV is a line of guidance, pointing to the TV's own Autorun Last App setting.
+- LIM-17: every return to the app counts as opening, for Opens on.
+- Diagnostics shows the last tune's figures (resolution, frame rate, codecs, bitrate, start times),
+  because Settings stops the stream. It leaves out the sound decoder and output, bandwidth, buffered
+  time, dropped frames, buffering events, recoveries, "typically" times and volume levelling.
+- Names: country names in badges come from a table generated from the JDK for a fixed set of
+  languages (`tools/placenames`), where Android reads the device's own locale data.
+- Search runs at once, on the page's one thread, so "Looking for “…”…" never shows. A remote has no
+  letter keys, so a letter never starts a search.
+- Not done yet: the marquee of cut names (UX-33), the connection badge in the list header (UX-21),
+  the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the
+  account's short EPG for the banner and More (D-02 b).
 
 Phase C notes, none checked on a TV yet:
 
@@ -206,6 +247,17 @@ account on the TV.
    `Playback` interface; preload stays optional, invisible and off the focus path.
 
 Evidence: all journeys in the runner; screenshots of every screen at 1920 × 1080.
+
+**Status: items 1–5 done in code, checked by unit tests and the desktop journeys only.**
+
+- `npm test` passes 273 unit tests. `npm run journeys` passes all 121 of its checks (doc 04
+  §4.2.1: every journey but J-13, and the phase D sections), with screenshots tizen-D01..D16 in
+  `screenshots/phase-d/`.
+- Item 3: START is not built (D-01, LIM-01); the quick setup starts on CHOOSE.
+- Left from items 1–4: the marquee (UX-33), the list header's connection badge (UX-21), the Playlists
+  chooser with "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30), and the short EPG fallback
+  (D-02 b). Each is in the matrix as NOT IMPLEMENTED or PARTIAL.
+- Item 5: `src/app/playback.ts` and the AVPlay controller are unchanged.
 
 ### Phase E — visual refinement
 

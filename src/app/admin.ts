@@ -14,6 +14,7 @@ import { PinGate, ChannelsPage, PreferencesPage, StartChannelPage, DiagnosticsPa
 import { flowState, takePlaylistChange, FlowHooks } from './playlistFlows';
 import { PlaylistPages } from './playlistsUi';
 import { whenText } from './words';
+import { timeText } from '../platform/timeFormat';
 import { Screen, esc, refresh } from './screen';
 
 // Material Design icons (Apache 2.0), as Android MotionTV draws them.
@@ -72,10 +73,9 @@ interface Entry {
   ok: () => void;
 }
 
+/** The menu's clock, as TvSettingsLayout's ClockText writes it: the TV's own 12- or 24-hour time. */
 function clock(): string {
-  var d = new Date();
-  var two = function (n: number): string { return n < 10 ? '0' + n : String(n); };
-  return two(d.getHours()) + ':' + two(d.getMinutes());
+  return esc(timeText(Date.now()));
 }
 
 /** The version of MotionTV running: the TV's word for it, else this build's. */

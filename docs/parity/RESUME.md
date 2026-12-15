@@ -1,7 +1,7 @@
 # Where the parity work stands (resume here)
 
-Last updated: 15 Dec 2026, in phase D (D1–D4 done, D5 next). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–C and D1–D4: 273 unit tests, the journeys and the smoke run pass.
+Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
+`main` has phases A–D: 273 unit tests, 121 journey checks and the smoke run pass.
 
 ## Done
 
@@ -9,40 +9,34 @@ Last updated: 15 Dec 2026, in phase D (D1–D4 done, D5 next). Work branch: `cla
 - **Phase B.** Viewer and developer builds, the app shell, the remote map, list focus, overlays and
   the Settings menu.
 - **Phase C** (IPTV sources). The full list is in [README.md](README.md) under "Phase C: what changed".
-- **Phase D1–D2** (commit c926034). The list's rows (programme lines, ▶, ★, logo, badge), Find a
-  channel, More with its gap cards, the banner's Now and Next, the clock card.
-- **Phase D3** (commit 1929a88). Settings in Android's order with the PIN gate, Channels & favorites,
-  Preferences (TvSettingsList), Choose the channel MotionTV opens on, Diagnostics, and the text size
-  (`src/app/textScale.ts`). Favorites-only lineup and start channel in `src/core/startChannel.ts`,
-  ported with Android's tests.
-- **Phase D4.** The quick setup, as Android's WelcomeScreen (`src/app/welcome.ts`):
-  - pages CHOOSE, SIGN_IN, LINK, Loading, All set, and the Not added card, under the step header;
-    TV starts 5 s after All set;
-  - there is no START page and no "Use my phone instead" (D-01, LIM-01), so CHOOSE is the first page
-    and its Back leaves MotionTV;
-  - the cards and All set say live TV only (D-05).
-  - `src/app/shell.ts`: a first start with no playlist and no PIN opens the quick setup
-    (`welcomeFits`). With a PIN, Settings opens on Playlists. Back from Settings with still no
-    playlist returns to the quick setup.
-  - Tests: `tests/welcome.test.js` and `tests/settingsShell.test.js`. Journeys J-01 and J-16 now go
-    through the quick setup (screenshots tizen-D12..D16).
+- **Phase D** (Android's screens). The full list is in [README.md](README.md) under "Phase D: what
+  changed":
+  - D1–D2 (commit c926034): the list's rows, Find a channel, More with its gap cards, the banner's
+    Now and Next, the clock card;
+  - D3 (commit 1929a88): the Settings sections, the PIN gate, the text size;
+  - D4 (commit 29a80cc): the quick setup (`src/app/welcome.ts`), with no START or PHONE page (D-01,
+    LIM-01), so CHOOSE is the first page and its Back leaves MotionTV;
+  - D5: the matrix (110 NOT TESTED, 20 PARTIAL, 1 DIFFERENT, 9 NOT IMPLEMENTED, 7 PLATFORM BLOCKED),
+    doc 03 (§3.1.3, LIM-17, phase D status), doc 04 (journeys after phase D, the captures table),
+    screenshots in `screenshots/phase-d/`, and the Settings clock in the TV's 12- or 24-hour time.
 
-## Next: D5
+## Next
 
-- Screenshots into `screenshots/phase-d/`.
-- Matrix rows UX-03..14, UX-20..46, SET-*, PLAY-09/12, NAV, with the gaps and limitations.
-- New LIM-17: a return from the TV's Home counts as opening, for "Opens on".
-- To record as differences or limitations:
-  - Diagnostics: no sound decoder or output, bandwidth, buffered, dropped frames or recoveries;
-    its figures come from the last tune record.
-  - Preferences: no maximum quality (LIM-07), no Even volume or Match refresh rate (D-04).
-  - PlaceNames is an approximation; the marquee (UX-33).
-  - The Playlists chooser and "Let viewers switch playlists" are not done.
-- README and this note; push the branch and `main` (the owner asked for finished work on `main`).
+Phase D leftovers (in the matrix as NOT IMPLEMENTED or PARTIAL), none needing a TV:
+- the Playlists chooser and "Let viewers switch playlists" (UX-47, IPTV-18, NAV-30);
+- the marquee for long names and programme titles (UX-33);
+- the list header's connection badge (UX-21);
+- the short EPG for a channel the guide lacks (D-02 b; `readShortEpg` exists, unused).
 
-Open items that need the test TV (phase F):
+Phase E (visual refinement), which needs the Android references first:
+- recapture them on the Play AVD from `69d97c83` (D-08, the recapture list in doc 04 §4.1);
+- bundle Roboto after measuring its size (D-03, UX-50);
+- measure each screen against its capture and fix.
+
+Phase F, on the test TVs:
+- J-01..J-16 with the remote, then the final report (doc 04 §4.3);
 - the D-01 phone-setup spikes;
-- LIM-05 (keys), LIM-13 (Back and certification) and LIM-14 (standby);
+- LIM-05 (keys), LIM-13 (Back and certification), LIM-14 (standby), LIM-17 (Opens on);
 - the guide's memory and time gate on the lowest-memory TV;
 - whether `fetch` streams on each model year.
 

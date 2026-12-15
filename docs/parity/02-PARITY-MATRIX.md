@@ -2,7 +2,9 @@
 
 Baseline: Android FluxTV `69d97c83` (MotionTV `play` build, TV layout) against MotionTV-TizenOS
 `1a10f53` (phase A); rows updated for phase B (the viewer and developer builds, the app shell, the
-remote map, the list's focus rules, the overlays and the Settings frame). Behaviour references point into [01-ANDROID-UX-REFERENCE.md](01-ANDROID-UX-REFERENCE.md)
+remote map, the list's focus rules, the overlays and the Settings frame), phase C (IPTV sources) and
+phase D (the list, More, search, the banner, the Settings sections, the text size and the quick
+setup). Behaviour references point into [01-ANDROID-UX-REFERENCE.md](01-ANDROID-UX-REFERENCE.md)
 (§ numbers). Screenshot references are listed in
 [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md#41-screenshot-comparison-report).
 
@@ -36,16 +38,16 @@ Abbreviations in the Android source column: `MA` `MainActivity.kt`, `VM` `ui/App
 
 ## 2.1 Screen hierarchy comparison
 
-| Android (MotionTV TV) | Tizen viewer build (phase B) | Status |
+| Android (MotionTV TV) | Tizen viewer build (after phase D) | Status |
 |---|---|---|
-| STARTING → EASY on the start channel (returning viewer) | start-up screen → picture on the last channel | NOT TESTED |
-| STARTING → WELCOME quick setup (first launch) | start-up screen → Settings on Playlists ("Welcome to MotionTV"), as Android when the quick setup does not fit | PARTIAL (WELCOME: phase D) |
-| WELCOME: START · CHOOSE · SIGN_IN · LINK · Loading · All set | none | NOT IMPLEMENTED (START: PLATFORM BLOCKED, LIM-01) |
-| EASY picture with banner, clock card, notices, reconnecting | picture, banner, notices, reconnecting, no-channels hint | PARTIAL |
-| EASY › CHANNEL_LIST (rail, search, categories, channels, More) | list (rail with Settings, categories, channels) | PARTIAL |
+| STARTING → EASY on the start channel (returning viewer) | start-up screen → picture on the opening channel (chosen, else the last) | NOT TESTED |
+| STARTING → WELCOME quick setup (first launch) | start-up screen → the quick setup; with a Settings PIN, Settings on Playlists, as Android | NOT TESTED |
+| WELCOME: START · CHOOSE · SIGN_IN · LINK · Loading · All set | CHOOSE · SIGN_IN · LINK · Loading · All set; no START | PARTIAL (START: PLATFORM BLOCKED, LIM-01) |
+| EASY picture with banner, clock card, notices, reconnecting | picture, banner with Now and Next, clock card, notices, reconnecting, no-channels hint | PARTIAL |
+| EASY › CHANNEL_LIST (rail, search, categories, channels, More) | rail (Settings only), Find a channel, categories, channels, More | PARTIAL (no Playlists button) |
 | EASY › NUMBER_ENTRY | number entry | PARTIAL (no name badge) |
 | EASY › PLAYLISTS chooser | none | NOT IMPLEMENTED |
-| ADMIN: PIN gate, MotionTV Settings menu and its 10 sections | menu frame with Playlists (interim form) and Updates; Back to TV, Exit MotionTV | PARTIAL |
+| ADMIN: PIN gate, MotionTV Settings menu and its 10 sections | PIN gate; menu with Playlists, Channels & favorites, Preferences (and its start-channel page), Diagnostics, Updates; Back to TV, Exit MotionTV | PARTIAL |
 | — | probe *Phase 0/1 tests*, *Setup*, *Results and export*, *Device inventory*, *Diagnostic log* | developer build only (D-07); the viewer build has none |
 | LIBRARY (Movies / Series) | none | out of scope (LIM-11) |
 
@@ -55,54 +57,54 @@ Abbreviations in the Android source column: `MA` `MainActivity.kt`, `VM` `ui/App
 
 | ID | Feature / screen | Android source | Android behaviour | Shot | Tizen file | Expected Tizen | Actual Tizen | Status | Validation | Limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
-| UX-01 | Launch destination | VM `start`, `ui/FluxApp.kt` | STARTING, then TV / quick setup / Settings (§1.3) | — | main, shell | = Android | viewer build: the start-up screen, then TV on the last channel; with no playlist, Settings on Playlists (no quick setup until phase D) | PARTIAL | J-01, J-14, DJ | — |
+| UX-01 | Launch destination | VM `start`, `ui/FluxApp.kt` | STARTING, then TV / quick setup / Settings (§1.3) | — | main, shell | = Android | viewer build: the start-up screen, then TV on the opening channel; with no playlist and no PIN, the quick setup; with a PIN, Settings on Playlists (welcomeFits, phase D) | NOT TESTED | UT, DJ J-01, J-14 | — |
 | UX-02 | Starting screen | `ui/startup/StartingScreen.kt` | "MotionTV" 56 sp accent, pulsing message, progress (§1.3) | R-01 | starting | = Android | "MotionTV" 112 px accent bold; pulsing "Starting television…" / "Preparing television…" with the download step under it; 20 s wait; no "No network" badge | PARTIAL | SC, J-14, DJ | — |
-| UX-03 | Quick setup START (phone QR) | WS `TvStart`, `setup/PhoneSetupServer.kt` | QR + code, phone sends the playlist (§1.8) | A-01 | — | = Android | none | PLATFORM BLOCKED | TV | LIM-01 |
-| UX-04 | Quick setup CHOOSE | WS `TvChoose` | three cards, login focused (§1.8) | A-02 | — | = Android | none | NOT IMPLEMENTED | SC, J-02 | — |
-| UX-05 | Quick setup SIGN_IN | WS `SignInPage` | three fields, Show the password, Sign in (§1.8) | A-03, A-04, A-05 | admin `playlists` (fields only) | = Android | server, user name and password are rows of the interim Settings › Playlists form; no quick setup | DIFFERENT | SC, J-02 | LIM-03 (keyboard) |
-| UX-06 | Quick setup LINK | WS `LinkPage` | one field, Add the link (§1.8) | R-02 | admin `playlists` | = Android | the link is a row of the interim Settings › Playlists form; no quick setup | DIFFERENT | SC, J-16 | LIM-03 |
-| UX-07 | Quick setup Loading | WS | "Loading your channels" + line (§1.8) | R-03 | — | = Android | none | NOT IMPLEMENTED | SC, J-03 | — |
-| UX-08 | All set + auto-start | WS, PU `rememberAutoStart` | counts, Watch live TV now, TV in 5 s (§1.8) | R-04 | — | = Android | none | NOT IMPLEMENTED | J-03 | — |
-| UX-09 | Not added card | WS, PU `AddStatusCard` | "Not added" + message + "Nothing was changed." | R-05 | — | = Android | none | NOT IMPLEMENTED | J-02, J-16 | — |
-| UX-10 | Step header | WS `Header`, `StepDots` | logo, "Step N of 3" | A-01 | — | = Android | none | NOT IMPLEMENTED | SC | — |
+| UX-03 | Quick setup START (phone QR) | WS `TvStart`, `setup/PhoneSetupServer.kt` | QR + code, phone sends the playlist (§1.8) | A-01 | — | = Android | none: the quick setup starts on CHOOSE until the D-01 spikes are done | PLATFORM BLOCKED | TV | LIM-01 |
+| UX-04 | Quick setup CHOOSE | WS `TvChoose` | three cards, login focused (§1.8) | A-02 | `src/app/welcome.ts` | = Android | three cards on a line, the sign-in focused, then More options in Settings (tizen-D12). Differences: no "Use my phone instead" (LIM-01); the sign-in card says "Brings live TV." (D-05); CHOOSE is the first page, so its hint ends "Back: leave MotionTV" | PARTIAL | UT, DJ J-01 | LIM-01, LIM-11 |
+| UX-05 | Quick setup SIGN_IN | WS `SignInPage` | three fields, Show the password, Sign in (§1.8) | A-03, A-04, A-05 | `src/app/welcome.ts` | = Android | Android's page: the three fields with their labels, widths and icons, Show the password, Sign in; what was typed is kept while the channels load (tizen-D13) | NOT TESTED | UT, DJ J-01 | LIM-03 (keyboard) |
+| UX-06 | Quick setup LINK | WS `LinkPage` | one field, Add the link (§1.8) | R-02 | `src/app/welcome.ts` | = Android | Android's page: Playlist link, the login-link hint, Add the link (tizen-D14). The hint leaves out films and series (D-05) | PARTIAL | UT, DJ J-16 | LIM-03, LIM-11 |
+| UX-07 | Quick setup Loading | WS | "Loading your channels" + line (§1.8) | R-03 | `src/app/welcome.ts` | = Android | "Loading your channels", Android's line under it, and the load's step with the waiting dots (tizen-D15) | NOT TESTED | DJ J-16 | — |
+| UX-08 | All set + auto-start | WS, PU `rememberAutoStart` | counts, Watch live TV now, TV in 5 s (§1.8) | R-04 | `src/app/welcome.ts` | = Android | the tick, "All set!", the live channels counted, TV in 5 s with its bar, Watch live TV now focused (tizen-D16). No Films and Series tiles or buttons for a login (D-05) | PARTIAL | UT, DJ J-16 | LIM-11 |
+| UX-09 | Not added card | WS, PU `AddStatusCard` | "Not added" + message + "Nothing was changed." | R-05 | `src/app/welcome.ts`, `playlistsUi.ts` | = Android | "Not added", the reason, "Nothing was changed." in the warning colour, in the quick setup and in Settings › Playlists (tizen-D14, tizen-C01) | NOT TESTED | UT, DJ J-16 | — |
+| UX-10 | Step header | WS `Header`, `StepDots` | logo, "Step N of 3" | A-01 | `src/app/welcome.ts` | = Android | the logo tile, MotionTV, the three dots joined by lines, "Step N of 3" | NOT TESTED | UT, DJ J-01, J-16 | — |
 | UX-11 | No-channels hint | EM `NoChannelsHint` | three states, Open Settings pill (§1.4.6) | R-06 | live `noChannels` | = Android | Android's three states with its words and the Open Settings button; while loading, the title is Tizen's step text and there is no channel count (phase C) | PARTIAL | SC, DJ | — |
-| UX-12 | Channel banner | OV `ChannelInfoBanner` | content-width card: number, logo, name 2 lines + badge, category, Now/Next (§1.4.1) | A-06, A-07 | live, css `.banner` | = Android | full-width card (1728 px measured); number, name, group; no logo, badge, Now/Next (the probe's codec and start time show in the developer build only) | PARTIAL | SC, J-07 | LIM-06 (guide) |
-| UX-13 | Clock card with banner | OV `ClockCard` | top-right, time 60 sp, date 22 sp | A-06 | — | = Android | none | NOT IMPLEMENTED | SC | — |
-| UX-14 | Banner duration | VM `BANNER_MS` | 4.5 s; 7 s with guide | — | live `BANNER_MS` | = Android | 4.5 s; no guide | PARTIAL | J-07 | LIM-06 |
+| UX-12 | Channel banner | OV `ChannelInfoBanner` | content-width card: number, logo, name 2 lines + badge, category, Now/Next (§1.4.1) | A-06, A-07 | live, `src/app/listView.ts` `banner` | = Android | Android's card: number, logo, name on two lines with its badge, category, Now and Next from the TV guide (tizen-D04) | NOT TESTED | UT, DJ UX-20..39 | LIM-06 (guide) |
+| UX-13 | Clock card with banner | OV `ClockCard` | top-right, time 60 sp, date 22 sp | A-06 | `src/app/listView.ts` `clockCard` | = Android | top right with the banner: the time and the date (tizen-D04) | NOT TESTED | DJ UX-20..39 | — |
+| UX-14 | Banner duration | VM `BANNER_MS` | 4.5 s; 7 s with guide | — | live `BANNER_MS` | = Android | 4.5 s; 7 s once the guide has Now and Next for the channel | NOT TESTED | UT, DJ | LIM-06 |
 | UX-15 | Reconnecting screen | `ui/easymode/Reconnecting.kt` | §1.4.4 | R-07 | live, css `rc-*` | = Android | ported (dp × 2) | NOT TESTED | SC, J-13 | — |
 | UX-16 | Connection notice | `ui/easymode/StreamNotices.kt` | top-right, four texts | R-08 | live `.corner-notice`, pb | = Android | corner notice exists | NOT TESTED | SC, J-13 | — |
 | UX-17 | Number entry overlay | OV `NumberEntryOverlay` | §1.4.2 | R-09 | live `numberOverlay`, css | = Android | "Channel", the digits, logo and name or "No channel N", "OK to watch" (hidden with no channel); no name badge (UX-29) | PARTIAL | SC, J-11, DJ | LIM-05 (keys) |
 | UX-18 | Hold-for-Settings ring | OV `HoldForSettingsHint` | from 400 ms, two texts (§1.4.3) | R-10 | live `HoldHint`, index.html `#hold` | = Android | ring from 0.4 s, full at 2 s, both texts, gear accent when full; the waiting dots hidden meanwhile | NOT TESTED | SC, DJ, TV | — |
 | UX-19 | Transient message | OV `TransientMessage` | top-centre scrim, 22 sp, 2.5 s | R-11 | live | = Android | top centre, 2.5 s ("No channel N") | NOT TESTED | SC, DJ | — |
-| UX-20 | List panel | CL | 844 dp [1688 px], `0xF2080C14` (§1.5.2) | A-08* | css `.mtv-list` | = Android | 1686 px, `rgba(8,12,20,0.9)` (measured) | PARTIAL | SC | — |
-| UX-21 | List header | CL, CO `SectionTitle` | title 30 sp, count 20 sp, clock 34 sp, badge, connection badge | A-08* | css `.mtv-title` etc. | = Android | title 57 px, count 38 px, clock 66 px (measured; dp × 2 is 60 / 40 / 68); no badge, no connection badge | PARTIAL | SC | LIM-04 (font) |
-| UX-22 | Rail | CL `RailButton` | Settings · Playlists · Movies · Series (§1.5.2) | A-08 | live, css `.mtv-rail` | = Android for Settings and Playlists | Settings only; tile 100 px | PARTIAL | SC, J-05 | LIM-11 (Movies/Series) |
+| UX-20 | List panel | CL | 844 dp [1688 px], `0xF2080C14` (§1.5.2) | A-08* | css `.mtv-list`, `src/app/textScale.ts` | = Android | 1688 px (844 dp × 2 at 100 %, wider with the text size), `rgba(8,12,20,0.95)` | NOT TESTED | SC, DJ | — |
+| UX-21 | List header | CL, CO `SectionTitle` | title 30 sp, count 20 sp, clock 34 sp, badge, connection badge | A-08* | live `header`, css `.mtv-head` | = Android | title 60 px, count 40 px, the list's badge, the clock; no connection badge | PARTIAL | SC, DJ | LIM-04 (font) |
+| UX-22 | Rail | CL `RailButton` | Settings · Playlists · Movies · Series (§1.5.2) | A-08 | live, css `.mtv-rail` | = Android for Settings and Playlists | Settings only, 80 dp × the text size; no Playlists button (the chooser is not done), no Movies or Series (D-05) | PARTIAL | SC, J-05 | LIM-11 (Movies/Series) |
 | UX-23 | Category entries | CL | Favorites, All channels, groups in order; no group only in All (§1.5.3) | A-08 | live `buildCategories`, `src/core/lineup.ts` `lineupOf` | = Android | Favorites, All channels, then the groups in first-appearance order; a channel without a group only in All (phase C) | NOT TESTED | UT, DJ J-12 | — |
-| UX-24 | Category row look | CO `CategoryRow` | 250 dp wide, ≈ 47 dp high, 20 sp, focus border | A-08 | css `.mtv-cats .mtv-row` | = Android | 500 × 90 px, 36 px text, focus without the white border | PARTIAL | SC | LIM-04 |
+| UX-24 | Category row look | CO `CategoryRow` | 250 dp wide, ≈ 47 dp high, 20 sp, focus border | A-08 | css `.mtv-krow` | = Android | 500 px wide, 95 px high, 40 px text, the focus with its 6 px white border | NOT TESTED | SC | LIM-04 |
 | UX-25 | Number shown in a row | CO `ChannelRow`, CR* `merge` | the channel's own number | A-08 | live `list`, `src/core/lineup.ts` | = Android | the channel's own number, as `merge` gives it (IPTV-09) | NOT TESTED | UT, DJ | — |
-| UX-26 | Channel row, one line | CO `ChannelRow` | ≈ 50 dp [≈ 100 px] high, 22 sp name, 58 dp number | A-08 | css `.mtv-chans .mtv-row` | = Android | 90 px + 6 px gap, 40 px name, 110 px number | PARTIAL | SC | LIM-04 |
-| UX-27 | Channel row, two lines | CO `ChannelRow` | programme + time left when a guide is loaded and "What is on in the list" is on (≈ 71 dp) | A-07 (banner only) | — | = Android | none | NOT IMPLEMENTED | SC | LIM-06 |
-| UX-28 | Logos | CO, OV, CM | 44 dp in rows, 64 dp in banner / More | A-07 | — | = Android | none | NOT IMPLEMENTED | SC | — |
-| UX-29 | Badges and shown names | `ui/easymode/ShownNames.kt`, `SharedStart.kt` | quality tag as badge, tidy capitals, shared start trimmed | — | — | = Android | raw names | NOT IMPLEMENTED | SC, UT | — |
+| UX-26 | Channel row, one line | CO `ChannelRow` | ≈ 50 dp [≈ 100 px] high, 22 sp name, 58 dp number | A-08 | css `.mtv-crow`, `src/app/textScale.ts` | = Android | 100 px high, 44 px name, 116 px number | NOT TESTED | SC | LIM-04 |
+| UX-27 | Channel row, two lines | CO `ChannelRow` | programme + time left when a guide is loaded and "What is on in the list" is on (≈ 71 dp) | A-07 (banner only) | `src/app/listView.ts` `channelRow` | = Android | the programme on now with its time left and bar, when a guide is loaded and "What is on, in the list" is on (tizen-D01) | NOT TESTED | SC, DJ UX-20..39 | LIM-06 |
+| UX-28 | Logos | CO, OV, CM | 44 dp in rows, 64 dp in banner / More | A-07 | `src/app/listView.ts` | = Android | 88 px in rows, 128 px in the banner and More; a logo that does not load is left out | NOT TESTED | SC, DJ | — |
+| UX-29 | Badges and shown names | `ui/easymode/ShownNames.kt`, `SharedStart.kt` | quality tag as badge, tidy capitals, shared start trimmed | — | `src/core/names.ts`, `src/core/placeNames.ts` | = Android | quality tags as badges, tidy capitals, the shared start of a category's names trimmed. Country names come from a table generated from the JDK for a fixed set of languages (`tools/placenames`), where Android reads the device's | PARTIAL | UT, DJ | — |
 | UX-30 | Favorite star | CO | ★ 22 sp `#FFC53D` | — | live `list`, app.css | = Android | ★ after the name, in the warning colour (phase C) | NOT TESTED | DJ J-12 (tizen-C03) | — |
-| UX-31 | Playing channel mark | CO | ▶ 14 sp, row `#1E2A3A` when not focused | A-08 | live `.mtv-mark` | = Android | ▸ (another glyph), no background | PARTIAL | SC | — |
+| UX-31 | Playing channel mark | CO | ▶ 14 sp, row `#1E2A3A` when not focused | A-08 | css `.mtv-mark`, `.mtv-crow.current` | = Android | ▶ 28 px in the accent, the row `#1E2A3A` when not focused | NOT TESTED | SC | — |
 | UX-32 | Focus indicator | CO, theme | accent fill + 3 dp [6 px] white outline everywhere | A-08, A-09 | css | = Android | list rows and Settings rows: accent fill and a 6 px (3 dp) white border; the probe's menus are the developer build's | NOT TESTED | SC | — |
 | UX-33 | Cut names slide | CO `slidesWhenCut` | focused row marquee | — | — | = Android | ellipsis | NOT IMPLEMENTED | TV | — |
-| UX-34 | More chip on focused row | CO `MoreKeyHint` | ▶ + info icon | — | — | = Android | none | NOT IMPLEMENTED | SC | — |
-| UX-35 | Hint strip texts | CL | exact strings (§1.5.5) | A-08* | live | = Android | "OK: watch • ◀: categories • Back: leave" and two others | DIFFERENT | SC | — |
-| UX-36 | Empty-category texts | CL | four texts (§1.5.1 J) | — | live `list` | = Android | two of the four: "No favorite channels yet.", "No channels."; the two search texts come with search (phase D) | PARTIAL | DJ | — |
-| UX-37 | Search field | `ui/easymode/ChannelSearch.kt`, CL | "Find a channel" above the categories | — | — | = Android | none | NOT IMPLEMENTED | J-05 | LIM-03 |
-| UX-38 | More panel | CM | §1.6 | R-12 | — | = Android | none | NOT IMPLEMENTED | SC, J-09 | LIM-06 |
-| UX-39 | More gap cards | CM `guideReadiness` | five texts (§1.6 J) | R-13 | — | = Android | none | NOT IMPLEMENTED | SC, J-09 | LIM-06 |
-| UX-40 | Settings menu | AS, `ui/admin/TvSettingsLayout.kt` | "MotionTV Settings", rows + detail panel (§1.9) | A-09 | admin | = Android | "MotionTV Settings" + clock; Playlists, Updates, divider, Back to TV, Exit MotionTV; panel with description, facts and key hint; the Playlists description is Android's cut to what exists (no phone, no saved playlists yet); Channels & favorites, Preferences and Diagnostics not in the menu yet | PARTIAL | SC, J-10, DJ | — |
-| UX-41 | PIN gate | AS `PinGate` | §1.9 | R-14 | — | = Android | none | NOT IMPLEMENTED | J-15 | — |
+| UX-34 | More chip on focused row | CO `MoreKeyHint` | ▶ + info icon | — | `src/app/listView.ts` | = Android | ▶ and the info icon on the focused row | NOT TESTED | SC, DJ | — |
+| UX-35 | Hint strip texts | CL | exact strings (§1.5.5) | A-08* | live | = Android | Android's strings for each place the focus can be (channels, More, a search, the categories, the search field, the rail) | NOT TESTED | SC, DJ | — |
+| UX-36 | Empty-category texts | CL | four texts (§1.5.1 J) | — | live `list` | = Android | three of the four: "No favorite channels yet.", "No channels.", "No channel matches “…”." "Looking for “…”…" never shows: the search runs at once, on the one thread | PARTIAL | UT, DJ | — |
+| UX-37 | Search field | `ui/easymode/ChannelSearch.kt`, CL | "Find a channel" above the categories | — | live, `src/core/channelSearch.ts` | = Android | "Find a channel" above the categories, typed with the TV's keyboard; found channels by name or number (tizen-D03). A remote has no letter keys, so a letter never starts a search | NOT TESTED | UT, DJ UX-20..39 | LIM-03 |
+| UX-38 | More panel | CM | §1.6 | R-12 | live, `src/app/listView.ts` `morePanel` | = Android | the channel's number, logo and name; Now with its bar and times, Next; "OK ▶ Watch"; ▲ ▼ follow the channels without tuning, ◀ closes it (tizen-D02) | NOT TESTED | UT, DJ UX-20..39 | LIM-06 |
+| UX-39 | More gap cards | CM `guideReadiness` | five texts (§1.6 J) | R-13 | `src/core/moreGuide.ts` | = Android | the five gap cards in Android's words (tizen-D05) | NOT TESTED | UT, DJ UX-33 | LIM-06 |
+| UX-40 | Settings menu | AS, `ui/admin/TvSettingsLayout.kt` | "MotionTV Settings", rows + detail panel (§1.9) | A-09 | admin | = Android | "MotionTV Settings" + clock (the TV's 12- or 24-hour time, as in the list); Playlists, Channels & favorites, Preferences, Diagnostics, Updates, divider, Back to TV, Exit MotionTV; panel with description, facts and key hint. The Playlists and Preferences descriptions are Android's, cut to what exists (no phone setup; no Even volume, Maximum quality or Match refresh rate) | PARTIAL | UT, DJ J-10, J-15 | LIM-01, LIM-07..09 |
+| UX-41 | PIN gate | AS `PinGate` | §1.9 | R-14 | `src/app/settingsPages.ts` `PinGate` | = Android | "Enter settings PIN", the PIN typed as dots, "Incorrect PIN", Unlock and Cancel (tizen-D10) | NOT TESTED | DJ J-15 | — |
 | UX-42 | Playlists section | PU `PlaylistsSection` | tiles, saved playlists, status cards (§1.9.1) | R-15 | `src/app/playlistsUi.ts`, `playlistFlows.ts` | = Android | Android's section (phase C): Welcome/Playlists, the A link and A login tiles, the demo button, the add status cards, Added with TV starting in 5 s, saved playlist rows with IN USE, account line and Use this playlist, the Switched card. Differences: no phone tile (LIM-01), no local file (LIM-10), the login tile says "Live TV" and has no Films/Series chips (D-05), no BothHint, no appear-delay on the progress line, the link field's label without "or file path" | PARTIAL | UT, DJ J-16 (tizen-C01, C02, C06, C07) | LIM-01 (phone tile) |
-| UX-43 | Channels & favorites | AS `ChannelsSection` | toggle + list, OK toggles ★ | R-16 | — | = Android | none | NOT IMPLEMENTED | J-12 | — |
-| UX-44 | Preferences | AS `TvPreferences` | 11 items in order (§1.9.5) | R-17 | — | = Android, blocked items marked (SET-*) | none | NOT IMPLEMENTED | J-15 | LIM-07..09 |
-| UX-45 | Diagnostics section | AS `DiagnosticsSection` | viewer-level facts, Check this channel | R-18 | — | = Android | viewer build: none; the probe's screens are the developer build's (D-07) | NOT IMPLEMENTED | J-13 | — |
+| UX-43 | Channels & favorites | AS `ChannelsSection` | toggle + list, OK toggles ★ | R-16 | `src/app/settingsPages.ts` `ChannelsPage` | = Android | Show only favorite channels, its line, then the channels; OK adds or removes a ★ (tizen-D06) | NOT TESTED | DJ J-15 | — |
+| UX-44 | Preferences | AS `TvPreferences` | 11 items in order (§1.9.5) | R-17 | `src/app/settingsPages.ts` `PreferencesPage` | = Android, blocked items marked (SET-*) | Android's list and panel: Text size on TV, What is on in the list, Tidy capitals, Start with the TV (guidance, D-04), Opens on with its channel page, Playlist refresh, Player name, Settings PIN (tizen-D07, D09). Left out: Even volume, Maximum quality, Match refresh rate | PARTIAL | DJ J-15 | LIM-07..09, LIM-16 |
+| UX-45 | Diagnostics section | AS `DiagnosticsSection` | viewer-level facts, Check this channel | R-18 | `src/app/settingsPages.ts` `DiagnosticsPage` | = Android | Check this channel; version, channel, reachability, decoding, resolution, frame rate, codecs, bitrate, start times, playback state; the history (tizen-D11). The figures are the last tune's, as Settings stops the stream. Left out: sound decoder and output, bandwidth, buffered, dropped frames, buffering events, recoveries, typical times, volume levelling | PARTIAL | DJ J-15 | — |
 | UX-46 | Updates section | AS `UpdatesSection` | "Google Play" | A-09 | admin `updates` | Samsung store wording | "This MotionTV" and the version; Samsung Apps wording (D-06); no button to open the store page | PARTIAL | SC, DJ | LIM-12 |
 | UX-47 | Playlists chooser | `ui/easymode/PlaylistChooser.kt` | §1.9.6 | — | — | = Android | none | NOT IMPLEMENTED | J-05 | — |
-| UX-48 | Text size on TV | `ui/theme` `ScaledText` | 100 / 125 / 150 % of every Easy Mode sp; list widths grow | — | — | = Android | none | NOT IMPLEMENTED | SC at 3 sizes | — |
+| UX-48 | Text size on TV | `ui/theme` `ScaledText` | 100 / 125 / 150 % of every Easy Mode sp; list widths grow | — | `src/app/textScale.ts`, `screen.ts` | = Android | 100 / 125 / 150 % of the list's, the banner's and the start-up screen's text, with Android's widths growing (at 125 %: 55 px names, 166 px rows) (tizen-D08) | NOT TESTED | DJ J-15 | — |
 | UX-49 | Colours | `ui/theme/Theme.kt` | tokens §1.14 | all | css | = Android | accent and muted match; list background alpha 0.90 vs 0.95 | PARTIAL | SC | — |
 | UX-50 | Typeface | system Roboto | Roboto | all | css `font-family` | metrics as close as possible | SamsungOne / fallback | DIFFERENT | SC | LIM-04 |
 | UX-51 | Overscan margins | CO `overscan` | 48 × 27 dp [96 × 54 px] | all | css | = Android | 96 px left measured; title top 52 px | NOT TESTED | SC | — |
@@ -129,18 +131,18 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | NAV-12 | OK with no channels | MA | Settings | R-06 | live | = Android | Settings (on Playlists while there is none) | NOT TESTED | UT, DJ | — |
 | NAV-13 | Back on the picture | EM `BackHandler` | list; nothing when there are no channels | — | live | = Android | the list; with no channels nothing (developer build: the probe home) | NOT TESTED | UT, DJ | LIM-13 |
 | NAV-14 | Back in the list | EM, CL | leave MotionTV at once | — | live `listKey` | = Android | same | NOT TESTED | J-10, J-14 | — |
-| NAV-15 | Back with More open | EM | close More first | — | — | = Android | no More | NOT IMPLEMENTED | J-09 | — |
-| NAV-16 | Back with search text | CL | clear the search first | — | — | = Android | no search | NOT IMPLEMENTED | J-05 | — |
+| NAV-15 | Back with More open | EM | close More first | — | live | = Android | Back closes More first | NOT TESTED | CR (the journey closes More with ◀) | — |
+| NAV-16 | Back with search text | CL | clear the search first | — | live | = Android | Back clears the search first | NOT TESTED | CR, DJ | — |
 | NAV-17 | CH± in the list | MA (overlay ignored) | zap; list closes | — | live | = Android | CH± change the channel and close the list | NOT TESTED | UT, DJ | — |
 | NAV-18 | Digits | MA `onDigit` | number entry (§1.4.2) | R-09 | keys, live | = Android | registered where the remote has them; number entry: 4 digits, 2.5 s after the last, OK at once, Back closes, "No channel N" | NOT TESTED | UT, DJ, TV | LIM-05 |
 | NAV-19 | PRE-CH (last channel) | MA | previous channel, or banner | — | keys, live | = Android | PreviousChannel registered where offered; the channel watched before, and back; with none, the banner | NOT TESTED | UT, DJ, TV | LIM-05 |
 | NAV-20 | Menu / Settings key | MA | Settings | — | keys, live | = Android where the TV gives the key | Menu registered when getSupportedKeys offers it, then opens Settings; whether Samsung TVs offer it is unknown | NOT TESTED | TV | LIM-05 |
 | NAV-21 | Media next / previous | MA | CH+ / CH− | — | keys | = Android | MediaTrackNext / MediaTrackPrevious registered as CH+ / CH− | NOT TESTED | UT, TV | LIM-05 |
 | NAV-22 | Volume, Mute, Home, Exit | MA | never taken | — | keys | = Android | never registered | NOT TESTED | TV | — |
-| NAV-23 | Quick setup Back | WS | §1.8 table | — | — | = Android | — | NOT IMPLEMENTED | J-10 | — |
+| NAV-23 | Quick setup Back | WS | §1.8 table | — | `src/app/welcome.ts` | = Android | SIGN_IN and LINK go back to CHOOSE; Loading waits; All set starts TV; on CHOOSE, the first page here, Back leaves MotionTV (Android goes back to START, LIM-01) | PARTIAL | UT, DJ J-01 | LIM-01 |
 | NAV-24 | Settings Back | AS | §1.9 G (section → menu → TV) | — | admin | = Android | a part → the menu, focus on its line → TV | NOT TESTED | UT, J-10, DJ | — |
 | NAV-25 | Back to TV / Exit MotionTV rows | AS | menu rows | A-09 | admin | = Android | Back to TV and Exit MotionTV rows, no dialog; Exit's text leaves out starting with the TV (D-04) | NOT TESTED | UT, DJ | — |
-| NAV-26 | Leaving Settings | VM `exitAdmin` | TV (retune) or quick setup | — | shell | = Android | TV, the channel tuned again; no quick-setup branch yet (phase D) | PARTIAL | UT, DJ | — |
+| NAV-26 | Leaving Settings | VM `exitAdmin` | TV (retune) or quick setup | — | shell | = Android | TV, the channel tuned again; with still no playlist and no channels, the quick setup | NOT TESTED | UT, DJ J-01 | — |
 | NAV-27 | TV standby closes Settings | VM `closeSettingsForStandby` | Settings / setup closed if channels exist | — | — | = Android | none | NOT IMPLEMENTED | TV | LIM-14 |
 | NAV-28 | Home and return | MA `onStop`, VM `onOpenedAgain` | stop, retune on return | — | main `visibilitychange` | = Android | stop when hidden, resume when shown | NOT TESTED | J-14, TV | — |
 | NAV-29 | Returning viewer lands on TV | VM `start` | TV on the start channel, no key | — | main, shell | = Android | start-up screen, then the picture on the last channel, with no key | NOT TESTED | J-04, DJ | — |
@@ -151,27 +153,27 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | ID | Feature | Android source | Android behaviour | Shot | Tizen file | Expected Tizen | Actual Tizen | Status | Validation | Limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
 | FOCUS-01 | Focus never tunes | CL | only OK tunes | — | live | = Android | same; the smoke test checks it | NOT TESTED | J-06, SM | — |
-| FOCUS-02 | List opens on | CL `browseStartKey` | Favorites (only-favorites on), else the playing channel's group, else All; focus on the playing channel | A-08 | live `openList` | = Android | the playing channel's group; no Favorites / All | PARTIAL | J-08 | — |
+| FOCUS-02 | List opens on | CL `browseStartKey` | Favorites (only-favorites on), else the playing channel's group, else All; focus on the playing channel | A-08 | live `openList` | = Android | Favorites in favorites-only mode when it has channels, else the playing channel's group, else All channels; focus on the playing channel | NOT TESTED | UT, DJ J-08 | — |
 | FOCUS-03 | Category preview delay | CL `PREVIEW_DELAY_MS` | channels follow the focused category after 140 ms | — | live | = Android | 140 ms; the header names the shown category | NOT TESTED | UT, DJ | — |
 | FOCUS-04 | Back into channels | CL `ListPlace` | last focused channel of that list, else playing, else first | — | live | = Android | the channel last focused in that category while the list is open, else the playing channel, else the first | NOT TESTED | UT, DJ | — |
 | FOCUS-05 | Back into categories | CL | the shown category, scrolled into view | — | live | = Android | the shown category | NOT TESTED | J-05 | — |
 | FOCUS-06 | ◀ into the rail | CL | fresh press only | — | live | = Android | fresh press only | NOT TESTED | UT | — |
 | FOCUS-07 | ▲ ▼ at the ends of a column | CL (LazyColumn) | stop, no wrap | — | live | = Android | stop | NOT TESTED | J-05 | — |
-| FOCUS-08 | Scrolling window | CL `InstantScroll` | no animation; keeps the focused row in view | A-08 | live `LIST_ROWS = 8`, window from focus − 3 | = Android | fixed 8 rows; window rule not compared | NOT TESTED | SC, TV | — |
+| FOCUS-08 | Scrolling window | CL `InstantScroll` | no animation; keeps the focused row in view | A-08 | live, `src/app/textScale.ts` | = Android | rows of Android's heights, scrolled as little as keeps the focused row in sight; no animation | NOT TESTED | SC, TV | — |
 | FOCUS-09 | OK on the playing channel | VM `selectChannel` | list closes, banner, no retune | — | live | = Android | same | NOT TESTED | J-08 | — |
 | FOCUS-10 | Hold OK on a channel | CL, CO `RemoteOk` | toggle favorite; removing in Favorites moves focus to the neighbour | — | live `channelOk`, `toggleFavorite` | = Android | OK held 500 ms toggles the favorite on letting go; removing one in Favorites keeps focus on the neighbour (not yet checked by a test), or goes to the categories when none is left | NOT TESTED | UT, DJ J-12 | — |
-| FOCUS-11 | ▶ on a channel → More | CL | More follows the focused channel, takes no focus | R-12 | — | = Android | ▶ does nothing in channels | NOT IMPLEMENTED | J-09 | — |
-| FOCUS-12 | ▲ on the first category → search | CL | search field | — | — | = Android | stays | NOT IMPLEMENTED | J-05 | — |
-| FOCUS-13 | Quick setup first focus | WS | per page (§1.8) | A-01..05 | — | = Android | — | NOT IMPLEMENTED | J-02 | — |
+| FOCUS-11 | ▶ on a channel → More | CL | More follows the focused channel, takes no focus | R-12 | live | = Android | More opens beside the channels and follows the focused channel; it takes no focus | NOT TESTED | UT, DJ UX-20..39 | — |
+| FOCUS-12 | ▲ on the first category → search | CL | search field | — | live | = Android | the search field | NOT TESTED | DJ J-12 | — |
+| FOCUS-13 | Quick setup first focus | WS | per page (§1.8) | A-01..05 | `src/app/welcome.ts` | = Android | CHOOSE: the sign-in card; SIGN_IN and LINK: the first field, or the button after a try that was not added; All set: Watch live TV now | NOT TESTED | UT, DJ J-01, J-16 | — |
 | FOCUS-14 | Settings focus return | AS `menuKey` | the section's own row | — | admin | = Android | Back from a part focuses its menu line; Settings opens on the first line | NOT TESTED | UT, DJ | — |
-| FOCUS-15 | Watch-now focus and countdown | PU `WatchButton` | moving off stops auto-start | R-04 | — | = Android | — | NOT IMPLEMENTED | J-03 | — |
+| FOCUS-15 | Watch-now focus and countdown | PU `WatchButton` | moving off stops auto-start | R-04 | `src/app/playlistsUi.ts`, `welcome.ts` | = Android | Watch now has the focus and TV starts in 5 s; moving off it stops the count (phase C) | NOT TESTED | UT, DJ J-16 | — |
 
 ### PLAY — playback experience
 
 | ID | Feature | Android source | Android behaviour | Shot | Tizen file | Expected Tizen | Actual Tizen | Status | Validation | Limitation |
 |---|---|---|---|---|---|---|---|---|---|---|
-| PLAY-01 | Start channel | `ui/StartChannel.kt` | chosen (Opens on) › the playlist's last › first | — | live, set `lastChannelKey` | = Android | the last channel (one per app, keyed by name + group) | PARTIAL | J-14 | — |
-| PLAY-02 | Last channel saved | VM `saveLastChannel` | 3 s after a tune, per playlist | — | live | = Android | 3 s, one for the app | PARTIAL | J-14 | — |
+| PLAY-01 | Start channel | `ui/StartChannel.kt` | chosen (Opens on) › the playlist's last › first | — | live, `src/core/startChannel.ts` | = Android | the chosen channel (Opens on), else the playlist's last, else its first, within the lineup (ported with Android's tests). A return to the app counts as opening (LIM-17) | NOT TESTED | UT, DJ J-14, J-15 | LIM-17 |
+| PLAY-02 | Last channel saved | VM `saveLastChannel` | 3 s after a tune, per playlist | — | live | = Android | 3 s after a tune, per playlist | NOT TESTED | DJ J-14 | — |
 | PLAY-03 | Banner after a tune | VM `showBanner` | 4.5 s | A-06 | live | = Android | 4.5 s | NOT TESTED | J-07 | — |
 | PLAY-04 | Busy dots | `StreamNotices.kt` `BUSY_GRACE_MS` | only after 1.5 s of starting or stalling | — | live `after` | = Android | 1.5 s grace counted per channel for starting and catching up; a retry's words at once | NOT TESTED | CR, TV | — |
 | PLAY-05 | Retry and recovery | `playback/RecoveryPolicy.kt` | values in PRODUCTION-READINESS | — | `src/core/recovery.ts` | = Android | ported, unit tested | NOT TESTED | J-13, TV | — |
@@ -181,7 +183,7 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | PLAY-09 | Maximum quality | VM, `playback/PlayerFactory.kt` | Auto / 720p / 1080p cap | — | — | = Android if AVPlay can cap | none | NOT IMPLEMENTED | TV | LIM-07 |
 | PLAY-10 | Even volume | `playback/EvenVolumeAudioProcessor.kt` | loudness levelled, on by default | — | — | — | none | PLATFORM BLOCKED | TV | LIM-08 |
 | PLAY-11 | Match refresh rate | `playback/FrameRateController.kt` | off by default in MotionTV | — | — | — | none | PLATFORM BLOCKED | TV | LIM-09 |
-| PLAY-12 | Player name (User-Agent) | SR `userAgent` | "" = MotionTV's own | — | set `userAgent` | = Android | default `MotionTV/1.0`; the setting is in the developer build's Setup only | PARTIAL | CR, TV | — |
+| PLAY-12 | Player name (User-Agent) | SR `userAgent` | "" = MotionTV's own | — | set `userAgent`, Preferences | = Android | Preferences › Player name; "Use MotionTV's own" puts back `MotionTV/1.0` | NOT TESTED | CR, TV | — |
 | PLAY-13 | Paused by the system | MA, `FluxPlayerController` | OK resumes; "Paused" notice | — | — | equivalent if Tizen pauses | none | NOT IMPLEMENTED | TV | LIM-15 |
 
 ### IPTV — sources
@@ -199,14 +201,14 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | IPTV-09 | Channel numbers | CR* `merge` | tvg-chno, else kept across refreshes, else after the last | A-08 | `src/core/lineup.ts` `merge` | = Android | tvg-chno, else kept across refreshes, else after the last; renumbered when mostly new | NOT TESTED | UT | — |
 | IPTV-10 | Channel identity, duplicates | CR* `stableId` | id:tvg-id or name + address hash; duplicates dropped | — | `src/core/lineup.ts` `stableId`, `src/core/sha1.ts` | = Android | id:tvg-id, or the SHA-1 of name and address; duplicates dropped; a moved server recognized | NOT TESTED | UT | — |
 | IPTV-11 | Group order and "no group" | CL | first appearance; no group only in All | A-08 | `src/core/lineup.ts` `groupsOf` | = Android | first appearance; no group only in All | NOT TESTED | UT | — |
-| IPTV-12 | Cached lineup and refresh | CR*, `data/cache/PlaylistCache.kt`, `work/` | cache; refresh every 6 / 12 / 24 h (12 default) | — | `src/app/channelCache.ts`, src | = Android | IndexedDB cache per playlist; refreshed in the background once older than 12 h (Android's default), after a random 5–20 s wait; choosing 6 or 24 h comes with Preferences (phase D) | PARTIAL | UT, DJ J-14 | — |
+| IPTV-12 | Cached lineup and refresh | CR*, `data/cache/PlaylistCache.kt`, `work/` | cache; refresh every 6 / 12 / 24 h (12 default) | — | `src/app/channelCache.ts`, src | = Android | IndexedDB cache per playlist; refreshed in the background once older than the interval chosen in Preferences (6 / 12 / 24 h, 12 by default), after a random 5–20 s wait | NOT TESTED | UT, DJ J-14 | — |
 | IPTV-13 | First load wait and retry | VM `start`, `recoverFirstLoad` | up to 20 s on Starting; retry 15 s doubling to 15 min and on network return | R-06 | starting, live | = Android | 20 s first-load wait on the start-up screen; then "Can't load the channels", tried again after 15 s doubling to 15 min, and 3 s after the gateway is back | NOT TESTED | UT, TV | — |
-| IPTV-14 | TV guide (XMLTV) | `data/guide/GuideRepository.kt`, `XmltvParser.kt` | from `url-tvg` etc., xmltv.php, or a set link; cached | A-07 | `src/core/xmltv.ts`, `src/core/inflate.ts`, `src/app/guide.ts` | = Android | per D-02: the set link, else the guides the playlist names (three at most), an account's xmltv.php; streamed (fetch), unpacked when gzipped and read in 15 ms slices, keeping the playlist's channels from 3 h ago to 36 h ahead; first look 20 s after a channel plays, then hourly, 12 h at most; Android's problem texts. Differences: no saved guide (after a restart the banner waits for the first download), no User-Agent on the request, a page whose first element is not <tv> counts as no guide. The account's short EPG is read (`readShortEpg`) for phase D. Measured on desktop only: a 347 MB guide (14.6 MB gzipped) read in 6.0 s, 80 000 programmes kept in 7 MB | PARTIAL | UT, DJ (tizen-C08), TV | LIM-06 |
+| IPTV-14 | TV guide (XMLTV) | `data/guide/GuideRepository.kt`, `XmltvParser.kt` | from `url-tvg` etc., xmltv.php, or a set link; cached | A-07 | `src/core/xmltv.ts`, `src/core/inflate.ts`, `src/app/guide.ts` | = Android | per D-02: the set link, else the guides the playlist names (three at most), an account's xmltv.php; streamed (fetch), unpacked when gzipped and read in 15 ms slices, keeping the playlist's channels from 3 h ago to 36 h ahead; first look 20 s after a channel plays, then hourly, 12 h at most; Android's problem texts. Differences: no saved guide (after a restart the banner waits for the first download), no User-Agent on the request, a page whose first element is not <tv> counts as no guide. The account's short EPG is read (`readShortEpg`) but not used yet: D-02's fallback for a channel the guide lacks is still to do. Measured on desktop only: a 347 MB guide (14.6 MB gzipped) read in 6.0 s, 80 000 programmes kept in 7 MB | PARTIAL | UT, DJ (tizen-C08), TV | LIM-06 |
 | IPTV-15 | Phone setup | `setup/PhoneSetupServer.kt` | local web server, QR, code | A-01 | — | = Android | none | PLATFORM BLOCKED | TV | LIM-01 |
-| IPTV-16 | Demo playlist | `play/demo-playlist.m3u` | "No provider yet", "Use sample test playlist" | A-02 | playlistsUi | = Android | "No provider yet? Try the demo channels" on first run; "Use sample test playlist" on A link | NOT TESTED | DJ | — |
+| IPTV-16 | Demo playlist | `play/demo-playlist.m3u` | "No provider yet", "Use sample test playlist" | A-02 | playlistsUi, welcome | = Android | "No provider yet" card in the quick setup; "No provider yet? Try the demo channels" in Settings; "Use sample test playlist" on A link | NOT TESTED | DJ | — |
 | IPTV-17 | Manage a playlist | AS `PLAYLIST`, `ui/Accounts.kt` | use, refresh, rename, guide link, edit link / sign-in, check account, delete | — | `playlistsUi.ts` playlist page, `playlistFlows.ts` | = Android | Use this playlist / Refresh now, Rename, Change link / Change sign-in, Programme guide, Delete (press twice); the account line from the last sign-in; no live account check on opening the page | PARTIAL | UT, DJ J-16 | — |
 | IPTV-18 | Viewer switching | VM `watchPlaylist` | chooser on the rail | — | — | = Android | — | NOT IMPLEMENTED | J-05 | — |
-| IPTV-19 | Credentials kept private | `util/`, `data/cache/DiagnosticsStore.kt` | never in logs or exports; password masked, "Show the password" | A-03 | `src/core/redact.ts`, set `setSecrets` | = Android | redaction in records and exports; password masked; no "Show the password" | PARTIAL | UT, CR | — |
+| IPTV-19 | Credentials kept private | `util/`, `data/cache/DiagnosticsStore.kt` | never in logs or exports; password masked, "Show the password" | A-03 | `src/core/redact.ts`, set `setSecrets` | = Android | redaction in records and exports; the password typed as dots, with Show the password; no link or password in Diagnostics' history | NOT TESTED | UT, CR | — |
 | IPTV-20 | Local playlist file | AS "Source is a local file" | file path | — | — | where the TV allows | — | NOT IMPLEMENTED | TV | LIM-10 |
 
 ### SET — settings and persistence
@@ -215,38 +217,39 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 |---|---|---|---|---|---|---|---|---|---|---|
 | SET-01 | Store | SR (DataStore) | `flux_settings`, per-playlist records (§1.13) | — | `playlists.ts` (localStorage `motiontv.playlists`), set | same model, Tizen storage | Android's per-playlist record; the probe's record moved in once | NOT TESTED | UT, DJ J-14 | — |
 | SET-02 | Favorites | SR `favorites` per playlist | by stable id | — | `playlists.ts` `toggleFavorite` | = Android | per playlist, by stable id | NOT TESTED | UT, DJ J-12 | — |
-| SET-03 | Show only favorite channels | SR `favoritesOnly` | zapping and list use Favorites | — | — | = Android | — | NOT IMPLEMENTED | J-12 | — |
-| SET-04 | Settings PIN | SR `adminPin` | gate before Settings; quick setup does not fit | — | — | = Android | — | NOT IMPLEMENTED | J-15 | — |
-| SET-05 | Text size on TV | SR `textSizePercent` | 100 | — | — | = Android | — | NOT IMPLEMENTED | J-15 | — |
-| SET-06 | What is on in the list | SR `programmeInList` | true | — | — | = Android | — | NOT IMPLEMENTED | J-15 | LIM-06 |
-| SET-07 | Tidy capitals | SR `tidyNames` | true | — | — | = Android | — | NOT IMPLEMENTED | J-15 | — |
+| SET-03 | Show only favorite channels | SR `favoritesOnly` | zapping and list use Favorites | — | `playlists.ts`, `src/core/startChannel.ts` | = Android | Channels & favorites › Show only favorite channels: the list, CH± and the numbers within the favorites, or all while none is marked | NOT TESTED | UT, DJ J-15 | — |
+| SET-04 | Settings PIN | SR `adminPin` | gate before Settings; quick setup does not fit | — | `playlists.ts`, `settingsPages.ts` | = Android | Preferences › Settings PIN; the gate before Settings; with a PIN, a first start opens Settings instead of the quick setup | NOT TESTED | UT, DJ J-15 | — |
+| SET-05 | Text size on TV | SR `textSizePercent` | 100 | — | `playlists.ts` `textSizePercent` | = Android | 100 by default; Normal / Large / Extra large | NOT TESTED | J-15 | — |
+| SET-06 | What is on in the list | SR `programmeInList` | true | — | `playlists.ts` `programmeInList` | = Android | on by default | NOT TESTED | J-15 | LIM-06 |
+| SET-07 | Tidy capitals | SR `tidyNames` | true | — | `playlists.ts` `tidyNames` | = Android | on by default | NOT TESTED | J-15 | — |
 | SET-08 | Even volume | SR `evenVolume` | true | — | — | — | — | PLATFORM BLOCKED | TV | LIM-08 |
 | SET-09 | Maximum quality | SR `maxVideoHeight` | Auto | — | — | = Android | — | NOT IMPLEMENTED | J-15 | LIM-07 |
 | SET-10 | Match refresh rate | SR `frameRateMatching` | false | — | — | — | — | PLATFORM BLOCKED | TV | LIM-09 |
-| SET-11 | Start with the TV | SR `startOnBoot`, `BootReceiver.kt` | true | — | — | — | — | PLATFORM BLOCKED | TV | LIM-16 |
-| SET-12 | When MotionTV opens | SR `openOnChosenChannel`, `startChannelStableId` | last channel | — | — | = Android | — | NOT IMPLEMENTED | J-15 | — |
-| SET-13 | Playlist refresh | SR `refreshIntervalHours` | 12 h | — | src `REFRESH_AFTER_MS` (1 h) | = Android | fixed 1 h | DIFFERENT | J-15 | — |
-| SET-14 | Player name | SR `userAgent` | "" | — | set `userAgent` | = Android | the developer build's Setup only; viewer Settings has none yet (Preferences: phase E) | NOT IMPLEMENTED | J-15 | — |
-| SET-15 | Unreadable settings | SR | empty settings → Settings opens | — | set (`catch` → defaults) | = Android | defaults → Settings on Playlists | NOT TESTED | UT | — |
+| SET-11 | Start with the TV | SR `startOnBoot`, `BootReceiver.kt` | true | — | — | — | a line of guidance in Preferences: the TV's own Autorun Last App setting (D-04) | PLATFORM BLOCKED | TV | LIM-16 |
+| SET-12 | When MotionTV opens | SR `openOnChosenChannel`, `startChannelStableId` | last channel | — | `playlists.ts`, `settingsPages.ts` `StartChannelPage` | = Android | Last channel, or A chosen channel with its page (0–9 to a number); the last channel by default | NOT TESTED | UT, DJ J-15 | LIM-17 |
+| SET-13 | Playlist refresh | SR `refreshIntervalHours` | 12 h | — | `playlists.ts` `refreshIntervalHours`, `sources.ts` | = Android | Every 6 / 12 / 24 hours; 12 by default | NOT TESTED | J-15 | — |
+| SET-14 | Player name | SR `userAgent` | "" | — | set `userAgent`, Preferences | = Android | Preferences › Player name, MotionTV's own by default | NOT TESTED | J-15 | — |
+| SET-15 | Unreadable settings | SR | empty settings → Settings opens | — | set (`catch` → defaults) | = Android | defaults → the quick setup (no playlist, no PIN) | NOT TESTED | UT | — |
 | SET-16 | Developer settings apart | — | (Android: Diagnostics only) | — | flavour, devmain | lab, reference stream, buffer, preload, calibration in a separate developer interface (spec §10) | the probe's settings (lab, buffering, calibration, preloading) in the developer build's Setup only; viewer Settings has none | NOT TESTED | UT | — |
-| SET-17 | Everything restored on relaunch | SR, VM `start` | playlist, channel, favorites, preferences | — | set, `playlists.ts`, `channelCache.ts` | = Android | playlists, the one in use, its last channel, favorites and lineup; preferences come in phase D | PARTIAL | DJ J-14 | — |
+| SET-17 | Everything restored on relaunch | SR, VM `start` | playlist, channel, favorites, preferences | — | set, `playlists.ts`, `channelCache.ts` | = Android | playlists, the one in use, its last channel, favorites, lineup and the Preferences | NOT TESTED | DJ J-14, J-15 | — |
 
-## 2.3 Remote-control behaviour matrix (Android vs Tizen, after phase B)
+## 2.3 Remote-control behaviour matrix (Android vs Tizen, after phase D)
 
 | Key (Tizen name / code) | Context | Android | Tizen (viewer build) | Status |
 |---|---|---|---|---|
 | ArrowUp 38 / ArrowDown 40 | picture | zap ±1 (paced) | zap ±1 (paced); repeats wait for the frame | NOT TESTED |
 | ArrowUp / ArrowDown | list | move focus | move focus; repeats wait for the frame | NOT TESTED |
 | ArrowLeft 37 | picture | banner | banner | NOT TESTED |
-| ArrowLeft | list channels / categories | More close · categories / rail (fresh press) | categories / rail (fresh press); no More | PARTIAL |
+| ArrowLeft | list channels / categories | More close · categories / rail (fresh press) | More close (that press goes no further) · categories / rail (fresh press) | NOT TESTED |
 | ArrowRight 39 | picture | toggle banner | toggle banner | NOT TESTED |
-| ArrowRight | list channels | open More | nothing | NOT IMPLEMENTED |
+| ArrowRight | list channels | open More | open More (a fresh press) | NOT TESTED |
 | Enter 13 tap | picture | list (§1.4.5) | list (same order) | NOT TESTED |
 | Enter hold 2 s | picture | Settings + ring | Settings on letting go + ring | NOT TESTED |
-| Enter hold | list channel | favorite | nothing | NOT IMPLEMENTED |
+| Enter hold | list channel | favorite | favorite, with the ring and the notice | NOT TESTED |
 | Enter | number entry | watch the number | watch the number | NOT TESTED |
 | Return 10009 | picture | list / nothing | list / nothing | NOT TESTED |
-| Return | list | close More · clear search · leave | leave | PARTIAL |
+| Return | list | close More · clear search · leave | close More · clear search · leave | NOT TESTED |
+| Return | quick setup | back a page; on START, leave MotionTV; on All set, watch | back a page; on CHOOSE (the first page on Tizen), leave MotionTV; on All set, watch | PARTIAL (LIM-01: no START) |
 | Return | number entry | close it | close it | NOT TESTED |
 | ChannelUp 427 / ChannelDown 428 | picture | zap | zap | NOT TESTED |
 | ChannelUp / ChannelDown | list, number entry | zap, close it | zap, close it | NOT TESTED |
@@ -260,24 +263,25 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | Volume, Mute, Home, Exit | any | system | system | NOT TESTED |
 
 "NOT TESTED" here: the code does what Android does, a desktop journey (`npm run journeys`, mock
-remote) passes where one exists, and the key has not yet been pressed on a Samsung TV. 19 of the 23
-key/context pairs are NOT TESTED; 2 are PARTIAL (no More, no search); 2 are NOT IMPLEMENTED (More,
-favorites).
+remote) passes where one exists, and the key has not yet been pressed on a Samsung TV. 23 of the 24
+key/context pairs are NOT TESTED; 1 is PARTIAL (Back on the quick setup's first page, which is CHOOSE
+while START is missing, LIM-01).
 
 ## 2.4 Counts
 
 | Group | Rows | NOT TESTED | PARTIAL | DIFFERENT | NOT IMPLEMENTED | PLATFORM BLOCKED |
 |---|---|---|---|---|---|---|
-| UX | 52 | 10 | 17 | 4 | 20 | 1 |
-| NAV | 30 | 23 | 2 | 0 | 5 | 0 |
-| FOCUS | 15 | 10 | 1 | 0 | 4 | 0 |
-| PLAY | 13 | 6 | 3 | 0 | 2 | 2 |
-| IPTV | 20 | 13 | 4 | 0 | 2 | 1 |
-| SET | 17 | 4 | 1 | 1 | 8 | 3 |
-| **All** | **147** | **66** | **28** | **5** | **41** | **7** |
+| UX | 52 | 32 | 16 | 1 | 2 | 1 |
+| NAV | 30 | 26 | 2 | 0 | 2 | 0 |
+| FOCUS | 15 | 15 | 0 | 0 | 0 | 0 |
+| PLAY | 13 | 9 | 0 | 0 | 2 | 2 |
+| IPTV | 20 | 15 | 2 | 0 | 2 | 1 |
+| SET | 17 | 13 | 0 | 0 | 1 | 3 |
+| **All** | **147** | **110** | **20** | **1** | **9** | **7** |
 
 Counted from the tables above by script (`python3` over the rows' ninth column), not by hand.
-Phase A's baseline was 25 / 22 / 30 / 62 / 8; after phase B, 51 / 25 / 13 / 51 / 7.
+Phase A's baseline was 25 / 22 / 30 / 62 / 8; after phase B, 51 / 25 / 13 / 51 / 7; after phase C,
+66 / 28 / 5 / 41 / 7.
 
 IDENTICAL: 0 of 147. No journey has been run on a Samsung TV yet; the desktop journeys (DJ) show
 the web layer's behaviour with a mock AVPlay and remote, which the status rules do not count as

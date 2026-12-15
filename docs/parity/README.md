@@ -3,12 +3,12 @@
 The specification "100% Android TV UX and Navigation Parity" makes Android MotionTV's own source
 the single source of truth for this app's screens, navigation and remote behaviour. Phase A
 (reverse engineering, parity matrix, limitations, plan) was reviewed and decisions D-01..D-08 were
-approved as recommended. Phases B (app shell and navigation) and C (IPTV sources) are done and
-checked on the desktop. Neither has been run on a TV.
+approved as recommended. Phases B (app shell and navigation), C (IPTV sources) and D (Android's
+screens) are done and checked on the desktop. None has been run on a TV.
 
 - Android source read: `oaatiq/FluxTV` at `69d97c83` (MotionTV is its `play` build), TV layout,
   read only.
-- Tizen compared: this repository at `1a10f53` (phase A), then as changed by phases B and C.
+- Tizen compared: this repository at `1a10f53` (phase A), then as changed by phases B, C and D.
 
 ## Documents
 
@@ -18,8 +18,8 @@ checked on the desktop. Neither has been run on a TV.
 | 2 | [02-PARITY-MATRIX.md](02-PARITY-MATRIX.md) | 2 parity matrix (147 rows) · 3 screen hierarchy comparison · 4 remote-control behaviour matrix |
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
-| — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b) and [screenshots/phase-c/](screenshots/phase-c) the viewer build's screens after phases B and C |
-| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 38 checks) |
+| — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D |
+| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 121 checks) |
 | — | [`dev/parity-shots.js`](../../dev/parity-shots.js) | re-renders the phase A Tizen captures and measures the list (developer build) |
 
 Not yet producible, and why: journeys on a Samsung TV, and with them the final report (deliverable
@@ -76,26 +76,51 @@ switch playlists", "Show only favorite channels" and the other Preferences (phas
 differences: no phone tile (LIM-01), no local file (LIM-10), the login tile's "Live TV" without
 Films/Series (D-05), no saved guide after a restart, no live account check on the playlist page.
 
+## Phase D: what changed
+
+- **Channel list and banner** (`src/app/listView.ts`, `live.ts`): Android's rows with what is on and
+  the minutes left, the playing mark, ★, the hint strip for each column, Find a channel (typed with
+  the TV keyboard, "Find “…”" with its count), and the banner with Now and Next and the clock card.
+- **More** (▶ on a channel): Now with its bar, Next and Watch; Android's gap cards when there is no
+  guide or no programme. ◀ and Back close it; nothing it does changes what plays.
+- **Settings sections** (`src/app/settingsPages.ts`, `form.ts`, `textScale.ts`): the menu in
+  Android's order; Channels & favorites with Show only favorite channels; Preferences (Text size on
+  TV at 100 / 125 / 150 %, What is on in the list, Tidy capitals, Start with the TV as guidance,
+  Opens on with its channel chooser, Playlist refresh, Player name, Settings PIN); the PIN gate;
+  Diagnostics with the last tune's figures and the history. The Settings clock follows the TV's 12-
+  or 24-hour setting, as the list's does.
+- **Quick setup** (`src/app/welcome.ts`): on a first start with no playlist and no PIN, Android's
+  CHOOSE, SIGN_IN and LINK pages, Loading your channels, All set with the count and TV by itself
+  after 5 s, the Not added card, and More options in Settings. Back from Settings returns to it
+  while there are no channels.
+
+Not in phase D, recorded in the matrix: the START and PHONE pages (D-01 spike, LIM-01); Even volume,
+Maximum quality and Match refresh rate (D-04); Movies and Series (D-05); the marquee (UX-33); the
+list header's connection badge (UX-21); the Playlists chooser and "Let viewers switch playlists"
+(UX-47, IPTV-18, NAV-30); and the short EPG for a channel the guide lacks (D-02). LIM-17 records
+that every return to MotionTV counts as opening it, for Opens on.
+
 ## Where things stand
 
-| | Phase A | After phase B | After phase C |
-|---|---|---|---|
-| Matrix rows | 147 | 147 | 147 |
-| IDENTICAL | 0 | 0 | 0 (no journey has been run on a TV) |
-| NOT TESTED (implemented, matches by code review; desktop journey where one exists) | 25 | 51 | 66 |
-| PARTIAL | 22 | 25 | 28 |
-| DIFFERENT | 30 | 13 | 5 |
-| NOT IMPLEMENTED | 62 | 51 | 41 |
-| PLATFORM BLOCKED | 8 | 7 | 7 (LIM-01, -08, -09, -16; see the register) |
+| | Phase A | After phase B | After phase C | After phase D |
+|---|---|---|---|---|
+| Matrix rows | 147 | 147 | 147 | 147 |
+| IDENTICAL | 0 | 0 | 0 | 0 (no journey has been run on a TV) |
+| NOT TESTED (implemented, matches by code review; desktop journey where one exists) | 25 | 51 | 66 | 110 |
+| PARTIAL | 22 | 25 | 28 | 20 |
+| DIFFERENT | 30 | 13 | 5 | 1 (UX-50, the typeface: Roboto in phase E, D-03) |
+| NOT IMPLEMENTED | 62 | 51 | 41 | 9 |
+| PLATFORM BLOCKED | 8 | 7 | 7 | 7 (LIM-01, -08, -09, -16; see the register) |
 
-Remote-control matrix (doc 02 §2.3): 19 of 23 key/context pairs now behave as on Android, in code
-and in the desktop journeys. None has been pressed on a Samsung TV yet.
+Remote-control matrix (doc 02 §2.3): 23 of 24 key/context pairs now behave as on Android, in code
+and in the desktop journeys; the other is Back on the quick setup's first page, CHOOSE while START
+is missing (LIM-01). None has been pressed on a Samsung TV yet.
 
-Phase B evidence:
+Phase D evidence:
 
-- `npm test`: 192 unit tests.
-- `npm run journeys`: 38 checks over J-01, J-04..J-08, J-10, J-11, J-14 and the interim J-16
-  (viewer build, mock TV).
+- `npm test`: 273 unit tests.
+- `npm run journeys`: 121 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
+  phase D sections (viewer build, mock TV; doc 04 §4.2.1).
 - `npm run smoke`: the probe's own checks (developer build).
 
 Only a TV can show the following, and none of it is claimed yet: AVPlay, the real remote and which
