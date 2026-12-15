@@ -198,3 +198,22 @@ test('lenient numbers and ids', function () {
   assert.equal(x.flag('yes'), true);
   assert.equal(x.flag(0), false);
 });
+
+// ---- why a channel is refused ----
+
+test("a refusal is explained by the account's sign-in, as Android MotionTV explains it", function () {
+  function hint(body, status) { return x.refusalHint(x.readSignIn(status || 200, body, NOW)); }
+  assert.equal(hint('{"user_info":{"auth":0}}'), "The provider no longer accepts this account's user name and password.");
+  assert.match(hint(EXPIRED), /^The subscription ended on \d+ November 2023\. Renew it with the provider\.$/);
+  assert.equal(hint(ACTIVE.replace('"Active"', '"Banned"')), 'The provider has stopped this account (it says “Banned”). Contact the provider.');
+  assert.equal(hint(ACTIVE.replace('"active_cons":"1"', '"active_cons":"2"')),
+    'The provider reports all 2 screens the subscription allows in use. MotionTV keeps trying.');
+  assert.equal(hint(ACTIVE.replace('"max_connections":"2"', '"max_connections":"1"')),
+    'The subscription allows one screen at a time, and the provider reports it in use. MotionTV keeps trying.');
+  assert.equal(hint(ACTIVE),
+    'The subscription is active, with a screen free. This channel alone, an outdated address, a provider fault or this network (VPN, country) may be the cause.');
+  assert.equal(hint(ACTIVE.replace('"active_cons":"1",', '')),
+    'The subscription is active. Another device, this channel alone, an outdated address, a provider fault or this network (VPN, country) may be the cause.');
+  assert.equal(hint('{}', 500), null, 'a sign-in that says nothing more');
+  assert.equal(hint('not json'), null);
+});

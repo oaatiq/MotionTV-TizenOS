@@ -414,3 +414,54 @@ export function isFilmOrEpisode(url: string, username: string): boolean {
   }
   return false;
 }
+
+// ---- why a channel is refused (Android MotionTV ui/Accounts.kt, refusalHint) ----
+
+/**
+ * Why the provider refuses channels, from the account's sign-in done just after the refusal, for the
+ * screen in place of its guess; null when the sign-in says nothing more (no answer, no account).
+ *
+ * A provider's answer to a channel (403, mostly) is the same for an ended subscription, every screen in
+ * use and a network it does not serve; the sign-in tells them apart. A sign-in that works rules out a
+ * subscription that has ended, been stopped or lost its password, and, when the provider counts the
+ * screens in use, one with none free. It proves nothing else, so the rest is said only as what may be
+ * the cause, none put first.
+ */
+export function refusalHint(signIn: SignIn): string | null {
+  if (signIn.kind === 'refused') {
+    var problem = signIn.problem;
+    if (problem.kind === 'wrong-login') return "The provider no longer accepts this account's user name and password.";
+    if (problem.kind === 'ended') {
+      return problem.endedAtMs !== null
+        ? 'The subscription ended on ' + longDate(problem.endedAtMs) + '. Renew it with the provider.'
+        : 'The subscription has ended. Renew it with the provider.';
+    }
+    if (problem.kind === 'stopped') return 'The provider has stopped this account (it says “' + problem.status + '”). Contact the provider.';
+    return null;
+  }
+  if (signIn.kind !== 'accepted') return null;
+  var account = signIn.account;
+  if (account.status.toLowerCase() !== 'active') {
+    return 'The provider says this account is “' + account.status + '”. Contact the provider.';
+  }
+  var max = account.maxConnections;
+  var active = account.activeConnections;
+  var others = 'this channel alone, an outdated address, a provider fault or this network (VPN, country)';
+  if (max !== null && active !== null && active >= max) {
+    return max === 1
+      ? 'The subscription allows one screen at a time, and the provider reports it in use. MotionTV keeps trying.'
+      : 'The provider reports all ' + max + ' screens the subscription allows in use. MotionTV keeps trying.';
+  }
+  if (max !== null && active !== null) {
+    return 'The subscription is active, with a screen free. ' + others.charAt(0).toUpperCase() + others.substring(1) + ' may be the cause.';
+  }
+  return 'The subscription is active. Another device, ' + others + ' may be the cause.';
+}
+
+var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "12 March 2027", in the TV's time zone. */
+function longDate(ms: number): string {
+  var d = new Date(ms);
+  return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+}

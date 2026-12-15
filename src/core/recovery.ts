@@ -57,56 +57,220 @@ export var NOTICEABLE_STALL_MS = 1000;
 export var SLOW_STALLS = 3;
 export var SLOW_WINDOW_MS = 120000;
 
-// ---- what went wrong ----
+// ---- what went wrong (FluxTV playback/ErrorMapper.kt) ----
 
-export type Problem = 'connection' | 'gone' | 'stream' | 'cannot-play' | 'player' | 'ended' | 'no-player';
+/**
+ * Why a channel does not play, as FluxTV's PlaybackProblem says it, so that the screen tells a TV with
+ * no network from a provider that refuses the channel, one that does not have it, one that is not
+ * sending it now, and a stream this TV cannot play. 'no-player' is this app's own: a device with no
+ * AVPlay. FluxTV's decoder and sound problems have no AVPlay code that names them, so they are not here.
+ */
+export type Problem =
+  | 'no-network' | 'connection' | 'refused' | 'gone' | 'unavailable' | 'cannot-play' | 'stream' | 'other' | 'no-player';
 
-/** What an AVPlay error code, or one of the app's own, says went wrong. */
-export function problemOf(code: string): Problem {
+/**
+ * [healing]: MotionTV goes on trying the channel by itself once the quick tries are used up.
+ * [notOn]: the provider has said the channel is not there for now, so waiting does not bring it: the
+ * screen says so without the moving dots, and OK offers a way to another channel.
+ */
+export interface ProblemText {
+  title: string;
+  hint: string;
+  healing: boolean;
+  notOn: boolean;
+}
+
+function problem(title: string, hint: string, healing: boolean, notOn: boolean): ProblemText {
+  return { title: title, hint: hint, healing: healing, notOn: notOn };
+}
+
+/** What the screen says about each problem, in FluxTV's words (ErrorMapper.PlaybackProblem). */
+export var PROBLEMS: { [p: string]: ProblemText } = {
+  'no-network': problem('No network connection.',
+    "Check this TV's internet connection. The channel comes back on its own when it returns.", true, false),
+  connection: problem('The connection to this channel keeps failing.',
+    "The provider's server is not answering, or the connection is too slow. MotionTV keeps trying.", true, false),
+  refused: problem('The provider refused this channel.',
+    'It did not say why: the subscription, this channel or this network may be the cause. MotionTV keeps trying.', true, false),
+  gone: problem('The provider does not have this channel.',
+    'It may have moved, or been removed from the playlist. MotionTV keeps checking.', true, true),
+  unavailable: problem('This channel is not on right now.',
+    'The provider is not sending it. MotionTV keeps checking, and shows it as soon as it is back.', true, true),
+  'cannot-play': problem("This TV can't play this channel.", 'It is protected, or in a format this TV cannot decode.', false, false),
+  stream: problem('This channel comes in, but does not play.',
+    "The provider's stream may have a fault, or this TV cannot play it. MotionTV keeps trying.", true, false),
+  other: problem('This channel stopped playing.', 'MotionTV keeps trying.', true, false),
+  'no-player': problem('This device has no TV player.', 'MotionTV plays channels only on a Samsung TV.', false, false)
+};
+
+/** Whether MotionTV tries a channel again by itself after [p] (FluxTV PlaybackProblem.healing). */
+export function heals(p: Problem): boolean {
+  return PROBLEMS[p].healing;
+}
+
+/** What the screen says while the channel is tried again (FluxTV ErrorMapper's messages). */
+export var CONNECTION_INTERRUPTED = 'Connection interrupted. Trying again…';
+export var CHANNEL_UNAVAILABLE = 'The channel is not coming through. Trying again…';
+export var CANNOT_PLAY = 'Unable to play this channel.';
+export var NO_NETWORK = 'No network connection.';
+/** While a channel is tried again for what is neither the connection's fault nor known to be the provider's. */
+export var NOT_PLAYING = 'The channel is not playing. Trying again…';
+
+/** Said of a refusal whose answer names the provider's screen (connection) limit. */
+export var SCREEN_LIMIT_HINT = "The provider says the subscription's screen limit is reached. MotionTV keeps trying.";
+
+/**
+ * HTTP answers with which a provider refuses this TV rather than the channel being missing: wrong or
+ * expired credentials (401, 402), a ban or too many TVs on one subscription (403, 429, and 458 and 509,
+ * which some IPTV panels send for "maximum connections reached").
+ */
+export var REFUSED_STATUSES = [401, 402, 403, 429, 458, 509];
+
+/** HTTP answers with which a provider says it does not have the channel (at this address). */
+export var GONE_STATUSES = [404, 410];
+
+/** The provider's answer itself names its screen limit: "Max connections reached", "Too many connections"… */
+export var SCREEN_LIMIT_WORDS = new RegExp(
+  'max(imum)?[ _-]*(connections?|streams?|screens?|devices?)|too many (connections|streams|screens|devices)|' +
+  'connections? limit|(connection|stream|screen|device)s? (limit )?(reached|exceeded)', 'i');
+
+/**
+ * What a provider answered one plain request for a channel's address (platform/streamAnswer.ts).
+ * AVPlay itself says PLAYER_ERROR_CONNECTION_FAILED alike for a 403, a 404, a 503, a server that is
+ * not there and a name that does not resolve (measured on the test TV), where Media3 gives FluxTV the
+ * status; the answer is how this app tells them apart.
+ *
+ * 'none': no answer at all (no server, a name that does not resolve, nothing in time); 'status': an
+ * HTTP status other than success; 'empty': success with nothing in it; 'page': success with a page or
+ * text that is no stream; 'stream': what a stream or playlist starts with.
+ */
+export interface Answer {
+  kind: 'none' | 'status' | 'empty' | 'page' | 'stream';
+  status: number;
+  /** The status line's words ("Forbidden", "Max Connections Reached"). */
+  reason: string;
+  /** The answer's first bytes, one character each (512 at most). */
+  start: string;
+}
+
+/** How much of an answer is read: enough to tell a stream from a page, and to read a refusal's words. */
+export var ANSWER_READ_CHARS = 512;
+
+/** Reads what came back: its [status] (0 for no answer), the status line's [reason], its first bytes [start]. */
+export function readAnswer(status: number, reason: string, start: string): Answer {
+  var text = (start || '').substring(0, ANSWER_READ_CHARS);
+  var a: Answer = { kind: 'none', status: status, reason: reason || '', start: text };
+  if (!status) return a;
+  if (status < 200 || status > 299) a.kind = 'status';
+  else {
+    var body = text.replace(/^(\uF7EF\uF7BB\uF7BF|\uFEFF|\u00EF\u00BB\u00BF)/, '').replace(/^\s+/, '');
+    a.kind = body.length === 0 ? 'empty' : looksLikeStream(body) ? 'stream' : 'page';
+  }
+  return a;
+}
+
+/**
+ * Whether [text] begins as a stream does: an HLS or DASH playlist, or binary data (a TS packet, an MP4
+ * box), which has control bytes that a page or a message never has.
+ */
+function looksLikeStream(text: string): boolean {
+  if (/^#EXTM3U/.test(text) || /^<\?xml/i.test(text) || /^<MPD/i.test(text)) return true;
+  for (var i = 0; i < Math.min(text.length, 188); i++) {
+    var b = text.charCodeAt(i) & 0xff;
+    if (b < 0x09 || (b > 0x0d && b < 0x20) || b === 0x7f) return true;
+  }
+  return false;
+}
+
+/** Why a channel failed, as the screen says it, and what it says meanwhile (FluxTV MappedError). */
+export interface Failure {
+  problem: Problem;
+  /** Said while the channel is tried again; null: the dots alone. */
+  message: string | null;
+  /** The provider answered with an HTTP status or an empty answer, which a few seconds seldom change. */
+  answered: boolean;
+  /** A refusal whose answer names the provider's screen limit. */
+  limit: boolean;
+}
+
+function failure(p: Problem, message: string | null, answered: boolean): Failure {
+  return { problem: p, message: message, answered: answered, limit: false };
+}
+
+/** AVPlay's codes, and the app's own, for what never got an answer from the server. */
+function connectionCode(code: string): boolean {
+  return code === 'PLAYER_ERROR_CONNECTION_FAILED' || code === 'START_TIMEOUT' || code === 'STALL_TIMEOUT' ||
+    code === 'STREAM_COMPLETED' || code === 'FROZEN';
+}
+
+/**
+ * Whether the provider's answer is worth asking after [code], on a channel that did not start: AVPlay
+ * could not open it, or no picture came. Not for an address AVPlay calls malformed, a protected
+ * stream, a device with no player, or what happens to a channel that played (its next try asks).
+ */
+export function asksProvider(code: string): boolean {
+  if (/DRM/.test(code)) return false;
+  return code !== 'AVPLAY_UNAVAILABLE' && code !== 'PLAYER_ERROR_INVALID_URI' && code !== 'STALL_TIMEOUT' &&
+    code !== 'FROZEN' && code !== 'STREAM_COMPLETED';
+}
+
+/**
+ * What a failure with AVPlay's [code] (or the app's own) is, given the provider's [answer] to the
+ * channel's address when it was asked, and whether the TV is [online] (FluxTV ErrorMapper.map).
+ */
+export function mapFailure(code: string, answer: Answer | null, online: boolean): Failure {
+  // Only what got no answer can be the missing network's doing: an answer proves the network works.
+  var noAnswer = !answer || answer.kind === 'none';
+  if (!online && noAnswer && connectionCode(code)) return failure('no-network', NO_NETWORK, false);
+  if (answer && answer.kind === 'status') {
+    var status = answer.status;
+    var p: Problem = REFUSED_STATUSES.indexOf(status) >= 0 ? 'refused' : GONE_STATUSES.indexOf(status) >= 0 ? 'gone' : 'unavailable';
+    var f = failure(p, CHANNEL_UNAVAILABLE, true);
+    f.limit = p === 'refused' && SCREEN_LIMIT_WORDS.test(answer.reason + '\n' + answer.start);
+    return f;
+  }
+  // An answer with nothing in it: an IPTV panel saying that a channel whose source is down is not on.
+  if (answer && answer.kind === 'empty') return failure('unavailable', CHANNEL_UNAVAILABLE, true);
+  // A page where the stream should be (FluxTV: a wrong content type, a playlist that does not read).
+  if (answer && answer.kind === 'page') return failure('unavailable', CHANNEL_UNAVAILABLE, false);
+  if (/DRM/.test(code)) return failure('cannot-play', CANNOT_PLAY, false);
   switch (code) {
     case 'PLAYER_ERROR_CONNECTION_FAILED':
     case 'START_TIMEOUT':
     case 'STALL_TIMEOUT':
+    case 'STREAM_COMPLETED':
+      return failure('connection', CONNECTION_INTERRUPTED, false);
     case 'FROZEN':
-      return 'connection';
+      // A hung picture is restarted with nothing to say, as FluxTV restarts a frozen one: the dots alone.
+      return failure('other', null, false);
     case 'PLAYER_ERROR_NO_SUCH_FILE':
     case 'PLAYER_ERROR_INVALID_URI':
-      return 'gone';
+      return failure('gone', CHANNEL_UNAVAILABLE, false);
     case 'PLAYER_ERROR_NOT_SUPPORTED_FILE':
     case 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT':
-      return 'stream';
-    case 'STREAM_COMPLETED':
-      return 'ended';
+      return failure('stream', NOT_PLAYING, false);
     case 'AVPLAY_UNAVAILABLE':
-      return 'no-player';
+      return failure('no-player', CANNOT_PLAY, false);
   }
-  // DRM and anything AVPlay adds later: retried like the player's own failures.
-  return /DRM/.test(code) ? 'cannot-play' : 'player';
+  // What AVPlay does not name: nothing says the provider is not sending the channel, so it is not said.
+  return failure('other', NOT_PLAYING, false);
 }
 
-/** What the screen says about each problem, in FluxTV's words (ErrorMapper.PlaybackProblem). */
-export var PROBLEM_TEXT: { [p: string]: { title: string; hint: string } } = {
-  connection: { title: 'The connection to this channel keeps failing.', hint: "The provider's server is not answering, or the connection is too slow. MotionTV keeps trying." },
-  gone: { title: 'The provider does not have this channel.', hint: 'It may have moved, or been removed from the playlist. MotionTV keeps checking.' },
-  stream: { title: 'This channel comes in, but does not play.', hint: "The provider's stream may have a fault, or this TV cannot play it. MotionTV keeps trying." },
-  'cannot-play': { title: "This TV can't play this channel.", hint: 'It is protected, or in a format this TV cannot decode.' },
-  player: { title: 'This channel stopped playing.', hint: 'MotionTV keeps trying.' },
-  ended: { title: 'This channel stopped playing.', hint: 'MotionTV keeps trying.' },
-  'no-player': { title: 'This device has no TV player.', hint: 'MotionTV plays channels only on a Samsung TV.' },
-  'no-network': { title: 'No network connection.', hint: "Check this TV's internet connection. The channel comes back on its own when it returns." }
-};
-
-/** Whether MotionTV tries a channel again by itself after [problem] (FluxTV PlaybackProblem.healing). */
-export function heals(problem: Problem): boolean {
-  return problem !== 'cannot-play' && problem !== 'no-player';
+/** The hint under [p]: for a refusal, the provider's screen limit when its answer named it, or what the account says. */
+export function hintFor(p: Problem, limit: boolean, accountHint: string | null): string {
+  if (p !== 'refused') return PROBLEMS[p].hint;
+  if (limit) return SCREEN_LIMIT_HINT;
+  return accountHint || PROBLEMS[p].hint;
 }
 
 // ---- the retries ----
 
 /**
  * Bounded exponential backoff (FluxTV RecoveryPolicy): six tries, after 1, 2, 4, 8, 15 and 15 s; two
- * for a channel the provider does not have, or whose stream comes but does not play, since the same
- * answer comes a few seconds later. The controller resets it once a channel has played steadily.
+ * for a channel the provider does not have, one it answered is not on now, or whose stream comes but
+ * does not play, since the same answer comes a few seconds later. A refusal keeps all six: another TV
+ * on the same subscription may only be letting go of its connection. The controller resets it once a
+ * channel has played steadily.
  *
  * One addition for a fleet: each wait is drawn between half and all of its value, so that a provider
  * outage that drops many TVs at once does not bring them all back at the same instant.
@@ -123,10 +287,10 @@ export class RecoveryPolicy {
     this.attempt = 0;
   }
 
-  /** Whether a quick retry is left for a channel that failed with [problem]. */
-  canRetry(problem: Problem): boolean {
-    if (!heals(problem)) return false;
-    var short = problem === 'gone' || problem === 'stream';
+  /** Whether a quick retry is left for a channel that failed with [p]; [answered]: the provider said so. */
+  canRetry(p: Problem, answered?: boolean): boolean {
+    if (!heals(p)) return false;
+    var short = p === 'gone' || p === 'stream' || (!!answered && p === 'unavailable');
     return this.attempt < (short ? MAX_ATTEMPTS_SHORT : MAX_ATTEMPTS);
   }
 

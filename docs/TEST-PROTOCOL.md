@@ -222,6 +222,22 @@ A tune that used it records `timing.preload` (how long it was held, and whether 
 switch times with the setting on and off on the same channels, and watch the playing channel's stalls
 while a preload loads.
 
+**Asking the provider why a channel did not start (added 2026-12-14).** The owner asked for Android
+MotionTV's error messages. They need the HTTP status, and AVPlay does not give it: it reports a 403,
+a 404, a 503, an absent server and an unknown name alike as `PLAYER_ERROR_CONNECTION_FAILED`. So
+after a channel fails to start, the app makes one plain request to the channel's address, only:
+
+- **Once the player has closed its own connection.** The provider never sees two from this TV.
+- **For at most 4 s, reading at most 512 bytes.** Then the request is aborted: a live stream is let go
+  at its first packet.
+- **Never** after a channel that played (its next try is asked instead), with no network, for a
+  protected stream, or for an address AVPlay calls malformed.
+
+Each one records `provider-answer`: the kind of answer (none, status, empty, page, stream), the
+status and the status line's words. It records neither the address nor what the provider sent.
+After a refusal, an Xtream account is signed in to again, at most once every 30 min, to say why
+(Android MotionTV does the same by reloading its playlist).
+
 ## 8. Gate G1 decision
 
 Fill in one row per test ID and per TV, using the provider cases. The lab cases explain them.

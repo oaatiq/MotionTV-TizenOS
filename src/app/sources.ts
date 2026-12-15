@@ -14,7 +14,7 @@ import { parseM3uSliced, M3uEntry } from '../core/m3u';
 import { safeTarget } from '../core/redact';
 import { fingerprint } from '../core/recovery';
 import {
-  XtreamLogin, apiUrl, linkOf, readSignIn, readLiveChannels, streamExtension, describeProblem,
+  XtreamLogin, apiUrl, linkOf, readSignIn, readLiveChannels, streamExtension, describeProblem, refusalHint,
   describeAccount, isFilmOrEpisode, serverLabel
 } from '../core/xtream';
 import { request, HttpResult } from '../platform/http';
@@ -126,6 +126,36 @@ function keepScreens(max: number | null, active: number | null): void {
     screens[key] = { max: max, active: active };
     window.localStorage.setItem(SCREENS_KEY, JSON.stringify(screens));
   } catch (e) { /* unknown: no second connection */ }
+}
+
+/** How often a refusal has the account's sign-in done again (Android MotionTV PLAYLIST_RELOAD_MIN_GAP_MS). */
+var REFUSAL_CHECK_GAP_MS = 30 * 60 * 1000;
+var lastRefusalCheck: { source: string; at: number; hint: string | null } | null = null;
+
+/**
+ * Why the provider refuses channels, by the account's sign-in done again now (Android MotionTV signs in
+ * again by reloading the playlist): at most once every 30 min, the last answer standing meanwhile. Null
+ * for an M3U link, which has no account to ask, and when the sign-in says nothing more.
+ */
+export function explainRefusal(done: (hint: string | null) => void): void {
+  var login = xtreamLogin() || accountInLink();
+  var source = sourceKey();
+  if (!login || !source) { done(null); return; }
+  var t = now();
+  var last = lastRefusalCheck;
+  if (last && last.source === source && t - last.at < REFUSAL_CHECK_GAP_MS) { done(last.hint); return; }
+  var check = { source: source, at: t, hint: null as string | null };
+  lastRefusalCheck = check;
+  request('xhr', { url: apiUrl(login), timeoutMs: 15000 }).then(function (r) {
+    var signIn = r.status ? readSignIn(r.status, r.body || '', Date.now()) : null;
+    check.hint = signIn ? refusalHint(signIn) : null;
+    if (signIn && signIn.kind === 'accepted') keepScreens(signIn.account.maxConnections, signIn.account.activeConnections);
+    records.info('Account signed in to again after a refusal', {
+      server: serverLabel(login as XtreamLogin), answer: signIn ? signIn.kind : r.error || 'no answer',
+      account: signIn && signIn.kind === 'accepted' ? describeAccount(signIn.account) : undefined
+    });
+    done(check.hint);
+  });
 }
 
 /** Downloads and reads the provider's channels now. Never fails: a failure is a result that says why. */

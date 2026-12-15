@@ -15,7 +15,9 @@ import { StepRun, HeldZapPace, stepFrom, QUICK_STEP_MS, HELD_STEP_WAIT_MS } from
 import { loginFromParts, serverLabel } from '../core/xtream';
 import { redact, safeTarget } from '../core/redact';
 import { Channel, LoadResult, loadForWatch, secondConnectionAllowed } from './sources';
-import { Playback } from './playback';
+import { Playback, PlaybackView } from './playback';
+import { problemIcon } from './icons';
+import { otherVersion, Versioned } from '../core/channelVersions';
 import { bufferPlan } from '../core/buffering';
 import { settings, update, labBase, xtreamLogin, accountInLink } from './settings';
 import { catalogue, runCase, exportToLab, CaseDef, RunContext } from './nettests';
@@ -87,19 +89,27 @@ function afterPaint(fn: () => void): void {
 
 var busyEl: HTMLElement | null = null;
 var busyClass = '';
+var busyIcon = '';
 
 /**
- * The waiting dots in the middle of the screen, with [text] beside them when there is something to say
- * (FluxTV's WaitingDots on its notice card). They live outside the page that every refresh redraws, so
- * that their animation runs on undisturbed.
+ * The waiting dots in the middle of the screen, with [text] beside them when there is something to say,
+ * and before them the reason's [icon] while a channel is tried again (FluxTV's notice card: ProblemIcon,
+ * WaitingDots, message). They live outside the page that every refresh redraws, so that their animation
+ * runs on undisturbed.
  */
-export function setBusy(on: boolean, text: string): void {
+export function setBusy(on: boolean, text: string, icon?: string): void {
   if (!busyEl) busyEl = document.getElementById('busy');
   if (!busyEl) return;
-  var cls = on ? (text ? 'on with-text' : 'on') : '';
+  var shownIcon = on && icon ? icon : '';
+  var cls = on ? 'on' + (text ? ' with-text' : '') + (shownIcon ? ' with-icon' : '') : '';
   if (on && text) {
     var label = busyEl.querySelector('.busy-text');
     if (label && label.textContent !== text) label.textContent = text;
+  }
+  if (shownIcon && shownIcon !== busyIcon) {
+    var holder = busyEl.querySelector('.busy-icon');
+    if (holder) holder.innerHTML = shownIcon;
+    busyIcon = shownIcon;
   }
   if (cls !== busyClass) {
     busyEl.className = cls;
@@ -727,6 +737,21 @@ function windowTop(focus: number, count: number): number {
   return Math.max(0, Math.min(focus - 3, count - LIST_ROWS));
 }
 
+/** A remote key and what it does, as Android MotionTV's KeyHint: "OK  Try again", "▲ ▼  Change channel". */
+function keyHint(key: string, label: string): string {
+  return '<span class="rc-keyhint"><span class="rc-key">' + esc(key) + '</span>' + esc(label) + '</span>';
+}
+
+/** Channel logos that would not load: left out from then on, so no empty frame shows. */
+var failedLogos: string[] = [];
+
+/** Where OK goes from a channel that is not on (Android MotionTV NotOnWayOut). */
+interface WayOut {
+  /** "Watch" for another version of the channel, "Back to" for the one watched before. */
+  verb: string;
+  index: number;
+}
+
 export class WatchScreen implements Screen {
   /** See-through to the video only when there are channels; a message alone gets the dark page. */
   get transparent(): boolean { return this.channels.length > 0; }
@@ -755,6 +780,14 @@ export class WatchScreen implements Screen {
   private pendingPlay: Channel | null = null;
   /** Counts provider changes, so that a list fetched for the previous provider is never applied. */
   private generation = 0;
+  /** The channel last handed to the player, and the one before it: the way back from a channel not on. */
+  private playedIndex = -1;
+  private previousIndex = -1;
+  /** Channels found not on a moment ago (keys), never offered as a way out; one that plays leaves it. */
+  private notOn: string[] = [];
+  private versions: Versioned[] | null = null;
+  private wayOutKey = '';
+  private wayOutFound: WayOut | null = null;
 
   constructor(private back: () => void, private openSetup: () => void) {}
 
@@ -766,6 +799,16 @@ export class WatchScreen implements Screen {
     this.channels = [];
     this.currentIndex = -1;
     this.categories = [];
+    this.forgetChannels();
+  }
+
+  /** What was worked out from the channel list, for a list that changed. */
+  private forgetChannels(): void {
+    this.playedIndex = this.previousIndex = -1;
+    this.notOn = [];
+    this.versions = null;
+    this.wayOutKey = '';
+    this.wayOutFound = null;
   }
 
   enter(): void {
@@ -842,6 +885,7 @@ export class WatchScreen implements Screen {
     var on = this.channels[this.currentIndex];
     var onKey = on ? on.key : null;
     this.channels = fresh.channels;
+    this.forgetChannels();
     this.categories = [];
     this.buildCategories();
     this.currentIndex = -1;
@@ -881,6 +925,8 @@ export class WatchScreen implements Screen {
       // Left meanwhile, or the app hidden (a quick run's last step can fall due then): nothing plays,
       // and coming back plays the channel shown.
       if (current !== self || document.hidden) return;
+      if (self.playedIndex !== index && self.playedIndex >= 0) self.previousIndex = self.playedIndex;
+      self.playedIndex = index;
       deps.playback.play(channel, selectedAt, reason, null, next);
     });
     clearTimeout(this.saveTimer);
@@ -928,7 +974,13 @@ export class WatchScreen implements Screen {
     if (held >= HOLD_FOR_SETUP_MS) { this.openSetup(); return; }
     var view = deps.playback.view();
     if (!this.channels.length) { this.openSetup(); return; }
-    if (view.status === 'failed' && this.currentIndex >= 0) { this.tune(this.currentIndex, t, 'retry'); return; }
+    if (view.status === 'failed' && this.currentIndex >= 0) {
+      // A channel not on: OK goes to its way out, when it has one; otherwise it tries again at once.
+      var way = view.problem && view.problem.notOn ? this.wayOut() : null;
+      if (way) this.tune(way.index, t, 'way-out');
+      else this.tune(this.currentIndex, t, 'retry');
+      return;
+    }
     this.openList();
   }
 
@@ -1083,14 +1135,10 @@ export class WatchScreen implements Screen {
     }
     var mine = view.channel === shownChannel && this.pendingPlay === null;
     var problem = mine && view.status === 'failed' ? view.problem : null;
-    if (problem && !this.listOpen) {
-      // FluxTV's notice card: what is wrong, and that MotionTV keeps at it (the dots) when it does.
-      html += '<div class="problem">' + (problem.healing ? '<div class="dots"><i></i><i></i><i></i></div>' : '') +
-        '<div class="what"><div class="title">' + esc(problem.title) + '</div><div class="hint">' + esc(problem.hint) + '</div>' +
-        '<div class="keys">OK: try again · ▲ ▼: another channel</div></div></div>';
-    }
-    if (view.notice && !this.listOpen) html += '<div class="corner-notice">' + esc(view.notice) + '</div>';
-    if (shownChannel && !this.listOpen && (now() < this.bannerUntil || problem)) {
+    if (problem && shownChannel && !this.listOpen) html += this.reconnecting(shownChannel, problem);
+    // Not twice: a retry and the reconnecting screen show the connection's reason themselves.
+    if (view.notice && !this.listOpen && !problem && !view.retry) html += '<div class="corner-notice">' + esc(view.notice) + '</div>';
+    if (shownChannel && !this.listOpen && now() < this.bannerUntil && !problem) {
       var status = mine && (view.status === 'playing' || view.status === 'stalled') ? view.message : '';
       html += '<div class="banner"><span class="num">' + shownChannel.number + '</span><div class="what"><div class="name">' + esc(shownChannel.name) + '</div>' +
         '<div class="group">' + esc(shownChannel.group || '') + '</div>' + (status ? '<div class="status">' + esc(status) + '</div>' : '') + '</div></div>';
@@ -1098,12 +1146,103 @@ export class WatchScreen implements Screen {
     return html;
   }
 
-  /** The waiting dots: while a channel starts or is tried again, and for a stall past its grace. */
+  /**
+   * Android MotionTV's reconnecting screen, for a channel that could not be brought back: the channel as
+   * the viewer knows it (logo, number, name), then the slow dots and "Reconnecting…" while MotionTV
+   * brings it back by itself, or, for a channel the provider says is not on or this TV cannot play, the
+   * reason's icon and title, still, with what the remote can do. Why, in small print at the bottom.
+   */
+  private reconnecting(channel: Channel, problem: NonNullable<PlaybackView['problem']>): string {
+    var waiting = problem.healing && !problem.notOn;
+    var icon = problemIcon(problem.kind);
+    var logo = channel.entry.logo;
+    var html = '<div class="rc-screen"><div class="rc-middle">';
+    if (logo && failedLogos.indexOf(logo) < 0) html += '<img class="rc-logo" src="' + esc(logo) + '">';
+    html += '<div class="rc-mark"><span class="rc-num">' + channel.number + '</span><span class="rc-name">' + esc(channel.name) + '</span></div>';
+    if (waiting) html += '<div class="dots rc-dots"><i></i><i></i><i></i></div><div class="rc-word">Reconnecting…</div>';
+    else html += '<div class="rc-icon">' + icon + '</div><div class="rc-word">' + esc(problem.title) + '</div>';
+    var keys = '';
+    if (problem.notOn) {
+      var way = this.wayOut();
+      var to = way ? this.channels[way.index] : null;
+      keys = keyHint('OK', way && to ? way.verb + ' ' + to.number + ' · ' + to.name : 'Try again') + keyHint('▲ ▼', 'Change channel');
+    } else if (!problem.healing) {
+      keys = keyHint('▲ ▼', 'Change channel');
+    }
+    if (keys) html += '<div class="rc-keys">' + keys + '</div>';
+    // An icon with the title in the middle has said the title already.
+    var reason = waiting ? problem.title + ' ' + problem.hint : problem.hint;
+    html += '</div><div class="rc-reason"><div class="rc-reason-row"><span class="rc-small-icon">' + icon + '</span>' +
+      '<span class="rc-reason-text">' + esc(reason) + '</span></div></div></div>';
+    return html;
+  }
+
+  /**
+   * Where OK goes from the channel on, which is not on: another version of it ("ARRABIAA HD" for
+   * "ARRABIAA FHD"), which a provider often still sends when one version is down, or else the channel
+   * watched before; neither when it too was found not on a moment ago (Android MotionTV NotOnWayOut).
+   */
+  private wayOut(): WayOut | null {
+    var channel = this.channels[this.currentIndex];
+    if (!channel) return null;
+    var key = this.currentIndex + ':' + this.previousIndex + ':' + this.notOn.join(',');
+    if (key === this.wayOutKey) return this.wayOutFound;
+    if (!this.versions) {
+      this.versions = this.channels.map(function (c) {
+        return { number: c.number, name: c.name, group: c.group, key: c.key, url: c.entry.url };
+      });
+    }
+    var found: WayOut | null = null;
+    var other = otherVersion(this.versions[this.currentIndex], this.versions, this.notOn);
+    if (other) found = { verb: 'Watch', index: this.versions.indexOf(other) };
+    else {
+      var back = this.channels[this.previousIndex];
+      if (back && this.previousIndex !== this.currentIndex && this.notOn.indexOf(back.key) < 0) found = { verb: 'Back to', index: this.previousIndex };
+    }
+    this.wayOutKey = key;
+    this.wayOutFound = found;
+    return found;
+  }
+
+  /** The waiting dots, with the reason and FluxTV's words while a channel is tried again; what the screen learnt. */
   after(): void {
     var view = deps.playback.view();
     var starting = this.pendingPlay !== null;
     var on = this.channels.length > 0 && !this.listOpen && (starting || view.busy);
-    setBusy(on, on && !starting ? view.busyText : '');
+    var retry = on && !starting ? view.retry : null;
+    setBusy(on, retry ? retry.message : on && !starting ? view.busyText : '', retry ? problemIcon(retry.problem) : '');
+    this.noteNotOn(view);
+    this.watchLogos();
+  }
+
+  /** Keeps the channels found not on a moment ago: one shown so is added, one that plays leaves the list. */
+  private noteNotOn(view: PlaybackView): void {
+    var channel = view.channel;
+    if (!channel) return;
+    var at = this.notOn.indexOf(channel.key);
+    if (view.status === 'failed' && view.problem && view.problem.notOn && at < 0) {
+      this.notOn.push(channel.key);
+      if (this.notOn.length > 50) this.notOn.shift();
+    } else if (view.status === 'playing' && at >= 0) {
+      this.notOn.splice(at, 1);
+    }
+  }
+
+  /** A logo that does not load is taken away, and left out from then on. */
+  private watchLogos(): void {
+    var logos = root.querySelectorAll('img.rc-logo');
+    for (var i = 0; i < logos.length; i++) {
+      var img = logos[i] as HTMLImageElement;
+      var drop = function (el: HTMLImageElement) {
+        return function () {
+          var src = el.getAttribute('src') || '';
+          if (failedLogos.indexOf(src) < 0) failedLogos.push(src);
+          if (el.parentNode) el.parentNode.removeChild(el);
+        };
+      }(img);
+      if (img.complete && img.naturalWidth === 0) drop();
+      else img.onerror = drop;
+    }
   }
 }
 

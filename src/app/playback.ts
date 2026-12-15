@@ -2,8 +2,12 @@
 // recover, and inform only once recovery is used up. The rules and their values are in core/recovery.ts:
 //
 //   - a channel that fails, to start or later, is tried again after 1, 2, 4, 8, 15 and 15 s (jittered);
-//     only twice when the provider does not have it or its stream does not play; the count starts over
-//     once the channel has played 20 s without a stall;
+//     only twice when the provider does not have it, answered that it is not on, or its stream does not
+//     play; the count starts over once the channel has played 20 s without a stall;
+//   - why, as FluxTV sorts it (core/recovery.ts, mapFailure): a channel that did not start has its
+//     address asked once more by a plain request, after the player let it go, since AVPlay reports a
+//     refusal, a missing channel and a server that is not there alike (platform/streamAnswer.ts); while
+//     it is tried again the screen says so, with the reason's icon, in FluxTV's words;
 //   - a start with no picture after 15 s is started again; buffering after the picture came gets 8 s,
 //     and more while the buffer fills (up to 30 s); a play time that stops moving for 8 s is a hung player;
 //   - a live stream that ends after 10 s of play is connected again at once;
@@ -35,9 +39,10 @@ import { safeTarget } from '../core/redact';
 import { bufferPlan } from '../core/buffering';
 import {
   START_TIMEOUT_MS, TEST_START_LIMIT_MS, STABLE_PLAYBACK_MS, ENDED_AFTER_PLAY_MS, HEAL_ROUND_MS,
-  NETWORK_LOSS_GRACE_MS, BUSY_GRACE_MS, PROBLEM_TEXT, Problem, RecoveryPolicy, SlowConnection,
-  heals, problemOf, watchVerdict
+  NETWORK_LOSS_GRACE_MS, BUSY_GRACE_MS, PROBLEMS, Problem, Answer, Failure, RecoveryPolicy, SlowConnection,
+  heals, mapFailure, asksProvider, hintFor, watchVerdict
 } from '../core/recovery';
+import { askStream } from '../platform/streamAnswer';
 import { Channel } from './sources';
 import { settings } from './settings';
 import * as records from './records';
@@ -65,8 +70,13 @@ export interface PlaybackView {
   busy: boolean;
   /** Said beside the dots: "Reconnecting…" while a channel that had played is brought back, else ''. */
   busyText: string;
-  /** Shown once the tries are used up: what is wrong, and what MotionTV does about it. */
-  problem: { title: string; hint: string; healing: boolean } | null;
+  /**
+   * Shown once the tries are used up: what is wrong, and what MotionTV does about it (FluxTV's
+   * reconnecting screen). [healing]: tried again by itself; [notOn]: the provider says it is not on.
+   */
+  problem: { kind: Problem; title: string; hint: string; healing: boolean; notOn: boolean } | null;
+  /** While the channel is tried again: why, for its icon, and what is said (FluxTV StreamNotice.Retrying). */
+  retry: { problem: Problem; message: string } | null;
   /** The corner notice: "No network connection", "Slow connection", or ''. */
   notice: string;
   /** For the banner: the codecs and the start time, once the channel plays (the probe's measurement). */
@@ -131,11 +141,28 @@ function streamType(address: string): string {
   return 'UNKNOWN';
 }
 
+/**
+ * What the controller asks of the world beyond the player, given in tests: [ask], the provider's answer
+ * to a channel's address; [explainRefusal], what the account's sign-in says of a refusal.
+ */
+export interface Helpers {
+  ask?: (url: string, done: (answer: Answer) => void) => void;
+  explainRefusal?: (done: (hint: string | null) => void) => void;
+}
+
 export class Playback {
   private tune: Tune | null = null;
   private status: Status = 'idle';
   private message = '';
-  private problem: Problem | 'no-network' | null = null;
+  private problem: Problem | null = null;
+  /** Said while the channel is tried again; null: the dots alone. */
+  private retry: { problem: Problem; message: string } | null = null;
+  /** The provider's refusal named its screen limit. */
+  private limitReported = false;
+  /** What the account's sign-in says of a refusal; it stands until a channel plays. */
+  private accountHint: string | null = null;
+  private ask: (url: string, done: (answer: Answer) => void) => void;
+  private explainRefusal: (done: (hint: string | null) => void) => void;
   /** The channel had a picture and lost it: its tries say "Reconnecting…". */
   private lostPicture = false;
   private policy = new RecoveryPolicy();
@@ -160,8 +187,10 @@ export class Playback {
    * provider that allows a second connection.
    */
   constructor(private player: AvPlayer, private onChange: () => void, screensaver: (on: boolean) => void,
-    private allowPreload: () => boolean = function () { return false; }) {
+    private allowPreload: () => boolean = function () { return false; }, helpers?: Helpers) {
     this.screensaver = screensaver;
+    this.ask = helpers && helpers.ask ? helpers.ask : function (url, done) { askStream(url, done); };
+    this.explainRefusal = helpers && helpers.explainRefusal ? helpers.explainRefusal : function (done) { done(null); };
   }
 
   view(): PlaybackView {
@@ -169,14 +198,16 @@ export class Playback {
     var tune = this.tune;
     var longStall = this.status === 'stalled' && !!tune && !!tune.stall && t - tune.stall.since >= BUSY_GRACE_MS;
     var busy = this.status === 'connecting' || longStall;
-    var text = this.problem ? PROBLEM_TEXT[this.problem] : null;
+    var p = this.problem;
+    var text = p ? PROBLEMS[p] : null;
     this.shownNotice = this.notice(t);
     return {
       channel: tune ? tune.channel : null,
       status: this.status,
       busy: busy,
       busyText: this.status === 'connecting' && this.lostPicture ? 'Reconnecting…' : '',
-      problem: text ? { title: text.title, hint: text.hint, healing: this.problem === 'no-network' || heals(this.problem as Problem) } : null,
+      problem: p && text ? { kind: p, title: text.title, hint: hintFor(p, this.limitReported, this.accountHint), healing: text.healing, notOn: text.notOn } : null,
+      retry: this.status === 'connecting' ? this.retry : null,
       notice: this.shownNotice,
       message: this.message,
       errorCode: tune ? tune.errorCode : null
@@ -211,6 +242,8 @@ export class Playback {
       this.policy.reset();
       this.slow.reset();
       this.lostPicture = false;
+      this.retry = null;
+      this.limitReported = false;
     }
     // A try made once the tries were used up runs under the problem shown, until the picture comes.
     var healing = reason === 'auto-heal';
@@ -256,6 +289,9 @@ export class Playback {
     this.slow.reset();
     this.lostPicture = false;
     this.problem = null;
+    this.retry = null;
+    this.limitReported = false;
+    this.accountHint = null;
     this.waitingForNetwork = false;
     this.status = 'idle';
     this.message = '';
@@ -396,6 +432,9 @@ export class Playback {
       tune.steadySince = s.at;
       this.status = 'playing';
       this.problem = null;
+      this.retry = null;
+      this.limitReported = false;
+      this.accountHint = null;
       this.lostPicture = false;
       this.screensaver(false);
       this.onChange();
@@ -470,56 +509,109 @@ export class Playback {
       tune.rebufferMs += t - tune.stall.since;
       tune.stall = null;
     }
-    var problem = problemOf(code);
     var hadPicture = tune.firstPlaytimeAt !== null;
     if (hadPicture) this.lostPicture = true;
-    records.error('Playback failed on ' + tune.channel.name, { code: code, problem: problem, detail: detail, target: safeTarget(tune.address) });
+    records.error('Playback failed on ' + tune.channel.name, { code: code, detail: detail, target: safeTarget(tune.address) });
     if (!tune.recorded) this.record(tune, 'failed', 'FAIL', code);
     else records.addRaw({ kind: 'playback-error', at: wallTime(), channel: tune.channel.name, code: code, detail: detail, afterMs: Math.round(t - tune.tuneAt) });
-    this.release(tune);
-
-    if (tune.testId) {
-      this.show('failed', problem);
+    if (hadPicture || !this.online || !asksProvider(code)) {
+      this.release(tune);
+      this.decide(tune, code, null, t);
       return;
     }
-    if (!this.online) {
+    // Why it did not start: the provider's own answer, asked once the player has let the channel go,
+    // so that the provider never sees two connections from this TV. The dots stay meanwhile.
+    var self = this;
+    setTimeout(function () {
+      if (self.tune !== tune) return;
+      self.player.stop();
+      self.ask(tune.address, function (answer) {
+        if (self.tune !== tune) return;
+        records.addRaw({
+          kind: 'provider-answer', at: wallTime(), channel: tune.channel.name, code: code,
+          answer: answer.kind, status: answer.status || null, reason: answer.reason || null
+        });
+        self.decide(tune, code, answer, t);
+      });
+    }, 0);
+  }
+
+  /** What follows a failure at [failedAt], once its cause is known: a try, a wait for the network, or the problem shown. */
+  private decide(tune: Tune, code: string, answer: Answer | null, failedAt: number): void {
+    var f = mapFailure(code, answer, this.online);
+    var hadPicture = tune.firstPlaytimeAt !== null;
+    this.limitReported = f.problem === 'refused' && f.limit;
+    records.warn('Why ' + tune.channel.name + ' failed: ' + f.problem, {
+      code: code, answer: answer ? answer.kind + (answer.status ? ' ' + answer.status : '') : 'not asked',
+      screenLimit: this.limitReported || undefined
+    });
+    if (f.problem === 'refused') this.askAccount(tune);
+    if (tune.testId) {
+      this.show('failed', f.problem);
+      return;
+    }
+    if (f.problem === 'no-network') {
       // Its tries are kept for when the network is back.
       this.waitingForNetwork = true;
+      this.retry = null;
       records.warn('Lost while the TV has no network: waiting for it', { channel: tune.channel.name, code: code });
       this.show('failed', 'no-network');
       return;
     }
-    if (problem === 'ended' && hadPicture && t - (tune.firstPlaytimeAt as number) >= ENDED_AFTER_PLAY_MS && this.policy.canRetry(problem)) {
+    if (code === 'STREAM_COMPLETED' && hadPicture && failedAt - (tune.firstPlaytimeAt as number) >= ENDED_AFTER_PLAY_MS &&
+      this.policy.canRetry(f.problem, f.answered)) {
       this.policy.countImmediate();
-      this.retryIn(tune, 0, code);
+      this.retryIn(tune, 0, code, f);
       return;
     }
-    if (this.policy.canRetry(problem)) {
-      this.retryIn(tune, this.policy.nextDelayMs(Math.random()), code);
+    if (this.policy.canRetry(f.problem, f.answered)) {
+      this.retryIn(tune, this.policy.nextDelayMs(Math.random()), code, f);
       return;
     }
-    records.error('Tries used up on ' + tune.channel.name, { code: code, problem: problem, tries: this.policy.attempt });
-    if (heals(problem)) {
+    this.retry = null;
+    if (heals(f.problem)) {
+      records.error('Tries used up on ' + tune.channel.name, { code: code, problem: f.problem, tries: this.policy.attempt });
       var self = this;
       this.healTimer = setTimeout(function () {
         self.healTimer = null;
         if (self.tune === tune) self.play(tune.channel, now(), 'auto-heal', null);
       }, HEAL_ROUND_MS);
+    } else {
+      records.error('Not tried again: ' + tune.channel.name, { code: code, problem: f.problem });
     }
-    this.show('failed', problem);
+    this.show('failed', f.problem);
   }
 
-  private show(status: Status, problem: Problem | 'no-network' | null): void {
+  /** A refusal: what the account's sign-in says of it, once it is known, goes under the problem. */
+  private askAccount(tune: Tune): void {
+    var self = this;
+    this.explainRefusal(function (hint) {
+      if (self.tune !== tune && (!self.tune || self.tune.channel !== tune.channel)) return;
+      if (hint === self.accountHint) return;
+      self.accountHint = hint;
+      self.onChange();
+    });
+  }
+
+  private show(status: Status, problem: Problem | null): void {
     this.status = status;
     this.problem = problem;
     if (status === 'failed') this.screensaver(true);
     this.onChange();
   }
 
-  /** Tries [tune]'s channel again after [delay]; the waiting dots stay meanwhile. */
-  private retryIn(tune: Tune, delay: number, why: string): void {
+  /**
+   * Tries [tune]'s channel again after [delay], after failure [f]. The screen says why meanwhile, and
+   * through the try, until the picture comes: the reason's icon, the dots and FluxTV's words. A provider's
+   * answer that the channel is not on gets its few quick tries with the dots alone, or with what is said
+   * already: what follows is the screen saying it is not on, and a message between would change again
+   * a moment later (FluxPlayerController.scheduleRetry).
+   */
+  private retryIn(tune: Tune, delay: number, why: string, f: Failure): void {
     var self = this;
-    records.warn('Trying ' + tune.channel.name + ' again', { attempt: this.policy.attempt, inMs: delay, after: why });
+    var quiet = f.answered && PROBLEMS[f.problem].notOn && this.retry === null;
+    this.retry = f.message !== null && !quiet ? { problem: f.problem, message: f.message } : null;
+    records.warn('Trying ' + tune.channel.name + ' again', { attempt: this.policy.attempt, inMs: delay, after: why, problem: f.problem });
     this.retryTimer = setTimeout(function () {
       self.retryTimer = null;
       if (self.tune === tune) self.play(tune.channel, now(), 'auto-retry', null);

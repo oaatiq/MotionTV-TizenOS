@@ -12,6 +12,7 @@ var advance = page.advance;
 page.fake(true);
 var records = require('../build/app/records');
 var Playback = require('../build/app/playback').Playback;
+var recovery = require('../build/core/recovery');
 page.fake(false);
 
 // ---- a stand-in for AVPlay ----
@@ -38,14 +39,34 @@ var CHANNEL = {
   }
 };
 
-function setup(allowPreload) {
+/**
+ * [allowPreload]: whether the next channel may be loaded in advance. [answer]: what the provider answers
+ * a channel's address, as [status, reason, start] (none by default); [hint]: what the account's sign-in
+ * says of a refusal.
+ */
+function setup(allowPreload, answer, hint) {
   page.reset();
   var player = new FakePlayer();
   var changes = { n: 0 };
   var saver = [];
+  var asked = [];
+  var accountAsked = { n: 0 };
   var playback = new Playback(player, function () { changes.n++; }, function (on) { saver.push(on); },
-    function () { return allowPreload !== false; });
-  return { player: player, playback: playback, changes: changes, saver: saver };
+    function () { return allowPreload !== false; }, {
+      ask: function (url, done) {
+        asked.push({ url: url, stopsBefore: player.stops, at: clock.t });
+        var a = answer || [0, '', ''];
+        done(recovery.readAnswer(a[0], a[1], a[2]));
+      },
+      explainRefusal: function (done) { accountAsked.n++; done(hint === undefined ? null : hint); }
+    });
+  return { player: player, playback: playback, changes: changes, saver: saver, asked: asked, accountAsked: accountAsked };
+}
+
+/** AVPlay could not open the latest tune; the provider's answer, if asked, comes on the next turn. */
+function cannotOpen(player, code) {
+  say(player, 'error', { stage: 'prepare', code: code || 'PLAYER_ERROR_CONNECTION_FAILED', detail: 'x' });
+  advance(0);
 }
 
 /** AVPlay says [name] about its latest tune. */
@@ -92,7 +113,7 @@ test('a channel that will not start is tried after 1, 2, 4, 8, 15 and 15 s, with
       assert.equal(s.playback.view().problem, null, 'no problem shown while tries are left');
     }
     assert.deepEqual(gaps, [1000, 2000, 4000, 8000, 15000, 15000]);
-    say(s.player, 'error', { stage: 'prepare', code: 'PLAYER_ERROR_CONNECTION_FAILED', detail: 'x' });
+    cannotOpen(s.player);
     var view = s.playback.view();
     assert.equal(view.status, 'failed');
     assert.equal(view.busy, false);
@@ -120,7 +141,7 @@ test('a channel the provider does not have gets two tries, then says so', functi
     advance(1000);
     say(s.player, 'error', { stage: 'prepare', code: 'PLAYER_ERROR_NO_SUCH_FILE', detail: '404' });
     advance(2000);
-    say(s.player, 'error', { stage: 'prepare', code: 'PLAYER_ERROR_NO_SUCH_FILE', detail: '404' });
+    cannotOpen(s.player, 'PLAYER_ERROR_NO_SUCH_FILE');
     assert.equal(s.player.tunes.length, 3);
     assert.equal(s.playback.view().problem.title, 'The provider does not have this channel.');
   } finally { done(); }
@@ -379,5 +400,195 @@ test('a change to a channel loaded in advance is recorded as such', function () 
     var last = records.allResults().filter(function (r) { return r.kind === 'tune'; }).pop();
     assert.deepEqual(last.timing.preload, { heldMs: 5200, prepared: true });
     assert.equal(last.channelSwitchMs, 500);
+  } finally { done(); }
+});
+
+// ---- why, as FluxTV says it ----
+
+test('while a channel that will not connect is tried again, the screen says so with its reason, until it plays', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    assert.equal(s.playback.view().retry, null, 'nothing to say while it starts');
+    cannotOpen(s.player);
+    var view = s.playback.view();
+    assert.equal(view.status, 'connecting');
+    assert.equal(view.busy, true);
+    assert.deepEqual(view.retry, { problem: 'connection', message: 'Connection interrupted. Trying again…' });
+    advance(1000);
+    assert.equal(s.player.tunes.length, 2);
+    assert.deepEqual(s.playback.view().retry, { problem: 'connection', message: 'Connection interrupted. Trying again…' },
+      'said through the try, as on Android');
+    plays(s.player, 1000);
+    assert.equal(s.playback.view().retry, null);
+    assert.equal(s.playback.view().status, 'playing');
+  } finally { done(); }
+});
+
+test('the provider is asked only once the failed player has let the channel go, and only after a failed start', function () {
+  var s = setup();
+  function answers() { return records.allResults().filter(function (r) { return r.kind === 'provider-answer'; }); }
+  var earlier = answers().length;
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    say(s.player, 'error', { stage: 'prepare', code: 'PLAYER_ERROR_CONNECTION_FAILED', detail: 'x' });
+    assert.equal(s.asked.length, 0, 'not from inside AVPlay\'s callback');
+    advance(0);
+    assert.equal(s.asked.length, 1);
+    assert.equal(s.asked[0].url, CHANNEL.entry.url);
+    assert.ok(s.asked[0].stopsBefore >= 1, 'the player stopped first: never two connections');
+    advance(1000);
+    plays(s.player, 25000);
+    say(s.player, 'error', { stage: 'playback', code: 'PLAYER_ERROR_CONNECTION_FAILED', detail: 'x' });
+    advance(0);
+    assert.equal(s.asked.length, 1, 'a channel that played is not asked: its next try is');
+    assert.deepEqual(s.playback.view().retry, { problem: 'connection', message: 'Connection interrupted. Trying again…' });
+    var mine = answers().slice(earlier);
+    assert.equal(mine.length, 1);
+    assert.equal(mine[0].answer, 'none');
+    assert.equal(mine[0].url, undefined, 'no address, which can hold the account');
+  } finally { done(); }
+});
+
+test('a refusal (HTTP 403) keeps its six tries, then says the provider refused it, and asks the account why', function () {
+  var s = setup(true, [403, 'Forbidden', 'Access denied'], 'The subscription is active. Another device, x may be the cause.');
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    for (var i = 0; i < 6; i++) {
+      cannotOpen(s.player);
+      assert.deepEqual(s.playback.view().retry, { problem: 'refused', message: 'The channel is not coming through. Trying again…' }, 'try ' + i);
+      var before = s.player.tunes.length;
+      while (s.player.tunes.length === before) advance(100);
+    }
+    cannotOpen(s.player);
+    var view = s.playback.view();
+    assert.equal(view.status, 'failed');
+    assert.equal(view.problem.kind, 'refused');
+    assert.equal(view.problem.title, 'The provider refused this channel.');
+    assert.equal(view.problem.hint, 'The subscription is active. Another device, x may be the cause.');
+    assert.equal(view.problem.healing, true);
+    assert.equal(view.problem.notOn, false);
+    assert.ok(s.accountAsked.n >= 1);
+  } finally { done(); }
+});
+
+test("a refusal whose answer names the screen limit says so, over what the account says", function () {
+  var s = setup(true, [458, 'Max Connections Reached', 'Maximum connections reached'], 'account words');
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    for (var i = 0; i < 7; i++) {
+      cannotOpen(s.player);
+      advance(16000);
+    }
+    var view = s.playback.view();
+    assert.equal(view.problem.kind, 'refused');
+    assert.equal(view.problem.hint, "The provider says the subscription's screen limit is reached. MotionTV keeps trying.");
+  } finally { done(); }
+});
+
+test('a channel the provider does not have (HTTP 404) gets two quiet tries, then says so, with no dots', function () {
+  var s = setup(true, [404, 'Not Found', 'Not Found']);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    cannotOpen(s.player);
+    assert.equal(s.playback.view().retry, null, "a provider's answer gets its quick tries with the dots alone");
+    assert.equal(s.playback.view().busy, true);
+    advance(1000);
+    cannotOpen(s.player);
+    advance(2000);
+    cannotOpen(s.player);
+    assert.equal(s.player.tunes.length, 3);
+    var view = s.playback.view();
+    assert.equal(view.status, 'failed');
+    assert.equal(view.problem.title, 'The provider does not have this channel.');
+    assert.equal(view.problem.notOn, true);
+    // Still checked in the background, every 30 s.
+    advance(30100);
+    assert.equal(s.player.tunes.length, 4);
+  } finally { done(); }
+});
+
+test('a provider that answers 503, or with nothing, has the channel said not on after two tries', function () {
+  [[503, 'Service Unavailable', 'down'], [200, 'OK', '']].forEach(function (answer) {
+    var s = setup(true, answer);
+    try {
+      s.playback.play(CHANNEL, 1000, 'switch', null);
+      cannotOpen(s.player);
+      advance(1000);
+      cannotOpen(s.player);
+      advance(2000);
+      cannotOpen(s.player);
+      var view = s.playback.view();
+      assert.equal(view.problem.title, 'This channel is not on right now.', String(answer[0]));
+      assert.equal(view.problem.hint, 'The provider is not sending it. MotionTV keeps checking, and shows it as soon as it is back.');
+    } finally { done(); }
+  });
+});
+
+test('a page where the stream should be is a channel not on, said while it is tried six times', function () {
+  var s = setup(true, [200, 'OK', '<html><body>Channel offline</body></html>']);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    for (var i = 0; i < 6; i++) {
+      cannotOpen(s.player, 'PLAYER_ERROR_NOT_SUPPORTED_FILE');
+      assert.deepEqual(s.playback.view().retry, { problem: 'unavailable', message: 'The channel is not coming through. Trying again…' });
+      advance(16000);
+    }
+    cannotOpen(s.player, 'PLAYER_ERROR_NOT_SUPPORTED_FILE');
+    assert.equal(s.playback.view().problem.kind, 'unavailable');
+  } finally { done(); }
+});
+
+test('a stream that comes in and does not play gets two tries, said as such', function () {
+  var s = setup(true, [200, 'OK', '#EXTM3U\n#EXT-X-VERSION:3']);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    cannotOpen(s.player, 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT');
+    assert.deepEqual(s.playback.view().retry, { problem: 'stream', message: 'The channel is not playing. Trying again…' });
+    advance(1000);
+    cannotOpen(s.player, 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT');
+    advance(2000);
+    cannotOpen(s.player, 'PLAYER_ERROR_NOT_SUPPORTED_FORMAT');
+    assert.equal(s.playback.view().problem.title, 'This channel comes in, but does not play.');
+  } finally { done(); }
+});
+
+test('a protected channel is not tried again or asked about: this TV cannot play it', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    cannotOpen(s.player, 'PLAYER_ERROR_DRM_FAILED');
+    var view = s.playback.view();
+    assert.equal(s.asked.length, 0);
+    assert.equal(view.status, 'failed');
+    assert.equal(view.problem.title, "This TV can't play this channel.");
+    assert.equal(view.problem.healing, false);
+    advance(60000);
+    assert.equal(s.player.tunes.length, 1, 'no background tries');
+  } finally { done(); }
+});
+
+test('a hung picture is restarted with the dots alone and "Reconnecting…"', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    plays(s.player, 3000);
+    advance(8000);
+    var view = s.playback.view();
+    assert.equal(view.retry, null);
+    assert.equal(view.busy, true);
+    assert.equal(view.busyText, 'Reconnecting…');
+  } finally { done(); }
+});
+
+test("a person's own change of channel starts afresh: no reason carried over", function () {
+  var s = setup(true, [403, 'Forbidden', 'Max connections reached']);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    cannotOpen(s.player);
+    assert.equal(s.playback.view().retry.problem, 'refused');
+    s.playback.play(CHANNEL, clock.t, 'switch', null);
+    assert.equal(s.playback.view().retry, null);
+    assert.equal(s.playback.view().problem, null);
   } finally { done(); }
 });

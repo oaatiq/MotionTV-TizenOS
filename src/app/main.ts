@@ -10,7 +10,7 @@ import { M3uEntry } from '../core/m3u';
 import { TEST_START_LIMIT_MS } from '../core/recovery';
 import * as records from './records';
 import { importLocalConfig, settings } from './settings';
-import { secondConnectionAllowed } from './sources';
+import { secondConnectionAllowed, explainRefusal } from './sources';
 import { Playback } from './playback';
 import { RunContext } from './nettests';
 import * as ui from './ui';
@@ -35,7 +35,7 @@ function screensaver(on: boolean): void {
 
 var playback = new Playback(player, ui.refresh, screensaver, function () {
   return settings().preloadNext && secondConnectionAllowed();
-});
+}, { explainRefusal: explainRefusal });
 
 function exit(): void {
   playback.stop('leaving');

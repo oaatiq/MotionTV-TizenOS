@@ -91,6 +91,76 @@ measurements are in CHANNEL-START.md. 15 more unit tests: 112 in all.
 - the network notices;
 - hiding the app mid-zap.
 
+## Update: why a channel does not play, as Android MotionTV says it (2026-12-14)
+
+A channel that does not respond is now sorted and said as FluxTV sorts and says it
+(`playback/ErrorMapper.kt`, `RecoveryPolicy.kt`, `ui/easymode/Reconnecting.kt`): the same nine
+problems, the same words, the same retry budgets and the same screens. The code is in
+`src/core/recovery.ts` (`mapFailure`), `src/platform/streamAnswer.ts` and `src/app/ui.ts`.
+
+**AVPlay names fewer causes than Media3, measured on the test TV.** It reports all of these as
+`PLAYER_ERROR_CONNECTION_FAILED`, after about 2.5 s:
+- an HTTP 403, 404, 458 or 503;
+- a host that does not answer (after 18 s);
+- a name that does not resolve.
+
+An empty answer gave `NOT_SUPPORTED_FORMAT`, and an HTML page `NOT_SUPPORTED_FILE`; both were
+followed by `CONNECTION_FAILED` too. FluxTV gets the HTTP status from Media3, so to tell the cases
+apart this app asks the provider itself:
+
+- **When.** After a channel fails to start, once the player has closed its connection.
+- **How.** One plain GET of the channel's address, reading at most 512 bytes and then aborted.
+- **Measured.** The page reads the status and the provider's words without CORS headers and through
+  redirects, in about 20 ms. A live stream is let go about 25 ms after its first packet.
+
+The rules for this request are in TEST-PROTOCOL.md section 7a.
+
+| The provider's answer | Problem | Quick tries | On screen once they are used up |
+|---|---|---|---|
+| 401, 402, 403, 429, 458, 509 | refused | 6 | "The provider refused this channel." with dots; the hint names the screen limit when the answer does, else what the account's sign-in says |
+| 404, 410 | gone | 2 | "The provider does not have this channel.", still, with OK to the way out |
+| another error status, or success with nothing in it | unavailable | 2 | "This channel is not on right now.", still, with OK to the way out |
+| success with a page where the stream should be | unavailable | 6 | as above |
+| no answer, or a stream | AVPlay's code says: connection, stream (`NOT_SUPPORTED_*`, 2 tries) or other | 6 or 2 | "The connection to this channel keeps failing." and the others, with dots |
+
+**What does not ask the provider:**
+- a protected stream (`cannot-play`: no tries, "This TV can't play this channel.");
+- a malformed address;
+- a TV with no network: the failure is "No network connection." and waits for the network;
+- a channel that had played: its next try asks.
+
+**While a channel is tried again,** the middle of the screen shows the reason's icon, the moving
+dots, and FluxTV's message. That is "Connection interrupted. Trying again…", "The channel is not
+coming through. Trying again…" or "The channel is not playing. Trying again…". It stays through the
+try until the picture comes. A provider's answer that the channel is not on gets its two tries with
+the dots alone, as on Android: the screen saying so follows within seconds.
+
+**Once the tries are used up,** FluxTV's reconnecting screen shows:
+- the channel's logo, number and name;
+- the dots and "Reconnecting…" while MotionTV brings the channel back by itself;
+- or, for a channel that is not on or cannot play, the reason's icon and title, still;
+- the reason in small print at the bottom.
+
+For a channel that is not on, OK goes to the way out: another version of the same channel ("ARRABIAA
+HD" for "ARRABIAA FHD", `src/core/channelVersions.ts`), or else the channel watched before. ▲ ▼
+change channel as always. The previous card overlapped its own text on the TV: the Setup screens'
+absolutely placed `.hint` style reached it. The new screen uses classes of its own.
+
+**A refusal asks the account.** On an Xtream account, MotionTV signs in again (at most every 30 min),
+as Android's playlist reload does, and the hint says what the sign-in found. That is the account's
+status, an ended subscription, or every screen in use, in Android's words.
+
+**Checked.**
+- On the test TV, before the change: what AVPlay and the page's request report for each case,
+  against a local server answering 403, 404, 458, 503, empty, HTML, a redirect, a held answer and a
+  live stream.
+- 25 new tests (137 in all) cover the reading of answers, the mapping, the budgets, the messages and
+  their timing, the order of release and request, the account hint, and the version matching.
+- The screens, rendered with the app's stylesheet, in a desktop browser.
+
+**Not verified on the TV** (it was off): the new screens and notices on screen, and Chromium 47's
+layout of them; a real provider's refusal end to end; the account check after a refusal.
+
 ## 1. The test TV
 
 | | |
@@ -356,7 +426,8 @@ performance and reliability at scale.
 - **Saying it plainly**, for example: "The TV's DNS server (192.168.20.1) does not answer. Settings ›
   General › Network › IP Settings › DNS: Obtain automatically."
 - **Error codes:** map every AVPlay code to a message and a next step, and keep the probe's habit of
-  recording the platform's own code.
+  recording the platform's own code. *Done for channels on 2026-12-14, as Android MotionTV does it:
+  see "Update: why a channel does not play" above.*
 
 ### 4.5 Model-year coverage
 
