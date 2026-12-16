@@ -9,7 +9,7 @@ import { now } from '../platform/clock';
 import * as records from './records';
 import { importLocalConfig, settings } from './settings';
 import { migrateSingleProvider } from './playlists';
-import { secondConnectionAllowed, explainRefusal } from './sources';
+import { secondConnectionAllowed, explainRefusal, countOwnConnections } from './sources';
 import { Playback } from './playback';
 import * as screen from './screen';
 import { WatchScreen } from './live';
@@ -55,6 +55,8 @@ export function boot(): App {
   var playback = new Playback(player, screen.refresh, screensaver, function () {
     return settings().preloadNext && secondConnectionAllowed();
   }, { explainRefusal: explainRefusal });
+  // A sign-in made while a channel plays counts this TV's own connections: they are not other devices'.
+  countOwnConnections(function () { return playback.ownConnections(); });
   // Background work waits while a channel starts (quiet.ts).
   quiet.holdWhile(function () { return playback.starting(); });
 
@@ -76,6 +78,10 @@ export function boot(): App {
   // ---- keys ----
 
   var held: { [code: number]: boolean } = {};
+  // A key-up missed while the app was hidden or lost the focus (a TV overlay, another app) would leave
+  // its key held, and its next press would come as a repeat, which OK, Back and the digits ignore.
+  function forgetHeld(): void { held = {}; }
+  window.addEventListener('blur', forgetHeld);
 
   document.addEventListener('keydown', function (e: KeyboardEvent) {
     var t = now();
@@ -100,8 +106,12 @@ export function boot(): App {
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) {
+      forgetHeld();
       records.info('App hidden');
-      if (watch && screen.currentScreen() === watch) playback.stop('app hidden');
+      if (watch && screen.currentScreen() === watch) {
+        watch.suspend();
+        playback.stop('app hidden');
+      }
     } else {
       records.info('App visible again');
       if (watch && screen.currentScreen() === watch) watch.resume();
@@ -130,6 +140,17 @@ export function boot(): App {
     }
   } catch (e) {
     records.warn('No network state listener', { error: String(e) });
+  }
+  // The listener hears of changes only: a TV that starts with no network is told so here, else its
+  // channels would go through every try with "The connection to this channel keeps failing".
+  try {
+    var gateway = w.webapis && w.webapis.network;
+    if (gateway && gateway.isConnectedToGateway && gateway.isConnectedToGateway() === false) {
+      records.info('Network: no gateway at start', { t: Math.round(now()) });
+      playback.networkChanged(false);
+    }
+  } catch (e) {
+    records.warn('Network state at start not read', { error: String(e) });
   }
 
   window.onerror = function (message, source, line) {

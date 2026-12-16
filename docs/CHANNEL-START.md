@@ -392,7 +392,29 @@ picture: only the filmed times, read beside it, can.
 **Not changed, on purpose:** the buffers, the retry policy, the players' stop and close, and when the
 next channel starts loading.
 
-## Not established
+### Review of 65ca973: zapping, watching and the players (2026-12-16, not measured on the TV)
+
+Bugs found in reading the code, fixed with unit tests that fail without the fix:
+
+- **A background refresh and the channel on.** The list refreshed every 12 h brings new channel
+  objects: the reconnecting screen compared the channel on by object and went blank until the next
+  change. It compares by identity now, the player is handed the new entries (a try or the next preload
+  goes to the channel's new address), and the way back from a channel not on stays. A channel on that
+  is gone from the new list is replaced by the one now at its number, or after it, which plays.
+- **The second player on stop.** Stopping (the app hidden, Settings, leaving) closed the player in
+  use only; the one a switch to a preloaded channel left was closed 2 s later, or once the app came
+  back on a TV that holds timers while hidden. Both are closed at once.
+- **This TV's connections in the account's count.** A sign-in while a channel played (the background
+  refresh) counted that channel against the account, and turned preloading off for good on a
+  two-screen account. The channel on, once it has played, and the next one, once ready, are left out.
+- **A TV that starts with no network** is told so at start (`isConnectedToGateway`), not only on a
+  change: its channels say *No network connection*, not that the channel keeps failing.
+- **A quick run's end** no longer closes a list or a number entry opened meanwhile, nor runs while
+  the app is hidden; one that ends on the channel its first step opened leaves it playing.
+- **The screen's draw** asked for by a refresh 60 ms before a channel change is called off by the
+  change's own draw: the page is no longer built twice as the channel is handed to AVPlay.
+- **A guide download given up on** stops its reading too: the slices waiting no longer run.
+
 
 - A side-by-side figure for Android: its "Picture in" times were not measured on these channels.
 - How long the first visible frame comes after "picture moving".

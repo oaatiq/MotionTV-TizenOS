@@ -760,6 +760,35 @@ export class Playback {
   }
 
   /**
+   * A newer list replaced the channels: the channel on, and the one to load next, become [find]'s for
+   * their keys, so that a try, a background try or the next preload goes to the address the new list
+   * has. One gone from the list stays as it is (the screen moves off it).
+   */
+  channelsRefreshed(find: (key: string) => Channel | null): void {
+    var tune = this.tune;
+    if (!tune) return;
+    var on = find(tune.channel.key);
+    if (on) tune.channel = on;
+    if (tune.next) {
+      var next = find(tune.next.key);
+      if (next) tune.next = next;
+    }
+  }
+
+  /**
+   * The provider's connections this TV surely holds now: the channel on, once it has played and while
+   * it has not failed, and the next one loaded in advance, once it is ready. A provider's count of the
+   * account's connections taken now includes them (sources.secondConnectionAllowed). One just opened,
+   * or still loading, is left out: a count it is not yet in must not make room that is not there.
+   */
+  ownConnections(): number {
+    var tune = this.tune;
+    if (!tune || tune.left || tune.errorCode !== null || tune.firstPlaytimeAt === null) return 0;
+    if (!tune.next || tune.preloadStartedAt === null || tune.preloadLetGo) return 1;
+    return this.inAdvanceNow(tune.next) === 'ready' ? 2 : 1;
+  }
+
+  /**
    * Follows the app's first channel from its choice until it plays, through the automatic tries, so
    * that a launch that needed a second try is counted, and one that never played is said. A person's
    * own choice before the picture ends it, unplayed.

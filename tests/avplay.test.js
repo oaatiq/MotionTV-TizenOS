@@ -295,6 +295,26 @@ test('stopping playback lets the preload go and closes both players', function (
   } finally { done(); }
 });
 
+test('stopping just after a switch to the loaded channel closes the player it left, at once', function () {
+  var s = setup();
+  try {
+    s.player.tune(settings('http://x/one.m3u8'), s.sink);
+    s.a.prepared();
+    s.player.preload(settings('http://x/two.m3u8'));
+    s.b.prepared();
+    s.player.tune(settings('http://x/two.m3u8'), s.sink);
+    assert.equal(s.a.state, 'IDLE', 'stopped, to be closed 2 s later');
+    page.advance(500);
+    // The app is hidden, or Settings opened, before then.
+    s.player.stop();
+    assert.equal(s.a.state, 'NONE', 'the player left by the switch is closed');
+    assert.equal(s.b.state, 'NONE', 'and the one playing');
+    s.log.length = 0;
+    page.advance(5000);
+    assert.deepEqual(s.log, [], 'nothing closed twice');
+  } finally { done(); }
+});
+
 test('every audio track is listed at play(), each said in one line', function () {
   var s = setup();
   try {

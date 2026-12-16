@@ -367,3 +367,40 @@ test('the guide is read once a channel that is starting plays: its slices wait m
     Date.now = realDateNow;
   }
 });
+
+test('a guide given up on at its deadline is not read on: the slices waiting stop', async function () {
+  var channels = [entry('Kids', 'kids.example')];
+  // One whole answer (no stream), read 64 KB a slice: the page's clock moves 16 ms each time it is read.
+  var body = Buffer.concat([guideXml('kids.example', ['Cartoons']), guideXml('kids.example', ['Cartoons']), guideXml('kids.example', ['Cartoons'])]);
+  installFetch({ 'http://g.example/epg.xml': { status: 200, body: body, noStream: true } });
+  var state = start(['http://g.example/epg.xml'], channels);
+  var channel = { starting: false, looks: 0 };
+  quiet.holdWhile(function () { channel.looks++; return channel.starting; });
+  var realWait = quiet.QUIET_MAX_WAIT_MS;
+  var realNow = global.performance.now;
+  try {
+    state.playing = true;
+    await run(22000);
+    // A channel starts as the guide comes, and keeps starting past the download's 10 minutes.
+    channel.starting = true;
+    quiet.QUIET_MAX_WAIT_MS = 20 * 60000;
+    await run(3000);
+    assert.equal(asked.length, 1, 'downloaded');
+    await run(10 * 60000);
+    assert.equal(guide.isLoading(), false, 'given up on at 10 minutes');
+    var drift = 0;
+    global.performance.now = function () { drift += 16; return page.clock.t + drift; };
+    channel.starting = false;
+    channel.looks = 0;
+    await run(3000);
+    global.performance.now = realNow;
+    assert.ok(channel.looks <= 2, 'the slices waiting end at once: ' + channel.looks + ' looks');
+  } finally {
+    global.performance.now = realNow;
+    quiet.QUIET_MAX_WAIT_MS = realWait;
+    quiet.resetForTests();
+    guide.resetForTests();
+    page.fake(false);
+    Date.now = realDateNow;
+  }
+});

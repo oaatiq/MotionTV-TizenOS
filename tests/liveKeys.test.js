@@ -19,14 +19,15 @@ function channel(n, name, group) {
 function setup(options) {
   options = options || {};
   page.reset();
-  var calls = { settings: 0, exits: 0, home: 0, plays: [] };
+  var calls = { settings: 0, exits: 0, home: 0, plays: [], refreshed: [] };
   var view = { channel: null, status: 'playing', busy: false, busyText: '', problem: null, retry: null, notice: '', message: '', errorCode: null };
   var root = { innerHTML: '', className: '', querySelectorAll: function () { return []; } };
   var deps = {
     playback: {
       view: function () { return view; },
       play: function (c) { calls.plays.push(c.name); view.channel = c; },
-      stop: function () {}, entered: function () {}, soundCheck: function () { return ''; }, inAdvanceNow: function () { return 'none'; }
+      stop: function () {}, entered: function () {}, soundCheck: function () { return ''; }, inAdvanceNow: function () { return 'none'; },
+      channelsRefreshed: function (find) { calls.refreshed.push(find); }
     },
     exit: function () { calls.exits++; }
   };
@@ -404,5 +405,239 @@ test('the focused channel stays in sight when the connection badge takes its roo
     assert.ok(w.chanScroll > 0);
     assert.ok(w.chanTop(w.focus) >= w.chanScroll);
     assert.ok(w.chanTop(w.focus) + w.chanHeight(w.focus) <= w.chanScroll + L.bodyHeight - L.badge);
+  } finally { page.fake(false); }
+});
+
+/** CH+ pressed [n] times [gapMs] apart, from now: a quick run when the gap is under 400 ms. */
+function zapUp(s, n, gapMs) {
+  for (var i = 0; i < n; i++) {
+    press(s.watch, 'chup');
+    page.advance(gapMs);
+  }
+}
+
+test('PRE-CH after a quick run goes back to the channel watched before it, not to one gone past', function () {
+  var s = setup();
+  try {
+    page.advance(2000);
+    s.calls.plays.length = 0;
+    // From One: Two at once, then Five and Seven in a run, which hands Seven to AVPlay as it stops.
+    zapUp(s, 3, 150);
+    page.advance(1000);
+    assert.equal(on(s), 'Seven');
+    assert.deepEqual(s.calls.plays, ['Two', 'Seven']);
+    press(s.watch, 'prech');
+    page.advance(500);
+    assert.equal(on(s), 'One', 'the channel watched before the run');
+    press(s.watch, 'prech');
+    page.advance(500);
+    assert.equal(on(s), 'Seven', 'and again, the one left');
+    // A run back onto the channel watched before: PRE-CH then goes to the one the run left.
+    s.calls.plays.length = 0;
+    press(s.watch, 'chdown');
+    page.advance(150);
+    press(s.watch, 'chdown');
+    page.advance(150);
+    press(s.watch, 'chup');
+    page.advance(1000);
+    assert.equal(on(s), 'Five');
+    press(s.watch, 'prech');
+    page.advance(500);
+    assert.equal(on(s), 'Seven');
+  } finally { page.fake(false); }
+});
+
+test('OK or Back during a quick run: the run ends on the channel shown, and the list opens and stays', function () {
+  ['ok', 'back'].forEach(function (k) {
+    var s = setup();
+    try {
+      page.advance(2000);
+      s.calls.plays.length = 0;
+      zapUp(s, 2, 150);
+      assert.equal(on(s), 'Five', 'shown, waiting for the run to stop');
+      press(s.watch, k);
+      assert.equal(s.watch.overlay, 'list', k);
+      page.advance(2000);
+      assert.equal(s.watch.overlay, 'list', k + ': the run\'s end does not close the list');
+      assert.deepEqual(s.calls.plays, ['Two', 'Five'], k + ': the channel shown handed to AVPlay once');
+    } finally { page.fake(false); }
+  });
+});
+
+test('a digit during a quick run: the run goes nowhere, the number typed does', function () {
+  var s = setup();
+  try {
+    page.advance(2000);
+    s.calls.plays.length = 0;
+    zapUp(s, 2, 150);
+    press(s.watch, '1');
+    assert.equal(s.watch.overlay, 'number');
+    page.advance(600);
+    assert.equal(s.watch.overlay, 'number', 'not closed by the run\'s end');
+    assert.equal(on(s), 'Two', 'the channel playing is the one on');
+    page.advance(3000);
+    assert.equal(on(s), 'One');
+    assert.deepEqual(s.calls.plays, ['Two', 'One'], 'Five never handed to AVPlay');
+  } finally { page.fake(false); }
+});
+
+test('a quick run that ends on the channel its first step opened leaves it playing', function () {
+  var s = setup();
+  try {
+    page.advance(2000);
+    s.calls.plays.length = 0;
+    press(s.watch, 'chup');
+    page.advance(150);
+    press(s.watch, 'chup');
+    page.advance(150);
+    press(s.watch, 'chdown');
+    page.advance(1000);
+    assert.equal(on(s), 'Two');
+    assert.deepEqual(s.calls.plays, ['Two'], 'Two plays on, not started again');
+    // Failed meanwhile, it is tried again: a run back onto it starts it.
+    s.view.status = 'failed';
+    press(s.watch, 'chup');
+    page.advance(150);
+    press(s.watch, 'chdown');
+    page.advance(1000);
+    assert.deepEqual(s.calls.plays, ['Two', 'Five', 'Two']);
+  } finally { page.fake(false); }
+});
+
+test('the app hidden during a quick run: nothing is handed to AVPlay until it is back, then the channel shown', function () {
+  var s = setup();
+  try {
+    page.advance(2000);
+    s.calls.plays.length = 0;
+    zapUp(s, 2, 150);
+    s.watch.suspend();
+    page.advance(5000);
+    assert.deepEqual(s.calls.plays, ['Two'], 'the run\'s end did not run while hidden');
+    s.watch.resume();
+    page.advance(500);
+    assert.deepEqual(s.calls.plays, ['Two', 'Five']);
+    // A number half typed as the app is hidden is dropped.
+    press(s.watch, '1');
+    s.watch.suspend();
+    page.advance(5000);
+    assert.equal(s.watch.overlay, 'none');
+    assert.deepEqual(s.calls.plays, ['Two', 'Five']);
+  } finally { page.fake(false); }
+});
+
+test('a remote whose OK sends no repeats: held 2 s opens Settings, held in the list marks a favorite', function () {
+  var store = require('../build/app/playlists');
+  delete page.storage['motiontv.playlists'];
+  store.reloadForTests();
+  store.addPlaylist({
+    id: 'p1', name: 'Mine', url: 'http://provider.example/list.m3u', type: 'url', favorites: [],
+    lastChannelStableId: null, guideUrl: '', account: null, startChannelStableId: null
+  }, true);
+  var s = setup();
+  try {
+    // The TV has sent a key-up: it sends them.
+    screen.dispatch('left', 'up', false, page.clock.t, {});
+    assert.equal(screen.keyUpsCome(), true);
+    page.advance(2000);
+    var t = page.clock.t;
+    s.watch.key('ok', 'down', false, t);
+    page.advance(2100);
+    assert.equal(s.watch.overlay, 'none', 'no repeats: still held, not a tap');
+    s.watch.key('ok', 'up', false, t + 2100);
+    assert.equal(s.calls.settings, 1, 'Settings on letting go after 2 s');
+    // In the list: held 1 s with no repeats marks a favorite.
+    s.watch.playlistId = 'p1';
+    s.watch.categories = [];
+    s.watch.buildCategories();
+    press(s.watch, 'ok');
+    page.advance(100);
+    assert.equal(s.watch.overlay, 'list');
+    t = page.clock.t;
+    s.watch.key('ok', 'down', false, t);
+    page.advance(1000);
+    s.watch.key('ok', 'up', false, t + 1000);
+    assert.deepEqual(store.playlistById('p1').favorites, ['One#News']);
+    assert.equal(s.watch.overlay, 'list');
+  } finally { page.fake(false); }
+});
+
+test('OK with no key-up and no repeat: a tap 700 ms on where the TV sends no key-up; forgotten where it does', function () {
+  var s = setup();
+  try {
+    assert.equal(screen.keyUpsCome(), false, 'none seen since the app started');
+    s.watch.key('ok', 'down', false, page.clock.t);
+    page.advance(800);
+    assert.equal(s.watch.overlay, 'list', 'taken as a tap');
+    var d = setup();
+    screen.dispatch('left', 'up', false, page.clock.t, {});
+    d.watch.key('ok', 'down', false, page.clock.t);
+    page.advance(9000);
+    assert.equal(d.watch.overlay, 'none', 'waiting for its key-up');
+    page.advance(2000);
+    var plays = d.calls.plays.length;
+    d.watch.key('ok', 'up', false, page.clock.t);
+    assert.equal(d.watch.overlay, 'none', 'its key-up lost: forgotten, it does nothing');
+    assert.equal(d.calls.settings, 0);
+    assert.equal(d.calls.plays.length, plays);
+  } finally { page.fake(false); }
+});
+
+/** The same lineup as a background refresh brings it: new objects for the same channels, less [without]. */
+function refreshedList(s, without) {
+  return s.watch.channels.filter(function (c) { return c.name !== without; }).map(function (c) {
+    var copy = channel(c.number, c.name, c.group);
+    copy.entry.url = c.entry.url + '?token=new';
+    return copy;
+  });
+}
+
+test('a list refreshed in the background keeps the reconnecting screen of the channel on', function () {
+  var s = setup();
+  try {
+    page.advance(2000);
+    s.view.status = 'failed';
+    s.view.problem = { kind: 'connection', title: 'The connection to this channel keeps failing', hint: '', healing: false, notOn: false };
+    page.advance(6000);
+    assert.match(s.watch.render(), /rc-screen[\s\S]*keeps failing/);
+    s.watch.freshList({ ok: true, channels: refreshedList(s), message: '5 channels' });
+    assert.match(s.watch.render(), /rc-screen[\s\S]*keeps failing/, 'still the channel on, by its identity');
+    // The player is handed the new list, to find the channel on and the next one in it.
+    assert.equal(s.calls.refreshed.length, 1);
+    var found = s.calls.refreshed[0]('Two#News');
+    assert.equal(found, s.watch.channels[1]);
+    assert.match(found.entry.url, /token=new/);
+    assert.equal(s.calls.refreshed[0]('Gone#News'), null);
+  } finally { page.fake(false); }
+});
+
+test('the channel on gone from a refreshed list: the channel now in its place plays, the banner with it', function () {
+  var s = setup();
+  try {
+    press(s.watch, 'chup');
+    page.advance(2000);
+    assert.equal(on(s), 'Two');
+    s.calls.plays.length = 0;
+    s.watch.freshList({ ok: true, channels: refreshedList(s, 'Two'), message: '4 channels' });
+    page.advance(500);
+    assert.equal(on(s), 'Five', 'the next number up');
+    assert.deepEqual(s.calls.plays, ['Five']);
+    // Still in the list: nothing is started again.
+    s.watch.freshList({ ok: true, channels: refreshedList(s), message: '4 channels' });
+    page.advance(500);
+    assert.equal(on(s), 'Five');
+    assert.deepEqual(s.calls.plays, ['Five']);
+  } finally { page.fake(false); }
+});
+
+test('a refreshed list keeps the channels found not on, and the way back, while they are in it', function () {
+  var s = setup();
+  try {
+    press(s.watch, 'chup');
+    page.advance(2000);
+    s.watch.notOn = ['Two#News', 'Seven#Sport'];
+    s.watch.freshList({ ok: true, channels: refreshedList(s, 'Seven'), message: '4 channels' });
+    assert.deepEqual(s.watch.notOn, ['Two#News']);
+    assert.equal(s.watch.channels[s.watch.playedIndex].name, 'Two');
+    assert.equal(s.watch.channels[s.watch.previousIndex].name, 'One');
   } finally { page.fake(false); }
 });

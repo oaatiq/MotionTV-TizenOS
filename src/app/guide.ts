@@ -151,8 +151,15 @@ class GuidePipe {
   private sniffed = false;
   /** The unpacking failed part-way: what was read stays, as when the guide breaks off. */
   brokenOff = false;
+  /** The download was given up on: no slice waiting to run reads any more. */
+  private cancelled = false;
 
   constructor(private reader: XmltvReader) {}
+
+  /** Stops the reading: slices waiting for a channel to start (quiet.ts) or for the screen end at once. */
+  cancel(): void {
+    this.cancelled = true;
+  }
 
   /** False once the reader has stopped: the rest of the download is not needed. */
   push(bytes: Uint8Array): Promise<boolean> {
@@ -165,13 +172,14 @@ class GuidePipe {
       var gz = this.gz;
       gz.push(bytes);
       return sliced(function () {
+        if (self.cancelled) return false;
         var out = self.unpack(gz);
         return out !== null && out.length > 0 && self.feed(out, false);
       }).then(function () { return !self.stopped(); });
     }
     var at = 0;
     return sliced(function () {
-      if (at >= bytes.length) return false;
+      if (self.cancelled || at >= bytes.length) return false;
       var piece = bytes.subarray(at, Math.min(bytes.length, at + 65536));
       at += piece.length;
       return self.feed(piece, false);
@@ -191,14 +199,14 @@ class GuidePipe {
     var g = gz;
     g.end();
     return sliced(function () {
-      if (g.done() || self.brokenOff) return false;
+      if (self.cancelled || g.done() || self.brokenOff) return false;
       var out = self.unpack(g);
       return out !== null && self.feed(out, false);
     }).then(finish);
   }
 
   private stopped(): boolean {
-    return this.brokenOff || !this.reader.feed('');
+    return this.cancelled || this.brokenOff || !this.reader.feed('');
   }
 
   /** What [gz] has unpacked; null when its data broke off (too large throws on). */
@@ -256,7 +264,9 @@ interface GiveUp {
  * then sends nothing would otherwise leave the guide loading, and never tried again.
  */
 function download(url: string, pipe: GuidePipe, deadline: number): Promise<void> {
-  var giveUp: GiveUp = { over: false, stops: [] };
+  // At the deadline the reading stops too: a whole answer still being read, slice by slice, would
+  // otherwise go on taking the page's thread for a guide no one will use.
+  var giveUp: GiveUp = { over: false, stops: [function () { pipe.cancel(); }] };
   var work: Promise<void>;
   try {
     work = startDownload(url, pipe, deadline, giveUp);

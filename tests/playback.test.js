@@ -29,6 +29,8 @@ FakePlayer.prototype.cancelPreload = function (reason) { this.cancels.push(reaso
 FakePlayer.prototype.streamInfo = function () { this.reads = (this.reads || 0) + 1; return this.streams || []; };
 FakePlayer.prototype.trackInfo = function () { return this.tracks || []; };
 FakePlayer.prototype.canPreload = function () { return true; };
+/** What is loaded in advance for [url]: ready once the test sets [ready] to it. */
+FakePlayer.prototype.preloadState = function (url) { return this.ready === url ? 'ready' : this.preloads.indexOf(url) >= 0 ? 'loading' : 'none'; };
 /** Why the last preload was let go before a tune asked for it; set by the test. */
 FakePlayer.prototype.letGoReason = function () { return this.letGo || null; };
 FakePlayer.prototype.tune = function (settings, sink) {
@@ -680,6 +682,49 @@ test('a try of the same channel keeps the next one to load, so the zap after a r
     assert.ok(s.player.tunes.length > tunes, 'the stalled channel is started again');
     plays(s.player, 1000);
     assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8'], 'nothing loaded again after the stall');
+  } finally { done(); }
+});
+
+test('a list refreshed in the background: a try of the channel on goes to its new address, and so does the next', function () {
+  var s = setup(true);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    cannotOpen(s.player);
+    var fresh = {};
+    [CHANNEL, NEXT].forEach(function (c) {
+      var copy = JSON.parse(JSON.stringify(c));
+      copy.entry.url = c.entry.url.replace('.m3u8', '-new.m3u8');
+      fresh[c.key] = copy;
+    });
+    s.playback.channelsRefreshed(function (key) { return fresh[key] || null; });
+    assert.equal(s.playback.view().channel, fresh.seven, 'the screen finds the channel on in the new list');
+    advance(1000);
+    assert.equal(s.player.tunes[s.player.tunes.length - 1].url, 'http://example.com/live/seven-new.m3u8');
+    plays(s.player, 1000);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/eight-new.m3u8']);
+  } finally { done(); }
+});
+
+test('the connections this TV surely holds: the channel once it plays, the next once ready', function () {
+  var s = setup(true);
+  try {
+    assert.equal(s.playback.ownConnections(), 0, 'nothing on');
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    assert.equal(s.playback.ownConnections(), 0, 'handed to AVPlay, not yet playing');
+    plays(s.player, 1000);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8']);
+    assert.equal(s.playback.ownConnections(), 1, 'playing; the next one still loading');
+    s.player.ready = 'http://example.com/live/eight.m3u8';
+    assert.equal(s.playback.ownConnections(), 2, 'and the next one ready');
+    s.playback.stop('left');
+    assert.equal(s.playback.ownConnections(), 0, 'stopped');
+  } finally { done(); }
+  s = setup(true);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, null);
+    plays(s.player, 1000);
+    cannotOpen(s.player);
+    assert.equal(s.playback.ownConnections(), 0, 'failed');
   } finally { done(); }
 });
 

@@ -38,6 +38,8 @@ export interface Deps {
 var root: HTMLElement;
 var current: Screen;
 var pending = false;
+/** The draw refresh() asked for; any draw meanwhile calls it off, so the page is not built twice. */
+var pendingTimer: any = null;
 var deps: Deps;
 
 export function esc(s: string | number | null | undefined): string {
@@ -54,6 +56,8 @@ export function show(next: Screen): void {
 
 function draw(): void {
   pending = false;
+  if (pendingTimer !== null) clearTimeout(pendingTimer);
+  pendingTimer = null;
   if (!(current.drawInPlace && current.drawInPlace())) {
     var scaled = current.scaledText ? scaleClass() : '';
     root.className = (current.transparent ? 'see-through' : '') + (scaled ? (current.transparent ? ' ' : '') + scaled : '');
@@ -154,7 +158,7 @@ export function setCalibrationClock(on: boolean): void {
 export function refresh(): void {
   if (pending) return;
   pending = true;
-  setTimeout(draw, 60);
+  pendingTimer = setTimeout(draw, 60);
 }
 
 // ---- the held-arrow gate ----
@@ -162,6 +166,17 @@ export function refresh(): void {
 var arrowWaiting = false;
 var gateOnDraw = false;
 var gatePress = 0;
+/** Whether this TV has sent a key-up since the app started: then it sends them, for OK too. */
+var keyUpSeen = false;
+
+/**
+ * Whether the TV has been seen to send key-ups. Until it has, a press with no repeats and no key-up
+ * is taken as let go 700 ms on, should it be a TV that sends none; once it has, a press is let go
+ * only on its key-up, however long it is held, on remotes whose OK sends no repeats too.
+ */
+export function keyUpsCome(): boolean {
+  return keyUpSeen;
+}
 
 function openGateAfterPaint(): void {
   var press = gatePress;
@@ -175,6 +190,7 @@ function isArrow(k: Key): boolean {
 }
 
 export function dispatch(k: Key, phase: 'down' | 'up', repeat: boolean, t: number, e: KeyboardEvent): boolean {
+  if (phase === 'up') keyUpSeen = true;
   if (!current) return false;
   var arrow = phase === 'down' && isArrow(k);
   if (arrow) {
@@ -207,6 +223,7 @@ export function start(element: HTMLElement, d: Deps, first: Screen): void {
   deps = d;
   arrowWaiting = false;
   gateOnDraw = false;
+  keyUpSeen = false;
   show(first);
 }
 

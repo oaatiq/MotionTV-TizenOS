@@ -120,14 +120,14 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 |---|---|---|---|---|---|---|---|---|---|---|
 | NAV-01 | ▲ / CH+ on the picture | MA `zap`, VM `step` | next channel, wraps | — | live `key`, `src/core/steps.ts` | = Android | same | NOT TESTED | J-11, SM | — |
 | NAV-02 | ▼ / CH− on the picture | MA, VM | previous channel, wraps | — | live | = Android | same | NOT TESTED | J-11 | — |
-| NAV-03 | Quick run | `ui/ChannelSteps.kt` | 400 ms run, last tuned after 700 ms, banner each step | — | `src/core/steps.ts` | = Android | ported, unit tested | NOT TESTED | J-11, UT | — |
+| NAV-03 | Quick run | `ui/ChannelSteps.kt` | 400 ms run, last tuned after 700 ms, banner each step | — | `src/core/steps.ts` | = Android | ported, unit tested; OK or Back during a run ends it on the channel shown before the list opens; a digit calls it off (the number typed is tuned); a run ending on the channel its first step opened leaves it playing; nothing is handed over while the app is hidden | NOT TESTED | J-11, UT | — |
 | NAV-04 | Held zap pace | `ui/ChannelSteps.kt` `HeldZapPace` | 2 / 4 / 6 s, 500 / 200 / 100 ms, brief banner | — | `src/core/steps.ts` | = Android | ported; no brief banner variant | PARTIAL | J-11, TV | — |
 | NAV-05 | Arrow repeats wait for a frame | `ui/components/HeldArrowGate.kt` | repeats dropped until drawn | — | screen `dispatch` | = Android | HeldArrowGate ported: a held arrow's repeat is dropped until the step before has been painted; fresh presses always pass | NOT TESTED | UT, TV | — |
 | NAV-06 | ◀ on the picture | MA (`LEFT_TO_LAST_CHANNEL` false) | banner only | — | live | = Android | same | NOT TESTED | J-07 | — |
 | NAV-07 | ▶ / Info on the picture | MA | toggle banner | — | live | = Android | ▶, Info and Guide toggle the banner, over the picture only | NOT TESTED | UT, DJ | — |
 | NAV-08 | Guide key | MA | toggle banner | — | keys, live | = Android | registered where the TV offers it; toggles the banner | NOT TESTED | UT, DJ, TV | LIM-05 |
 | NAV-09 | OK tap on the picture | MA, VM | open list (§1.4.5 order) | — | live `okReleased` | = Android | same order | NOT TESTED | J-08 | — |
-| NAV-10 | OK hold 2 s | MA `HOLD_FOR_SETTINGS_MS` | Settings (after PIN) | R-10 | live | = Android | on letting go after 2 s: Settings; ring from 0.4 s; release taken from the repeats stopping if no key-up comes | NOT TESTED | UT, DJ, TV | — |
+| NAV-10 | OK hold 2 s | MA `HOLD_FOR_SETTINGS_MS` | Settings (after PIN) | R-10 | live | = Android | on letting go after 2 s: Settings; ring from 0.4 s; release taken from the repeats stopping if no key-up comes; with no repeats, from 700 ms only until the TV has sent a key-up, then on the key-up however long OK is held (a press whose key-up is lost is forgotten after 10 s); the same for OK held in the list | NOT TESTED | UT, DJ, TV | — |
 | NAV-11 | OK on reconnecting screen | MA, `NotOnWayOut.kt` | way-out channel, else retry | R-07 | live | = Android | ported | NOT TESTED | J-13 | — |
 | NAV-12 | OK with no channels | MA | Settings | R-06 | live | = Android | Settings (on Playlists while there is none) | NOT TESTED | UT, DJ | — |
 | NAV-13 | Back on the picture | EM `BackHandler` | list; nothing when there are no channels | — | live | = Android | the list; with no channels nothing (developer build: the probe home) | NOT TESTED | UT, DJ | LIM-13 |
@@ -136,7 +136,7 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | NAV-16 | Back with search text | CL | clear the search first | — | live | = Android | Back clears the search first | NOT TESTED | CR, DJ | — |
 | NAV-17 | CH± in the list | MA (overlay ignored) | zap; list closes | — | live | = Android | CH± change the channel and close the list | NOT TESTED | UT, DJ | — |
 | NAV-18 | Digits | MA `onDigit` | number entry (§1.4.2) | R-09 | keys, live | = Android | registered where the remote has them; number entry: 4 digits, 2.5 s after the last, OK at once, Back closes, "No channel N" | NOT TESTED | UT, DJ, TV | LIM-05 |
-| NAV-19 | PRE-CH (last channel) | MA | previous channel, or banner | — | keys, live | = Android | PreviousChannel registered where offered; the channel watched before, and back; with none, the banner | NOT TESTED | UT, DJ, TV | LIM-05 |
+| NAV-19 | PRE-CH (last channel) | MA | previous channel, or banner | — | keys, live | = Android | PreviousChannel registered where offered; the channel watched before, and back; with none, the banner. After a quick run, the channel watched before the run, not one the run went past | NOT TESTED | UT, DJ, TV | LIM-05 |
 | NAV-20 | Menu / Settings key | MA | Settings | — | keys, live | = Android where the TV gives the key | Menu registered when getSupportedKeys offers it, then opens Settings; whether Samsung TVs offer it is unknown | NOT TESTED | TV | LIM-05 |
 | NAV-21 | Media next / previous | MA | CH+ / CH− | — | keys | = Android | MediaTrackNext / MediaTrackPrevious registered as CH+ / CH− | NOT TESTED | UT, TV | LIM-05 |
 | NAV-22 | Volume, Mute, Home, Exit | MA | never taken | — | keys | = Android | never registered | NOT TESTED | TV | — |

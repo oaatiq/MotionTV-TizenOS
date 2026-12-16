@@ -132,11 +132,28 @@ function activeLogin(): XtreamLogin | null {
   return p ? loginFromLink(p.url) : null;
 }
 
+/** The provider's connections this TV surely holds now (Playback.ownConnections); boot sets it. */
+var ownConnections: () => number = function () { return 0; };
+
+export function countOwnConnections(count: () => number): void {
+  ownConnections = count;
+}
+
+/** The same, never failing; the smaller of [before] and now, for a sign-in that took a while. */
+function ownNow(before?: number): number {
+  var n = 0;
+  try { n = Math.max(0, ownConnections() || 0); } catch (e) { n = 0; }
+  return before === undefined ? n : Math.min(before, n);
+}
+
 /**
  * Whether the provider lets this TV open a second connection, to load the next channel in advance: an
- * M3U link does; an Xtream account only when its last sign-in allowed two screens or more, with one
- * free beside this TV's. Unknown (no sign-in yet, a saved list) counts as no: on most Xtream accounts
- * a second connection would cut off the channel on screen, or be refused.
+ * M3U link does; an Xtream account only when its last sign-in allowed two screens or more, two of them
+ * free of other devices. The account's count of connections in use includes this TV's own when it
+ * signed in while a channel played (a background refresh, every 12 h): those are not counted against
+ * it, else one sign-in while watching would turn preloading off for good. Unknown (no sign-in yet, a
+ * saved list) counts as no: on most Xtream accounts a second connection would cut off the channel on
+ * screen, or be refused.
  */
 export function secondConnectionAllowed(): boolean {
   if (!activeLogin()) return true;
@@ -144,18 +161,23 @@ export function secondConnectionAllowed(): boolean {
     var screens = JSON.parse(window.localStorage.getItem(SCREENS_KEY) || '{}');
     var p = activePlaylist();
     var known = screens[p ? p.id : ''];
-    return !!known && known.max >= 2 && known.max - (known.active || 0) >= 2;
+    if (!known || !(known.max >= 2)) return false;
+    var others = Math.max(0, (known.active || 0) - (known.own || 0));
+    return known.max - others >= 2;
   } catch (e) {
     return false;
   }
 }
 
-/** Keeps what the account's sign-in said about its screens, for secondConnectionAllowed. */
-function keepScreens(playlistId: string, max: number | null, active: number | null): void {
+/**
+ * Keeps what the account's sign-in said about its screens, and how many of the connections in use were
+ * this TV's then ([own]), for secondConnectionAllowed.
+ */
+function keepScreens(playlistId: string, max: number | null, active: number | null, own: number): void {
   try {
     // Only the playlist in use matters.
     var screens: any = {};
-    screens[playlistId] = { max: max, active: active };
+    screens[playlistId] = { max: max, active: active, own: own };
     window.localStorage.setItem(SCREENS_KEY, JSON.stringify(screens));
   } catch (e) { /* unknown: no second connection */ }
 }
@@ -180,10 +202,11 @@ export function explainRefusal(done: (hint: string | null) => void): void {
   var check = { source: source, at: t, hint: null as string | null };
   lastRefusalCheck = check;
   var account = login;
+  var ownBefore = ownNow();
   request('xhr', { url: apiUrl(account), timeoutMs: 15000 }).then(function (r) {
     var signIn = r.status ? readSignIn(r.status, r.body || '', Date.now()) : null;
     check.hint = signIn ? refusalHint(signIn) : null;
-    if (signIn && signIn.kind === 'accepted') keepScreens(source, signIn.account.maxConnections, signIn.account.activeConnections);
+    if (signIn && signIn.kind === 'accepted') keepScreens(source, signIn.account.maxConnections, signIn.account.activeConnections, ownNow(ownBefore));
     if (signIn) note(source, noteOf(signIn.kind === 'accepted' ? signIn.account : null, signIn.kind === 'refused' ? signIn.problem : null));
     records.info('Account signed in to again after a refusal', {
       server: serverLabel(account), answer: signIn ? signIn.kind : r.error || 'no answer',
@@ -387,9 +410,10 @@ export interface LoadOptions {
  * a failure is a result that says why. Also notes what the provider said about an account.
  */
 export function loadPlaylist(playlist: SavedPlaylist, options: LoadOptions): Promise<LoadResult> {
+  var ownBefore = ownNow();
   return fetchSource(playlist.url, options.onStep).then(function (f) {
     if (f.account) {
-      keepScreens(playlist.id, f.account.maxConnections, f.account.activeConnections);
+      keepScreens(playlist.id, f.account.maxConnections, f.account.activeConnections, ownNow(ownBefore));
       note(playlist.id, noteOf(f.account, null));
     } else if (f.problem) {
       note(playlist.id, noteOf(null, f.problem));

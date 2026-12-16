@@ -46,7 +46,7 @@ import { problemIcon } from './icons';
 import { settings } from './settings';
 import * as records from './records';
 import { developerBuild } from './flavour';
-import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, setCalibrationMark, currentScreen, getDeps, rootElement } from './screen';
+import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, setCalibrationMark, currentScreen, getDeps, rootElement, keyUpsCome } from './screen';
 import { exactNow } from './netTime';
 import * as slide from './slide';
 import * as shortGuide from './shortGuide';
@@ -92,6 +92,10 @@ var SEARCH_MAX = 40;
  * long-press time Android's RemoteOk uses: 400 ms from Android 12, 500 ms before; 500 ms here).
  */
 var FAVORITE_HOLD_MS = 500;
+/** OK let go, as far as can be told, this long after its last press or repeat with no key-up. */
+var RELEASE_INFERRED_MS = 700;
+/** On a TV that sends key-ups, an OK still down this long with no repeat is forgotten (its key-up lost). */
+var PRESS_FORGOTTEN_MS = 10000;
 
 
 // Material Design's "settings" icon (Apache 2.0), as MotionTV's rail shows it.
@@ -267,6 +271,8 @@ export class WatchScreen implements Screen {
   private stepRun = new StepRun(QUICK_STEP_MS);
   private pace = new HeldZapPace();
   private runTimer: any = null;
+  /** What ends the quick run waiting on [runTimer]: the channel shown handed to AVPlay, or kept on. */
+  private runEnd: (() => void) | null = null;
   private saveTimer: any = null;
   private retryTimer: any = null;
   private retryWait = FIRST_LOAD_RETRY_MS;
@@ -284,6 +290,8 @@ export class WatchScreen implements Screen {
   private previousIndex = -1;
   /** The channel on before the one on now (AppViewModel.previousChannelId): where PRE-CH goes. */
   private previousKey: string | null = null;
+  /** The channel last handed to the player (key): a quick run's steps shown meanwhile are not. */
+  private tunedKey: string | null = null;
   /** Channels found not on a moment ago (keys), never offered as a way out; one that plays leaves it. */
   private notOn: string[] = [];
   private versions: Versioned[] | null = null;
@@ -314,6 +322,8 @@ export class WatchScreen implements Screen {
     this.currentIndex = -1;
     this.categories = [];
     this.previousKey = null;
+    this.tunedKey = null;
+    this.cancelRun();
     clearTimeout(this.retryTimer);
     this.forgetChannels();
   }
@@ -416,8 +426,7 @@ export class WatchScreen implements Screen {
 
   leave(): void {
     clearInterval(this.clockTimer);
-    clearTimeout(this.runTimer);
-    this.runTimer = null;
+    this.cancelRun();
     clearTimeout(this.saveTimer);
     clearTimeout(this.bannerTimer);
     clearTimeout(this.okWatchdog);
@@ -449,6 +458,23 @@ export class WatchScreen implements Screen {
       if (index >= 0) this.currentIndex = index;
     }
     this.tune(this.currentIndex, now(), 'resume');
+  }
+
+  /**
+   * The app is hidden: nothing waiting runs while it is, or as it comes back before resume() (a TV can
+   * hold the page's timers while the app is hidden, and let them all go at once on its return). A quick
+   * run still to end stays on the channel shown, which resume() plays; a number half typed is dropped.
+   */
+  suspend(): void {
+    this.cancelRun();
+    this.pendingPlay = null;
+    clearTimeout(this.okWatchdog);
+    this.okDownAt = 0;
+    clearTimeout(this.listOkWatchdog);
+    this.listOkDownAt = 0;
+    this.hold.stop();
+    if (this.overlay === 'number') this.closeOverlay();
+    clearTimeout(this.numberTimer);
   }
 
   /** The channel chosen in Preferences › When MotionTV opens, while the lineup has it; else null. */
@@ -595,15 +621,39 @@ export class WatchScreen implements Screen {
    */
   private freshList(fresh: LoadResult): void {
     if (!fresh.ok || !fresh.channels.length) return;
-    var on = this.channels[this.currentIndex];
-    var onKey = on ? on.key : null;
+    var self = this;
+    var shown = this.channels[this.currentIndex];
+    var keyOf = function (index: number): string | null { var c = self.channels[index]; return c ? c.key : null; };
+    var playedKey = keyOf(this.playedIndex);
+    var previousPlayedKey = keyOf(this.previousIndex);
+    var notOn = this.notOn;
     this.channels = fresh.channels;
     this.forgetChannels();
+    // What is known of the channels still in the list stays: the way back from one not on, and which are not.
+    this.playedIndex = this.indexOfKey(playedKey);
+    this.previousIndex = this.indexOfKey(previousPlayedKey);
+    for (var n = 0; n < notOn.length; n++) if (this.indexOfKey(notOn[n]) >= 0) this.notOn.push(notOn[n]);
     this.categories = [];
     this.buildCategories();
-    this.currentIndex = -1;
-    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].key === onKey) this.currentIndex = i;
-    if (this.currentIndex < 0) this.currentIndex = 0;
+    this.currentIndex = shown ? this.indexOfKey(shown.key) : -1;
+    var gone = !!shown && this.currentIndex < 0;
+    if (this.currentIndex < 0) this.currentIndex = shown ? this.atOrAfterNumber(shown.number) : 0;
+    // The player's channels take their new entries: a try of the channel on, or the next one loaded in
+    // advance, goes to its address in the new list (a provider can change a channel's address or token).
+    getDeps().playback.channelsRefreshed(function (key) {
+      var at = self.indexOfKey(key);
+      return at >= 0 ? self.channels[at] : null;
+    });
+    if (gone && shown) {
+      records.info('The channel on is no longer in the list', { channel: shown.name, now: this.channels[this.currentIndex].name });
+      // On the picture, the channel now in its place plays, so that the banner and the picture agree;
+      // with the list or a number open, or Watch not shown, the next channel chosen does.
+      if (currentScreen() === this && this.overlay === 'none' && !this.runEnd && this.pendingPlay === null && !document.hidden) {
+        this.loadMessage = fresh.message;
+        this.tune(this.currentIndex, now(), 'refreshed');
+        return;
+      }
+    }
     if (this.overlay === 'list') {
       // The open list follows the channel on, as when it was opened.
       this.catFocus = this.shownCat = this.startCategory();
@@ -616,12 +666,61 @@ export class WatchScreen implements Screen {
     refresh();
   }
 
-  /** The channel on becomes [index]; the one it was is where PRE-CH goes back to. */
-  private becomeCurrent(index: number): void {
-    var was = this.channels[this.currentIndex];
-    var next = this.channels[index];
-    if (was && next && was.key !== next.key) this.previousKey = was.key;
-    this.currentIndex = index;
+  /**
+   * [channel] is handed to the player; the one handed over before it is where PRE-CH goes back to. A
+   * quick run's last step keeps the way back its first step had: the channel that first step opened was
+   * gone past at once, not watched (CH+ from 1 to 2, 3 and 4 in a run: PRE-CH goes back to 1).
+   */
+  private handedOver(channel: Channel, reason: string): void {
+    var was = this.tunedKey;
+    if (was !== null && was !== channel.key && (reason !== 'switch-run' || this.previousKey === null || this.previousKey === channel.key)) {
+      this.previousKey = was;
+    }
+    this.tunedKey = channel.key;
+  }
+
+  /** The quick run waiting to end, if any, is called off: nothing is handed to AVPlay for it. */
+  private cancelRun(): void {
+    clearTimeout(this.runTimer);
+    this.runTimer = null;
+    this.runEnd = null;
+  }
+
+  /** The quick run waiting to end, if any, ends now, as it would have: before the list opens over it. */
+  private settleRun(): void {
+    var end = this.runEnd;
+    if (end) end();
+  }
+
+  /**
+   * The quick run waiting to end, if any, is called off, and the channel shown goes back to the one
+   * playing: before a number is typed, which goes elsewhere.
+   */
+  private abandonRun(): void {
+    if (!this.runEnd) return;
+    this.cancelRun();
+    var at = this.indexOfKey(this.tunedKey);
+    if (at >= 0) this.currentIndex = at;
+  }
+
+  /** The channel with [number], else the first after it, else the last: where a channel gone was. */
+  private atOrAfterNumber(number: number): number {
+    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].number >= number) return i;
+    return this.channels.length - 1;
+  }
+
+  /** The index of the channel with [key], or -1. */
+  private indexOfKey(key: string | null): number {
+    if (key === null) return -1;
+    for (var i = 0; i < this.channels.length; i++) if (this.channels[i].key === key) return i;
+    return -1;
+  }
+
+  /** Whether [channel] is the one the player has, and starting or playing: not to be started again. */
+  private isOn(channel: Channel): boolean {
+    if (this.tunedKey !== channel.key || this.pendingPlay !== null) return false;
+    var view = getDeps().playback.view();
+    return !!view.channel && view.channel.key === channel.key && view.status !== 'failed' && view.status !== 'idle';
   }
 
   /**
@@ -631,13 +730,13 @@ export class WatchScreen implements Screen {
    * (AppViewModel.tuneTo).
    */
   private tune(index: number, selectedAt: number, reason: string, direction?: number, step?: { no: number; state: AtStep['state'] }): void {
-    clearTimeout(this.runTimer);
-    this.runTimer = null;
+    this.cancelRun();
     var selection = step ? step.no : this.markSelection();
-    this.becomeCurrent(index);
+    var channel = this.channels[index];
+    this.handedOver(channel, reason);
+    this.currentIndex = index;
     this.closeOverlay();
     this.clearTransient();
-    var channel = this.channels[index];
     // Zapping: the next channel the same way is loaded in advance once this one plays. A channel chosen
     // another way gets its neighbour in the last zap's direction, when Setup asks for it.
     var way = direction || (settings().preloadAfterPick ? this.lastDirection : 0);
@@ -729,16 +828,27 @@ export class WatchScreen implements Screen {
     // is not handed to AVPlay: the viewer has gone past it, and opening it would only close it again.
     var mark = { no: this.markSelection(), state: state };
     this.pendingPlay = null;
-    this.becomeCurrent(next);
+    this.currentIndex = next;
     this.closeOverlay();
     this.clearTransient();
     this.showBanner(brief);
-    clearTimeout(this.runTimer);
+    this.cancelRun();
     var self = this;
-    this.runTimer = setTimeout(function () {
-      self.runTimer = null;
+    var end = function (): void {
+      if (self.runEnd !== end) return;
+      self.cancelRun();
+      var shown = self.channels[self.currentIndex];
+      if (shown && self.isOn(shown)) {
+        // Back on the channel the run's first step opened, still starting or playing: it plays on.
+        self.stepsSinceTune = 0;
+        records.info('Quick run ended on the channel on: it plays on', { channel: shown.name });
+        refresh();
+        return;
+      }
       self.tune(self.currentIndex, t, 'switch-run', direction, mark);
-    }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
+    };
+    this.runEnd = end;
+    this.runTimer = setTimeout(end, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
   }
 
   /**
@@ -746,7 +856,7 @@ export class WatchScreen implements Screen {
    * change not yet painted. Background work waits meanwhile, as while a channel starts (quiet.ts).
    */
   handingOver(): boolean {
-    return this.runTimer !== null || this.pendingPlay !== null;
+    return this.runEnd !== null || this.pendingPlay !== null;
   }
 
   /** A channel chosen or stepped to: the calibration clock shows its number beside the banner. */
@@ -793,6 +903,8 @@ export class WatchScreen implements Screen {
   // ---- number entry (AppViewModel.onDigit, confirmNumberEntry) ----
 
   private onDigit(d: number, t: number): void {
+    // A quick run still to end goes nowhere: the number typed does, and until then the channel playing is on.
+    this.abandonRun();
     var base = this.overlay === 'number' ? this.numberEntry : '';
     this.numberEntry = (base + d).substring(0, NUMBER_DIGITS);
     if (this.overlay === 'list') this.leaveList();
@@ -1117,6 +1229,8 @@ export class WatchScreen implements Screen {
 
   private openList(): void {
     if (!this.channels.length) return;
+    // A quick run still to end ends here, on the channel shown: the list opens over it, and stays.
+    this.settleRun();
     if (!this.categories.length) this.buildCategories();
     else {
       // Favorites as they are now: Settings › Channels & favorites may have changed them since
@@ -1349,11 +1463,18 @@ export class WatchScreen implements Screen {
             if (this.channels.length) this.hold.start(t);
           }
           if (this.okDownAt) {
-            // Should the TV never send the key-up, the release is taken from the repeats stopping.
             clearTimeout(this.okWatchdog);
             var self = this;
             var seenAt = t;
-            this.okWatchdog = setTimeout(function () { if (self.okDownAt) self.okReleased(seenAt, true); }, 700);
+            if (repeat || !keyUpsCome()) {
+              // Should the key-up not come, the release is taken from the repeats stopping; on a TV
+              // that has sent none yet, from 700 ms with none.
+              this.okWatchdog = setTimeout(function () { if (self.okDownAt) self.okReleased(seenAt, true); }, RELEASE_INFERRED_MS);
+            } else {
+              // The key-up will come, however long OK is held: one lost meanwhile (the app hidden) is
+              // forgotten in the end, doing nothing.
+              this.okWatchdog = setTimeout(function () { self.okDownAt = 0; self.hold.stop(); refresh(); }, PRESS_FORGOTTEN_MS);
+            }
           }
         } else {
           this.okReleased(t, false);
@@ -1496,7 +1617,12 @@ export class WatchScreen implements Screen {
         clearTimeout(this.listOkWatchdog);
         var self = this;
         var seenAt = t;
-        this.listOkWatchdog = setTimeout(function () { if (self.listOkDownAt) self.channelOkReleased(seenAt); }, 700);
+        // As on the picture: inferred from the repeats stopping, or from none on a TV that sends no key-up.
+        if (repeat || !keyUpsCome()) {
+          this.listOkWatchdog = setTimeout(function () { if (self.listOkDownAt) self.channelOkReleased(seenAt); }, RELEASE_INFERRED_MS);
+        } else {
+          this.listOkWatchdog = setTimeout(function () { self.listOkDownAt = 0; }, PRESS_FORGOTTEN_MS);
+        }
       }
       return true;
     }
@@ -1565,7 +1691,8 @@ export class WatchScreen implements Screen {
     var html = '';
     if (this.overlay === 'list') html += this.list();
     var watching = this.overlay === 'none';
-    var mine = view.channel === shownChannel && this.pendingPlay === null;
+    // The same channel by its identity: a list refreshed in the background brings new objects for it.
+    var mine = !!view.channel && !!shownChannel && view.channel.key === shownChannel.key && this.pendingPlay === null;
     var problem = mine && view.status === 'failed' ? view.problem : null;
     if (problem && shownChannel && watching) html += this.reconnecting(shownChannel, problem);
     var showBanner = !!shownChannel && watching && now() < this.bannerUntil && !problem;

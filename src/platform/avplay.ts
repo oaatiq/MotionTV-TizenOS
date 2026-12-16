@@ -181,12 +181,18 @@ export class AvPlayer {
     return { ms: now() - started, detail: before + (detail.length ? ' → ' + detail.join(', ') : '') };
   }
 
-  /** Stops playback for good (leaving Watch, the app hidden), and lets go of any preload. */
+  /**
+   * Stops playback for good (leaving Watch, the app hidden), lets go of any preload, and closes every
+   * player: also the one a switch to a preloaded channel left open, closed 2 s after it otherwise. A
+   * TV that suspends the app's timers once it is hidden would keep that one open until it came back.
+   */
   stop(): void {
     this.current++;
     this.endSession();
     this.dropPreload('playback stopped');
     this.halt(this.active);
+    var list = this.players || [];
+    for (var i = 0; i < list.length; i++) if (list[i] !== this.active) this.halt(list[i]);
   }
 
   private endSession(): void {
