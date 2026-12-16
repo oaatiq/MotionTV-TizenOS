@@ -1069,6 +1069,12 @@ export class WatchScreen implements Screen {
   private openList(): void {
     if (!this.channels.length) return;
     if (!this.categories.length) this.buildCategories();
+    else {
+      // Favorites as they are now: Settings › Channels & favorites may have changed them since
+      // (ChannelListOverlay counts them from the favorites each time, as each row's ★ is).
+      var fav = this.categoryAt(BROWSE_FAVORITES);
+      if (fav >= 0) this.categories[fav].members = this.favoriteMembers();
+    }
     this.overlay = 'list';
     this.column = 'channels';
     this.railIndex = 0;

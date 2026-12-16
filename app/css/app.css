@@ -1,5 +1,14 @@
 /* Written for the oldest engine in scope (Chromium 47, 2017 TVs): no custom properties, no grid,
    no flex gap. The page is 1920×1080 on every Samsung TV this app targets. */
+/* Roboto, Android's typeface (D-03, LIM-04), in the four weights Android MotionTV's screens use: Normal,
+   Medium, SemiBold, Bold. Latin, Greek, Cyrillic and Vietnamese; other scripts (Arabic, Hebrew…) and
+   the arrows and ★ come from the TV's own fonts, as on Android. SIL Open Font License: fonts/OFL.txt. */
+@font-face { font-family: "Roboto"; font-weight: 400; font-style: normal; src: url("../fonts/roboto-400.woff2") format("woff2"); }
+@font-face { font-family: "Roboto"; font-weight: 500; font-style: normal; src: url("../fonts/roboto-500.woff2") format("woff2"); }
+@font-face { font-family: "Roboto"; font-weight: 600; font-style: normal; src: url("../fonts/roboto-600.woff2") format("woff2"); }
+@font-face { font-family: "Roboto"; font-weight: 700; font-style: normal; src: url("../fonts/roboto-700.woff2") format("woff2"); }
+/* The symbols Roboto lacks, drawn as Android draws them: from Noto Sans Symbols, its fallback (phase E). */
+@font-face { font-family: "MotionTV Symbols"; font-weight: 400; font-style: normal; src: url("../fonts/noto-symbols.woff2") format("woff2"); }
 html, body {
   width: 1920px;
   height: 1080px;
@@ -7,7 +16,7 @@ html, body {
   overflow: hidden;
   background: transparent;
   color: #ffffff;
-  font-family: "SamsungOne", "Samsung Sans", "Helvetica Neue", Arial, sans-serif;
+  font-family: "Roboto", "MotionTV Symbols", "SamsungOne", "Samsung Sans", "Helvetica Neue", Arial, sans-serif;
 }
 #av-player {
   position: absolute;
@@ -146,10 +155,11 @@ html, body {
 .mtv-conn { position: absolute; left: 96px; display: flex; align-items: center; padding: 24px 40px; border-radius: 24px; background: #1e2a3a; font-size: 44px; font-weight: 600; line-height: 52px; white-space: nowrap; }
 .mtv-conn-icon { flex: none; width: 64px; height: 64px; margin-right: 24px; }
 .mtv-conn-icon svg { display: block; width: 64px; height: 64px; }
-.mtv-body { position: absolute; left: 96px; top: 166px; width: 1496px; height: 779px; display: flex; }
+.mtv-body { position: absolute; left: 96px; top: 166px; width: 1496px; height: 771px; display: flex; }
 .mtv-foot { position: absolute; left: 96px; bottom: 54px; width: 1496px; }
 .mtv-foot-line { height: 2px; margin-bottom: 16px; background: rgba(255, 255, 255, 0.1); }
-.mtv-hints { font-size: 40px; line-height: 47px; color: #b7c2d0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+/* line-height normal: the line grows to the ▶ ◀ ▲ ▼ of its fallback font, Noto Sans Symbols, as Android's does (55 px, not 47: phase E). */
+.mtv-hints { font-size: 40px; line-height: normal; color: #b7c2d0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .mtv-divider { flex: none; width: 4px; margin: 0 28px; background: rgba(255, 255, 255, 0.1); }
 
 .mtv-rail { flex: none; width: 160px; padding-top: 4px; text-align: center; }
@@ -177,7 +187,7 @@ html, body {
 .mtv-choice.focus .mtv-choice-name, .mtv-choice.focus .mtv-choice-brings, .mtv-choice.focus .mtv-choice-tag { color: #00131c; }
 .mtv-choice-tag { flex: none; margin-left: 24px; font-size: 36px; font-weight: 600; color: #2ec4f3; white-space: nowrap; }
 .mtv-chooser-failed { font-size: 40px; color: #ffc53d; }
-.mtv-chooser-hint { font-size: 40px; color: #b7c2d0; }
+.mtv-chooser-hint { font-size: 40px; color: #b7c2d0; white-space: pre; }
 
 .mtv-cats { flex: none; width: 500px; margin-left: 28px; display: flex; flex-direction: column; }
 .mtv-search { flex: none; display: flex; align-items: center; height: 96px; padding: 0 36px; border-radius: 48px; background: #121a26; box-shadow: inset 0 0 0 6px #1e2a3a; font-size: 40px; white-space: nowrap; overflow: hidden; }
@@ -198,13 +208,20 @@ html, body {
 .mtv-kcount { flex: none; margin-left: 20px; color: #b7c2d0; font-weight: normal; }
 .mtv-krow.focus .mtv-kcount { color: #00131c; }
 
-.mtv-chans { flex: 1; min-width: 0; position: relative; height: 779px; overflow: hidden; }
+.mtv-chans { flex: 1; min-width: 0; position: relative; height: 771px; overflow: hidden; }
 .mtv-crows { position: absolute; left: 0; right: 0; }
 .mtv-crow { display: flex; align-items: center; height: 100px; padding: 0 32px 0 8px; border-radius: 20px; box-sizing: border-box; font-size: 44px; white-space: nowrap; }
 .mtv-crow.logo { height: 136px; }
 .mtv-crow.two { height: 142px; }
 .mtv-crow.current { background: #1e2a3a; }
 .mtv-crow.focus { background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; }
+/* Android's focus ripple: every TV control is clip, clickable (Material 3's ripple), then its background
+   and border, so its focused state layer, black at 10 %, lies over all of the control: background, border
+   and text (#2ec4f3 shows as #29b0da, the white border as #e5e5e5; measured on the phase E references).
+   brightness(0.9) is the same 0.9 × every colour. Not on text fields or Diagnostics' entries: no ripple there. */
+.mtv-tile.focus, .mtv-choice.focus, .mtv-krow.focus, .mtv-crow.focus, .mtv-menu-row.focus, .mtv-form-row.focus,
+.mtv-add-tile.focus, .mtv-btn.focus, .mtv-toggle.focus, .mtv-pl-row.focus, .mtv-pl-use.focus, .mtv-set-row.focus,
+.mtv-ws-card.focus { -webkit-filter: brightness(0.9); filter: brightness(0.9); }
 .mtv-mark { flex: none; width: 32px; font-size: 28px; color: #2ec4f3; }
 .mtv-crow.focus .mtv-mark { color: #00131c; }
 .mtv-num { flex: none; width: 116px; font-weight: bold; }
@@ -250,7 +267,7 @@ html, body {
 .mtv-empty-cat { font-size: 40px; line-height: 47px; color: #b7c2d0; }
 
 /* More (ChannelMore.kt): where the rail and the categories were, as wide, at the right of the channels. */
-.mtv-more { flex: none; width: 688px; height: 779px; display: flex; flex-direction: column; }
+.mtv-more { flex: none; width: 688px; height: 771px; display: flex; flex-direction: column; }
 .mtv-more-head { flex: none; display: flex; align-items: center; }
 .mtv-more-num { flex: none; margin-right: 24px; font-size: 52px; font-weight: bold; color: #2ec4f3; white-space: nowrap; }
 .mtv-logo.more { width: 128px; height: 128px; margin-right: 24px; }

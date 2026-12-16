@@ -65,7 +65,7 @@ echo "Building the $FLAVOUR build…"
 (cd "$ROOT" && npm run --silent "$BUILD_SCRIPT")
 
 rm -rf "$STAGE"
-mkdir -p "$STAGE/js" "$STAGE/css"
+mkdir -p "$STAGE/js" "$STAGE/css" "$STAGE/fonts"
 
 # config.xml with the chosen <access> between the markers, and the build's name.
 node - "$ROOT/app/config.xml" "$STAGE/config.xml" "$ACCESS" "$APP_NAME" "$VERSION" <<'EOF'
@@ -86,6 +86,7 @@ EOF
 sed "s#<title>[^<]*</title>#<title>$APP_NAME</title>#" "$ROOT/app/index.html" > "$STAGE/index.html"
 cp "$ROOT/app/icon.png" "$STAGE/"
 cp "$ROOT/app/css/app.css" "$STAGE/css/"
+cp "$ROOT/app/fonts/"*.woff2 "$ROOT/app/fonts/"OFL*.txt "$STAGE/fonts/"
 cp "$ROOT/app/js/app.js" "$STAGE/js/"
 
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"

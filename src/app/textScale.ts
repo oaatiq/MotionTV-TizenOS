@@ -1,7 +1,8 @@
 // Preferences › Text size on TV (Theme.kt ScaledText, LocalTextScale): 100, 125 or 150 % on TV and the
 // start-up screen, for Viewers who see poorly; Settings and the quick setup keep their sizes. As on
-// Android, everything in sp grows (text, and the heights made of lines of text) and sizes in dp stay as
-// they are, but for the widths Android grows with the text: the channel list's rail, categories and
+// Android, everything in sp grows (text, and the heights made of lines of text), by Compose's tables
+// rather than by the percentage (spToDp: large text grows less), and sizes in dp stay as they are,
+// but for the widths Android grows with the text by the percentage itself: the channel list's rail, categories and
 // panel (ChannelListOverlay), the mark and number of a row, the banner's Now and Next labels, the
 // search field's magnifier.
 //
@@ -54,6 +55,77 @@ function px(n: number, s: number): number {
   return Math.round(n * s);
 }
 
+// ---- Android's sp at a text size ----
+// FluxTV's ScaledText multiplies the font scale (Density(density, fontScale × scale)), and Compose
+// (1.7.3, FontScaleConverterFactory: on every Android version, from a scale of 1.03 on) does not turn
+// an sp into scale × sp but reads it from tables, so that large text grows less than small: at 125 %,
+// 20 sp is 23, 22 sp 24.5, 30 sp and up stay as they are (below 100 sp). Font sizes and line heights in
+// sp both go through it; sizes in dp grow by the scale itself. Measured on the phase E references.
+var SP_POINTS = [8, 10, 12, 14, 18, 20, 24, 30, 100];
+var SP_TABLES: [number, number[]][] = [
+  [1.15, [9.2, 11.5, 13.8, 16.4, 19.8, 21.8, 25.2, 30, 100]],
+  [1.3, [10.4, 13, 15.6, 18.8, 21.6, 23.6, 26.4, 30, 100]],
+  [1.5, [12, 15, 18, 22, 24, 26, 28, 30, 100]],
+  [1.8, [14.4, 18, 21.6, 24.4, 27.6, 30.8, 32.8, 34.8, 100]],
+  [2, [16, 20, 24, 26, 30, 34, 36, 38, 100]]
+];
+
+/** FontScaleConverterTable.lookupAndInterpolate: between two points in a line; past the last, its ratio. */
+function lookUp(sp: number, from: number[], to: number[]): number {
+  for (var i = 0; i < from.length; i++) {
+    if (sp === from[i]) return to[i];
+    if (sp < from[i]) {
+      var s0 = i ? from[i - 1] : 0;
+      var d0 = i ? to[i - 1] : 0;
+      return d0 + (to[i] - d0) * (sp - s0) / (from[i] - s0);
+    }
+  }
+  return sp * to[to.length - 1] / from[from.length - 1];
+}
+
+/** The dp an [sp] is at the font scale [scale] (FontScaleConverterFactory.forScale, convertSpToDp). */
+export function spToDp(sp: number, scale: number): number {
+  if (scale < 1.03) return sp * scale;
+  var lower = -1;
+  for (var i = 0; i < SP_TABLES.length; i++) {
+    if (Math.abs(SP_TABLES[i][0] - scale) < 0.005) return lookUp(sp, SP_POINTS, SP_TABLES[i][1]);
+    if (SP_TABLES[i][0] < scale) lower = i;
+  }
+  // Past the last table: the scale itself. Before the first: from 1 ×.
+  if (lower === SP_TABLES.length - 1) return sp * scale;
+  var startScale = lower < 0 ? 1 : SP_TABLES[lower][0];
+  var start = lower < 0 ? SP_POINTS : SP_TABLES[lower][1];
+  var end = SP_TABLES[lower + 1];
+  var t = Math.min(1, Math.max(0, (scale - startScale) / (end[0] - startScale)));
+  var mixed: number[] = [];
+  for (var k = 0; k < SP_POINTS.length; k++) {
+    var a = lookUp(SP_POINTS[k], SP_POINTS, start);
+    mixed.push(a + (lookUp(SP_POINTS[k], SP_POINTS, end[1]) - a) * t);
+  }
+  return lookUp(sp, SP_POINTS, mixed);
+}
+
+/** The px at [s] of a size in sp that is [px100] px at 100 % (2 px per dp), to 1/100 px. */
+export function spPx(px100: number, s: number): number {
+  return Math.round(spToDp(px100 / 2, s) * 2 * 100) / 100;
+}
+
+/**
+ * The height of one line of Roboto at [fontPx] (hhea 1900 and 500 per 2048, each rounded, as Android
+ * and Chromium round them): what a line of text of that size takes, its line height trimmed (52 px at 44).
+ */
+export function robotoLine(fontPx: number): number {
+  return Math.round(fontPx * 1900 / 2048) + Math.round(fontPx * 500 / 2048);
+}
+
+/**
+ * The height of a line of [fontPx] text with a symbol of Noto Sans Symbols in it (hhea 2189 and 600
+ * per 2048), each rounded as Android and Chromium round them: 55 px at 40 px.
+ */
+export function symbolLine(fontPx: number): number {
+  return Math.round(fontPx * 2189 / 2048) + Math.round(fontPx * 600 / 2048);
+}
+
 /** The list's sizes at [percent] (ChannelListOverlay, ChannelRow, CategoryRow at 2 px per dp). */
 export function layoutFor(percent: number): ListLayout {
   var s = percent / 100;
@@ -64,13 +136,19 @@ export function layoutFor(percent: number): ListLayout {
   var categories = Math.round((250 + 120 * (s - 1)) * 2);
   // Rail, 14 dp, categories, then the divider: 14 dp, 2 dp, 14 dp.
   var channels = content - rail - 28 - categories - 60;
-  var header = px(80, s);
+  // The header's line: the title (30 sp), how many channels (20 sp), the clock (34 sp).
+  var header = Math.max(robotoLine(spPx(68, s)), robotoLine(spPx(60, s)), robotoLine(spPx(40, s)));
   var bodyTop = OVERSCAN_Y + header + 32;
-  // The hint strip: 8 dp, a line of 1 dp, 8 dp, one line of 20 sp text.
-  var foot = 34 + px(47, s);
+  // The hint strip: 8 dp, a line of 1 dp, 8 dp, one line of 20 sp text. Each hint has a ▶ ◀ ▲ or ▼,
+  // from Noto Sans Symbols, whose ascent and descent the line grows to on Android (and in Chromium).
+  var foot = 34 + symbolLine(spPx(40, s));
   var bodyHeight = SCREEN_H - OVERSCAN_Y - foot - bodyTop;
-  // Two lines of 27 sp and 23 sp and 2 dp between, or the logo and its bar, with 9 dp above and below.
-  var twoLines = Math.max(px(54, s) + px(46, s) + 4, 106) + 36;
+  // ChannelRow on two lines: at least the line heights of 27 sp and 23 sp and 2 dp between, or the
+  // logo (44 dp) and its bar (5 dp, 4 dp), with 9 dp above and below (heightIn min, rounded to px);
+  // more when its lines of 22 sp and 18 sp, each as tall as its font, take more (from 150 %).
+  var least = Math.round(2 * (Math.max(spToDp(27, s) + spToDp(23, s) + 2, 53) + 18));
+  var twoLines = Math.max(least, robotoLine(spPx(44, s)) + 4 + robotoLine(spPx(36, s)) + 36);
+  var name = robotoLine(spPx(44, s));
   return {
     scale: s,
     panel: panel,
@@ -82,14 +160,14 @@ export function layoutFor(percent: number): ListLayout {
     bodyTop: bodyTop,
     bodyHeight: bodyHeight,
     categoriesHeight: bodyHeight - 96 - 20,
-    badge: 24 + 48 + Math.max(64, px(52, s)),
+    badge: 24 + 48 + Math.max(64, name),
     header: header,
     mark: px(32, s),
     number: px(116, s),
     twoLines: twoLines,
-    logoRow: Math.max(px(52, s), 88) + 48,
-    plainRow: px(52, s) + 48,
-    categoryRow: px(47, s) + 48,
+    logoRow: Math.max(name, 88) + 48,
+    plainRow: name + 48,
+    categoryRow: robotoLine(spPx(40, s)) + 48,
     bannerLabel: px(144, s),
     searchIcon: px(48, s)
   };
@@ -145,9 +223,9 @@ function writeStyle(percent: number): void {
       if (rule.type !== 1 || !rule.style) continue;
       var parts: string[] = [];
       var size = /^([\d.]+)px$/.exec(rule.style.fontSize || '');
-      if (size) parts.push('font-size:' + px(parseFloat(size[1]), s) + 'px');
+      if (size) parts.push('font-size:' + spPx(parseFloat(size[1]), s) + 'px');
       var line = /^([\d.]+)px$/.exec(rule.style.lineHeight || '');
-      if (line) parts.push('line-height:' + px(parseFloat(line[1]), s) + 'px');
+      if (line) parts.push('line-height:' + spPx(parseFloat(line[1]), s) + 'px');
       if (!parts.length) continue;
       var selectors = rule.selectorText.split(',');
       var scoped: string[] = [];
@@ -160,7 +238,7 @@ function writeStyle(percent: number): void {
   }
   for (var h = 0; h < TEXT_HEIGHTS.length; h++) {
     var t = TEXT_HEIGHTS[h];
-    css.push(scope + t[0] + '{' + t[1] + ':' + t[2] * px(t[3], s) + 'px}');
+    css.push(scope + t[0] + '{' + t[1] + ':' + Math.round(t[2] * spPx(t[3], s)) + 'px}');
   }
   var L = layoutFor(percent);
   css.push(

@@ -104,7 +104,7 @@ function panel(req, res) {
   });
 }
 
-var TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+var TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2' };
 var configDelayMs = 0;
 /** The playlist answered late, so that a load can be seen. */
 var playlistDelayMs = 0;
@@ -182,7 +182,33 @@ async function main() {
     });
     await page.addInitScript({ path: path.join(__dirname, 'mock-tizen.js') });
 
-    var shot = function (name) { return page.screenshot({ path: path.join(OUT, name) }); };
+    // With PARITY_DUMP=1, each shot also gets <name>.json: every line of text on screen, its box, size,
+    // weight and colour, for tools/parity-measure.py to measure against the Android references (phase E).
+    var shot = async function (name) {
+      await page.screenshot({ path: path.join(OUT, name) });
+      if (!process.env.PARITY_DUMP) return;
+      var boxes = await page.evaluate(function () {
+        var out = [];
+        var walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+        var node;
+        while ((node = walk.nextNode())) {
+          var s = node.nodeValue.replace(/[\s ]+/g, ' ').trim();
+          var el = node.parentElement;
+          if (!s || !el || el.closest('script,style')) continue;
+          var cs = getComputedStyle(el);
+          if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
+          var range = document.createRange();
+          range.selectNodeContents(node);
+          var b = range.getBoundingClientRect();
+          if (b.width < 1 || b.height < 1) continue;
+          var e = el.getBoundingClientRect();
+          out.push({ text: s, l: b.left, t: b.top, r: b.right, b: b.bottom, el: [e.left, e.top, e.right, e.bottom],
+            size: cs.fontSize, weight: cs.fontWeight, family: cs.fontFamily.split(',')[0], color: cs.color, cls: el.className });
+        }
+        return out;
+      });
+      fs.writeFileSync(path.join(OUT, name.replace(/\.png$/, '.json')), JSON.stringify(boxes, null, 1));
+    };
     var wait = function (ms) { return page.waitForTimeout(ms); };
     var text = function () { return page.evaluate(function () { return document.body.innerText; }); };
     var html = function () { return page.evaluate(function () { return document.getElementById('root').innerHTML; }); };
@@ -503,7 +529,10 @@ async function main() {
       return { cls: document.getElementById('root').className, h: row ? Math.round(row.getBoundingClientRect().height) : 0,
         font: row ? getComputedStyle(row.querySelector('.mtv-cname')).fontSize : '' };
     });
-    check(/ts125/.test(big.cls) && big.font === '55px' && big.h === 166, 'Large: the list\'s text 125 % (44 → 55 px), a two-line row 166 px (' + JSON.stringify(big) + ')');
+    // As on Android (Compose's font scale tables): 22 sp is 24.5 sp at 125 %, a two-line row 73.25 dp.
+    check(/ts125/.test(big.cls) && big.font === '49px' && big.h === 147, 'Large: the list\'s text at 125 % as Android has it (44 → 49 px), a two-line row 147 px (' + JSON.stringify(big) + ')');
+    check(/mtv-kname" dir="auto">Favorites<\/span><span class="mtv-kcount">1</.test(await html()) && /mtv-crow two focus[^]*?Channel One[^]*?mtv-star">★</.test(await html()),
+      'Favorites counts the favorite made in Settings (1), as its row\'s ★ shows (phase E)');
     await shot('tizen-D08-list-large-text.png');
     await key('Enter', 600);
     await remote(KEY.menu, 400);

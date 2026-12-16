@@ -31,7 +31,7 @@ var DEMO = '#EXTM3U\n' +
   '#EXTINF:-1 group-title="Open movies",Big Buck Bunny (DASH)\nhttps://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd\n';
 var PLAYLIST = process.argv[3] ? fs.readFileSync(process.argv[3], 'utf8') : DEMO;
 
-var TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json' };
+var TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2' };
 
 function serve() {
   var server = http.createServer(function (req, res) {
