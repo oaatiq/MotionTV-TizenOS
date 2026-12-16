@@ -225,7 +225,7 @@ shows the look, not the current geometry or words. Recapture R-19 replaces it.
 | SET-08 | Even volume | SR `evenVolume` | true | — | — | — | — | PLATFORM BLOCKED | TV | LIM-08 |
 | SET-09 | Maximum quality | SR `maxVideoHeight` | Auto | — | — | = Android | — | NOT IMPLEMENTED | J-15 | LIM-07 |
 | SET-10 | Match refresh rate | SR `frameRateMatching` | false | — | — | — | — | PLATFORM BLOCKED | TV | LIM-09 |
-| SET-11 | Start with the TV | SR `startOnBoot`, `BootReceiver.kt` | true | — | — | — | a line of guidance in Preferences: the TV's own Autorun Last App setting (D-04) | PLATFORM BLOCKED | TV | LIM-16 |
+| SET-11 | Start with the TV | SR `startOnBoot`, `BootReceiver.kt` | true | — | — | — | a line of guidance in Preferences: the TV's own Autorun Last App setting, MotionTV on screen at power-off, and that many TVs reopen only store apps that way (D-04, tizen-D09-start-with-tv) | PLATFORM BLOCKED | DJ J-15; TV | LIM-16 |
 | SET-12 | When MotionTV opens | SR `openOnChosenChannel`, `startChannelStableId` | last channel | — | `playlists.ts`, `settingsPages.ts` `StartChannelPage` | = Android | Last channel, or A chosen channel with its page (0–9 to a number); the last channel by default | NOT TESTED | UT, DJ J-15 | LIM-17 |
 | SET-13 | Playlist refresh | SR `refreshIntervalHours` | 12 h | — | `playlists.ts` `refreshIntervalHours`, `sources.ts` | = Android | Every 6 / 12 / 24 hours; 12 by default | NOT TESTED | J-15 | — |
 | SET-14 | Player name | SR `userAgent` | "" | — | set `userAgent`, Preferences | = Android | Preferences › Player name, MotionTV's own by default | NOT TESTED | J-15 | — |

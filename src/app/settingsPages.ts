@@ -422,9 +422,13 @@ export class PreferencesPage implements Page {
       },
       {
         // D-04: a Samsung TV opens the app last used by itself, where it has the setting; MotionTV cannot.
+        // LIM-16: many 2019–2020 TVs reopen only store and built-in apps that way, not ones installed from a
+        // computer (Developer Mode), and only when the app was on screen as the TV went off.
         key: 'startOnBoot', label: 'Start with the TV', title: 'Start MotionTV when the TV turns on',
-        description: 'A Samsung TV can open the app last used when it turns on, with nothing to press: on the TV, ' +
-          'Settings › General › Smart Features › Autorun Last App, where the TV has it. MotionTV then opens on the channel Opens on says.',
+        description: 'A Samsung TV can open the app last used when it turns on: on the TV, ' +
+          'Settings › General › Smart Features › Autorun Last App, where the TV has it. Turn the TV off with MotionTV on screen. ' +
+          'Many TVs do this only for apps from the Samsung store, not for apps installed from a computer, as MotionTV is for now. ' +
+          'If it does not open, put MotionTV first on the TV\'s home screen. MotionTV opens on the channel Opens on says.',
         type: { kind: 'info', value: 'On the TV' }
       },
       {

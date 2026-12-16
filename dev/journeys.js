@@ -541,7 +541,12 @@ async function main() {
     await key('Enter', 400);
     await key('ArrowLeft', 300);
     check(/mtv-set-row focus[^]*?Normal/.test(await html()), '◀: Normal again');
-    for (var dp = 0; dp < 4; dp++) await key('ArrowDown');
+    for (var dp = 0; dp < 3; dp++) await key('ArrowDown');
+    check(/mtv-set-row focus[^]*?Start with the TV[^]*?On the TV/.test(await html()) &&
+      await hasText(/Autorun Last App[^]*with MotionTV on screen[^]*not for apps installed from a computer[^]*first on the TV.s home screen/),
+      'Start with the TV: the TV\'s own setting, and what the TV does with apps installed from a computer (LIM-16)');
+    await shot('tizen-D09-start-with-tv.png');
+    await key('ArrowDown');
     check(/mtv-set-row focus[^]*?Opens on[^]*?Last channel/.test(await html()) && await hasText(/◀︎ ▶︎: change\s+•\s+OK: choose\s+•\s+Back: Settings/),
       'Opens on: Last channel; "◀ ▶: change • OK: choose"');
     await key('ArrowRight', 300);
