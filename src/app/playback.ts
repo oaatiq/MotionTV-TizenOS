@@ -141,6 +141,34 @@ export interface LineupFacts {
   readyMs: number;
 }
 
+/**
+ * A CH+ or CH− change as Watch saw it: what was loaded in advance for the channel at its last step
+ * (a quick run is handed to AVPlay 400 or 700 ms later), and how many steps it took.
+ */
+export interface AtStep {
+  state: 'ready' | 'loading' | 'missed' | 'none';
+  steps: number;
+}
+
+/** What Watch knows of a change that the tune record keeps. */
+export interface PlayExtras {
+  /** For the first channel after launch: how the channels came. */
+  lineup?: LineupFacts | null;
+  /** The number the calibration clock showed beside the banner, to match a film to this tune. */
+  selection?: number | null;
+  atStep?: AtStep | null;
+}
+
+/** The app's first channel, until it plays or is given up: retries included (a "launch" record). */
+interface Launch {
+  key: string;
+  channel: string;
+  selectedAt: number;
+  fromPageStartMs: number | null;
+  lineup: LineupFacts | null;
+  tries: number;
+}
+
 interface Stall {
   since: number;
   /** The current window of STALL_TIMEOUT_MS, and AVPlay's buffering percentage when it opened. */
@@ -176,11 +204,12 @@ interface Tune {
   preloadLetGo: boolean;
   /** Why the next channel was not loaded when it was asked for, if it was not. */
   nextSkipped: string | null;
-  /** What was loaded in advance for this channel when it was chosen (step 4 of docs/CHANNEL-START.md). */
+  /** What was loaded in advance for this channel when it was handed to AVPlay (step 4 of docs/CHANNEL-START.md). */
   inAdvance: InAdvance;
-  /** For the app's first tune: when it was chosen, from the page's start, and how its channels came. */
-  fromPageStartMs: number | null;
-  lineup: LineupFacts | null;
+  /** For a CH+ or CH− change: the same at its last step, and its steps. */
+  atStep: AtStep | null;
+  /** The calibration clock's number for this selection; null for a tune the app made on its own. */
+  selectionNo: number | null;
   /** The start and resume buffers handed to AVPlay; null: the TV's own. */
   buffer: BufferPlan | null;
   /** Every track AVPlay listed at play(); the audio playing then, now, and its changes; AVPlay's events. */
@@ -280,8 +309,9 @@ export class Playback {
   /** Stalls of the channel on put down to a preload, in this run of the app; and why preloading stopped, if it did. */
   private preloadStalls = 0;
   private preloadStopped: string | null = null;
-  /** No tune yet in this run of the app: the next is the first after launch. */
+  /** No channel chosen yet in this run of the app: the next is the launch's. */
   private firstOfRun = true;
+  private launch: Launch | null = null;
 
   /**
    * [allowPreload] says whether the next channel may be loaded in advance now: the setting, and a
@@ -348,13 +378,12 @@ export class Playback {
   /**
    * Plays [channel], as chosen by a person at [selectedAt] (monotonic clock), or by the app itself.
    * [next]: the channel to load in advance once this one plays (the next one in a zap's direction).
-   * [lineup]: for the first channel after launch, how the channels came.
+   * [extras]: what Watch knows of the change, for the records.
    */
-  play(channel: Channel, selectedAt: number, reason: string, testId: string | null, next?: Channel | null, lineup?: LineupFacts | null): void {
+  play(channel: Channel, selectedAt: number, reason: string, testId: string | null, next?: Channel | null, extras?: PlayExtras): void {
     var before = this.tune;
-    var first = this.firstOfRun;
-    this.firstOfRun = false;
     this.leave();
+    this.followLaunch(channel, selectedAt, reason, testId, extras ? extras.lineup || null : null);
     if (!automatic(reason)) {
       this.policy.reset();
       this.slow.reset();
@@ -381,7 +410,8 @@ export class Playback {
       next: next || null, preloadAsked: false, preloadStartedAt: null, stallsWhileLoadingNext: 0, preloadLetGo: false, nextSkipped: null,
       // AVPlay says, as the channel is handed to it, when a preload was ready, loading or missed.
       inAdvance: { state: 'none', why: this.nothingLoaded(before, channel), heldMs: null },
-      fromPageStartMs: first ? sinceNavigationStart(selectedAt) : null, lineup: first && lineup ? lineup : null, buffer: buffer,
+      atStep: extras && extras.atStep ? extras.atStep : null,
+      selectionNo: extras && typeof extras.selection === 'number' ? extras.selection : null, buffer: buffer,
       tracks: null, audioAtStart: null, audio: null, audioKnown: false, audioFirstReadMs: null, audioCheckedAt: null, audioCheckTimer: null, audioChanges: [], events: [], eventCount: 0, preload: null,
       preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0,
       codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, left: false, outcome: null,
@@ -407,6 +437,7 @@ export class Playback {
     if (!this.tune) return;
     records.info('Playback stopped: ' + reason);
     this.leave();
+    this.endLaunch(null, 'left before a picture: ' + reason);
     this.player.stop();
     this.tune = null;
     this.policy.reset();
@@ -453,7 +484,7 @@ export class Playback {
     this.policy.reset();
     this.healFailure = null;
     this.healRounds = 0;
-    this.play(tune.channel, now(), 'network-back', null);
+    this.play(tune.channel, now(), 'network-back', null, this.nextAfterTry(tune));
   }
 
   /** Resolves with the current tune's record once it has one (played or failed), or null after [ms]. */
@@ -594,6 +625,7 @@ export class Playback {
       this.healRounds = 0;
       this.lostPicture = false;
       this.screensaver(false);
+      if (this.launch && this.launch.key === tune.channel.key) this.endLaunch(s.at, null);
       this.onChange();
       // The next channel starts loading now, on the next turn: not from inside AVPlay's own callback.
       if (tune.next) {
@@ -647,6 +679,53 @@ export class Playback {
     if (before.preloadLetGo) return 'let go: the channel before stalled while it loaded';
     var why = this.player.letGoReason();
     return why ? 'let go: ' + why : 'let go';
+  }
+
+  /**
+   * The channel to load in advance once a try of [tune]'s own channel plays: the one it had, so that the
+   * next zap after a recovery is not cold. Not when loading it made this channel stall or freeze. The
+   * rules are checked again before it is loaded: the setting, the provider, a pause, the memory free.
+   */
+  private nextAfterTry(tune: Tune): Channel | null {
+    return tune.preloadLetGo ? null : tune.next;
+  }
+
+  /** What is loaded in advance for [channel] now, for Watch to note at each step of a zap. */
+  inAdvanceNow(channel: Channel): 'ready' | 'loading' | 'missed' | 'none' {
+    return this.player.preloadState(streamRequestFor(channel.entry, settings().userAgent).address);
+  }
+
+  /**
+   * Follows the app's first channel from its choice until it plays, through the automatic tries, so
+   * that a launch that needed a second try is counted, and one that never played is said. A person's
+   * own choice before the picture ends it, unplayed.
+   */
+  private followLaunch(channel: Channel, selectedAt: number, reason: string, testId: string | null, lineup: LineupFacts | null): void {
+    if (testId) return;
+    if (this.launch && !automatic(reason)) {
+      this.endLaunch(null, channel.key === this.launch.key ? 'chosen again before a picture' : 'another channel chosen before a picture');
+    }
+    if (this.firstOfRun && !automatic(reason)) {
+      this.firstOfRun = false;
+      this.launch = { key: channel.key, channel: channel.name, selectedAt: selectedAt, fromPageStartMs: sinceNavigationStart(selectedAt), lineup: lineup, tries: 0 };
+    }
+    if (this.launch && this.launch.key === channel.key) this.launch.tries++;
+  }
+
+  /** The launch's record: played at [pictureAt] (its first playback report), or given up for [why]. */
+  private endLaunch(pictureAt: number | null, why: string | null): void {
+    var l = this.launch;
+    if (!l) return;
+    this.launch = null;
+    var d = records.deviceSummary();
+    records.addRaw({
+      kind: 'launch', at: wallTime(), platform: d.platform, tvModel: d.tvModel, buildAccess: d.buildAccess, channel: l.channel,
+      played: pictureAt !== null, why: why, tries: l.tries,
+      // From the page's start: the selection; how the channels came; from the selection to the first report.
+      fromPageStartMs: l.fromPageStartMs, lineup: l.lineup,
+      toFirstReportMs: pictureAt !== null ? Math.round(pictureAt - l.selectedAt) : null,
+      waitedMs: Math.round((pictureAt !== null ? pictureAt : now()) - l.selectedAt)
+    });
   }
 
   /** Whether [tune]'s next channel was loading at [at]: started, within PRELOAD_BURST_MS, and not let go. */
@@ -889,7 +968,7 @@ export class Playback {
       var self = this;
       this.healTimer = setTimeout(function () {
         self.healTimer = null;
-        if (self.tune === tune) self.play(tune.channel, now(), 'auto-heal', null);
+        if (self.tune === tune) self.play(tune.channel, now(), 'auto-heal', null, self.nextAfterTry(tune));
       }, HEAL_ROUND_MS);
     } else {
       records.error('Not tried again: ' + tune.channel.name, { code: code, problem: f.problem });
@@ -929,7 +1008,7 @@ export class Playback {
     records.warn('Trying ' + tune.channel.name + ' again', { attempt: this.policy.attempt, inMs: delay, after: why, problem: f.problem });
     this.retryTimer = setTimeout(function () {
       self.retryTimer = null;
-      if (self.tune === tune) self.play(tune.channel, now(), 'auto-retry', null);
+      if (self.tune === tune) self.play(tune.channel, now(), 'auto-retry', null, self.nextAfterTry(tune));
     }, delay);
     this.show('connecting', null);
   }
@@ -1024,11 +1103,12 @@ export class Playback {
         bufferingEvents: tune.buffering,
         // Set when the channel was loaded in advance while the viewer zapped.
         preload: tune.preload,
-        // Whether the channel chosen was ready, still loading, missed or not loaded at all, and why.
+        // Whether the channel chosen was ready, still loading, missed or not loaded when handed to AVPlay,
+        // and why; for a CH+ or CH− change, the same at its last step, and its steps.
         inAdvance: tune.inAdvance,
-        // The app's first tune: when it was chosen from the page's start, and how its channels came.
-        fromPageStartMs: tune.fromPageStartMs,
-        lineup: tune.lineup,
+        atStep: tune.atStep,
+        // The number beside the calibration clock at the selection, for matching a film to this tune.
+        selectionNo: tune.selectionNo,
         // When this tune started loading the next channel, if it had by the time of this record.
         nextLoadStartedMs: tune.preloadStartedAt !== null ? Math.round(tune.preloadStartedAt - tune.tuneAt) : null,
         headersNotSent: tune.notSent.length ? tune.notSent : null,

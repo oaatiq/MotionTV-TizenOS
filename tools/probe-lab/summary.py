@@ -9,20 +9,25 @@ It prints, per TV and per packaging variant (build access): the device inventory
 every test case, a suggested CORS grade, and the tune times: P50 and P95 for each kind of change
 (loaded in advance and ready, loaded in advance and still loading, from nothing, picked from the
 list...), for each step of a tune, and for each start buffer, with the stalls of what was watched; how
-often the next channel was ready at a CH+ or CH− press, and why not; and the time from the app's
-launch to its first channel. Every export holds all of a TV's records, so records
-repeated across exports are counted once. The suggested grade follows the test plan's rule; the
+often the next channel was ready at a CH+ or CH− change, at its last step and when handed to AVPlay,
+and why not; and the time from the app's launch to its first channel, retries included, with the
+launches that never played. Every export holds all of a TV's records, so records repeated across
+exports are counted once. The suggested grade follows the test plan's rule; the
 decision stays with the people reviewing it.
 
 Calibration (docs/TEST-PROTOCOL.md, section 7): a CSV read off a film of the screen with the app's
 calibration clock on, one row per change of channel, with the clock as it reads in the first frame
-that shows the banner, and in the first frame that shows the new channel's picture:
+that shows the banner, and in the first frame that shows the new channel's picture. Two columns are
+optional: the number under the clock in the banner frame (selection), and the clock in the first
+frame where the old picture is gone (black):
 
-    banner,picture
-    18:02:11.482,18:02:12.517
+    banner,picture,selection,black
+    18:02:11.482,18:02:12.517,14,18:02:11.801
 
-Each row is matched to the tune whose selection was within a second of its banner; it gives the time
-from the selection to the visible picture, and from AVPlay's first playback report to it. Without
+A row with a number is matched to the tune with that number whose selection was within 5 s of its
+banner; a row without one, to the only tune whose selection was within a second of it. It gives the
+time from the selection to the visible picture, and from AVPlay's first playback report to it; with
+the black column, when the old picture went and how long the screen stood without a picture. Without
 --calibration, results/calibration.csv is read when it is there.
 """
 
@@ -145,29 +150,44 @@ def day_diff(a, b):
 
 
 def read_calibration(path):
+    """The filmed changes: dicts of banner, picture, black (or None) and selection (or None), times as ms of the day."""
     rows = []
+    names = ["banner", "picture"]
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f):
             cells = [c.strip() for c in line.split(",")]
-            if len(cells) < 2 or (n == 0 and cells[0].lower() == "banner"):
+            if n == 0 and cells and cells[0].lower() == "banner":
+                names = [c.lower() for c in cells]
                 continue
-            banner, picture = time_of_day(cells[0]), time_of_day(cells[1])
-            if banner is not None and picture is not None:
-                rows.append((banner, picture))
+            row = dict(zip(names, cells))
+            banner, picture = time_of_day(row.get("banner", "")), time_of_day(row.get("picture", ""))
+            if banner is None or picture is None:
+                continue
+            number = row.get("selection", "").lstrip("#")
+            rows.append({"banner": banner, "picture": picture, "black": time_of_day(row.get("black", "")),
+                         "selection": int(number) if number.isdigit() else None})
     return rows
 
 
 def calibrate(rows, tunes):
-    """Each filmed change matched to its tune: (tune, selection → visible ms, first report → visible ms); and the rows not matched."""
+    """Each filmed change matched to its tune: (tune, selection → visible ms, first report → visible ms,
+    selection → old picture gone ms or None); and the number of rows not matched."""
     matched, unmatched = [], 0
     candidates = [t for t in tunes if timing(t, "selectedWallMs") is not None and timing(t, "firstReportWallMs") is not None]
-    for banner, picture in rows:
-        near = [t for t in candidates if abs(day_diff(banner, timing(t, "selectedWallMs") % DAY_MS)) <= 1000]
+    for row in rows:
+        banner = row["banner"]
+        if row["selection"] is not None:
+            near = [t for t in candidates if timing(t, "selectionNo") == row["selection"]
+                    and abs(day_diff(banner, timing(t, "selectedWallMs") % DAY_MS)) <= 5000]
+        else:
+            near = [t for t in candidates if abs(day_diff(banner, timing(t, "selectedWallMs") % DAY_MS)) <= 1000]
         if len(near) != 1:
             unmatched += 1
             continue
         t = near[0]
-        matched.append((t, day_diff(picture, timing(t, "selectedWallMs") % DAY_MS), day_diff(picture, timing(t, "firstReportWallMs") % DAY_MS)))
+        selected = timing(t, "selectedWallMs") % DAY_MS
+        gone = day_diff(row["black"], selected) if row["black"] is not None else None
+        matched.append((t, day_diff(row["picture"], selected), day_diff(row["picture"], timing(t, "firstReportWallMs") % DAY_MS), gone))
     return matched, unmatched
 
 
@@ -221,19 +241,29 @@ def print_tune_tables(tunes, watched, calibration):
     if calibration is not None:
         matched, unmatched = calibrate(calibration, played)
         print("\n**Calibration: the visible picture, from a film of the calibration clock.** %d change(s) matched, %d not "
-              "(no tune, or more than one, within 1 s of the banner)." % (len(matched), unmatched))
+              "(no tune with its number within 5 s; for a row with no number, no tune or more than one within 1 s of the banner)."
+              % (len(matched), unmatched))
         if matched:
+            black = any(m[3] is not None for m in matched)
             print("The clock shows when the page drew the frame, a frame or two before it was on screen: these are early by that much at most.\n")
-            print("| Kind | n | Selection → visible picture | First report → visible picture |")
-            print("|---|---|---|---|")
+            if black:
+                print("| Kind | n | Selection → visible picture | First report → visible picture | Selection → old picture gone | Without a picture |")
+                print("|---|---|---|---|---|---|")
+            else:
+                print("| Kind | n | Selection → visible picture | First report → visible picture |")
+                print("|---|---|---|---|")
             groups = OrderedDict((k, []) for k in KINDS)
             groups["Tunes the app made on its own"] = []
-            for t, visible, offset in matched:
-                groups[kind_of(t) or "Tunes the app made on its own"].append((visible, offset))
+            for t, visible, offset, gone in matched:
+                groups[kind_of(t) or "Tunes the app made on its own"].append((visible, offset, gone))
+            groups["**All**"] = [(m[1], m[2], m[3]) for m in matched]
             for k, rows in groups.items():
-                if rows:
-                    print("| %s | %d | %s | %s |" % (k, len(rows), p50_p95([r[0] for r in rows]), p50_p95([r[1] for r in rows])))
-            print("| **All** | %d | %s | %s |" % (len(matched), p50_p95([m[1] for m in matched]), p50_p95([m[2] for m in matched])))
+                if not rows:
+                    continue
+                cells = [p50_p95([r[0] for r in rows]), p50_p95([r[1] for r in rows])]
+                if black:
+                    cells += [p50_p95([r[2] for r in rows]), p50_p95([r[0] - r[2] for r in rows if r[2] is not None])]
+                print("| %s | %d | %s |" % (k, len(rows), " | ".join(cells)))
             ready = [r[0] for r in groups[READY]]
             if ready:
                 print("\nThe aim for a channel ready in advance is %d ms from the key to the visible picture: P50 %s ms, P95 %s ms here, n=%d." % (
@@ -257,9 +287,10 @@ def share(n, total):
 
 
 def print_in_advance(tunes):
-    """How often the next channel was ready at a CH+ or CH− press, played or not, and why it was not."""
-    presses = OrderedDict((("switch", "One press"), ("switch-run", "Last of a quick run")))
-    rows = OrderedDict((k, []) for k in presses)
+    """How often the next channel was ready at a CH+ or CH− change, played or not: when handed to AVPlay,
+    and at the change's last step; and why it was not."""
+    changes = OrderedDict((("switch", "One press"), ("switch-run", "Quick run")))
+    rows = OrderedDict((k, []) for k in changes)
     for t in tunes:
         reason = timing(t, "reason")
         if reason in rows and not t.get("testId"):
@@ -267,16 +298,20 @@ def print_in_advance(tunes):
     every = [t for k in rows for t in rows[k]]
     if not every:
         return
-    print("\n**The next channel at each CH+ or CH− press**: ready (prepared), still loading (it plays once prepared), "
-          "missed (another channel, or one that had failed, was loaded) or not loaded at all. Every press, played or not.\n")
-    print("| Press | n | " + " | ".join(label for _, label in IN_ADVANCE) + " |")
-    print("|---|---|" + "---|" * len(IN_ADVANCE))
-    for key, label in list(presses.items()) + [("all", "**All**")]:
+    print("\n**The next channel at each CH+ or CH− change, when handed to AVPlay**: ready (prepared), still loading "
+          "(it plays once prepared), missed (another channel, or one that had failed, was loaded) or not loaded at all. "
+          "Every change, played or not. Its steps are the presses, or a held key's steps, since the last channel handed "
+          "to AVPlay: those a quick run passed over are counted, though only its last channel is tuned.\n")
+    print("| Change | Changes | Steps | " + " | ".join(label for _, label in IN_ADVANCE) + " |")
+    print("|---|---|---|" + "---|" * len(IN_ADVANCE))
+    for key, label in list(changes.items()) + [("all", "**All**")]:
         group = every if key == "all" else rows[key]
         if not group:
             continue
+        known = [timing(t, "atStep") for t in group if timing(t, "atStep")]
+        steps = str(sum(a.get("steps") or 0 for a in known)) + ("" if len(known) == len(group) else " (of %d)" % len(known)) if known else "—"
         states = [in_advance_of(t)[0] for t in group]
-        print("| %s | %d | %s |" % (label, len(group), " | ".join(share(states.count(state), len(group)) for state, _ in IN_ADVANCE)))
+        print("| %s | %d | %s | %s |" % (label, len(group), steps, " | ".join(share(states.count(state), len(group)) for state, _ in IN_ADVANCE)))
     whys = OrderedDict()
     for t in every:
         state, why = in_advance_of(t)
@@ -284,44 +319,70 @@ def print_in_advance(tunes):
             k = "%s: %s" % ("Missed" if state == "missed" else "Not loaded", why or "no reason recorded")
             whys[k] = whys.get(k, 0) + 1
     if whys:
-        print("\nWhy the channel pressed for was not ready:\n")
+        print("\nWhy the channel was not ready:\n")
         for k, n in sorted(whys.items(), key=lambda x: -x[1]):
             print("- %s × %d" % (k, n))
+    runs = [t for t in rows["switch-run"] if timing(t, "atStep")]
+    if runs:
+        labels = dict((state, label.lower()) for state, label in IN_ADVANCE if state)
+        pairs = OrderedDict()
+        for t in runs:
+            k = (labels.get(timing(t, "atStep").get("state"), "not recorded"), labels.get(in_advance_of(t)[0], "not recorded"))
+            pairs[k] = pairs.get(k, 0) + 1
+        print("\n**Quick runs: the channel at the run's last step, and 400 or 700 ms later, when handed to AVPlay.** "
+              "A run still loading at its last step and ready when handed over is one a shorter wait would have found still loading.\n")
+        print("| At the last step | When handed to AVPlay | Runs |")
+        print("|---|---|---|")
+        for (at_step, handed), n in sorted(pairs.items(), key=lambda x: -x[1]):
+            print("| %s | %s | %d |" % (at_step, handed, n))
 
 
-def print_launch(tunes):
-    """From the page's start to the app's first channel, by how its channels came: the saved list or a download."""
-    firsts = [t for t in tunes if t.get("playbackSucceeded") is True and timing(t, "fromPageStartMs") is not None
-              and t.get("startupMs") is not None]
-    if not firsts:
+def print_launch(launches):
+    """Each launch of the app to its first channel, through its automatic tries, by how its channels came;
+    and the launches that never played."""
+    if not launches:
         return
     groups = OrderedDict((("saved", []), ("downloaded", []), ("unknown", [])))
-    for t in firsts:
-        lineup = timing(t, "lineup")
-        groups["unknown" if not lineup else "saved" if lineup.get("saved") else "downloaded"].append(t)
+    for l in launches:
+        lineup = l.get("lineup")
+        groups["unknown" if not lineup else "saved" if lineup.get("saved") else "downloaded"].append(l)
     labels = {"saved": "The list saved on the TV", "downloaded": "Downloaded", "unknown": "Not recorded"}
-    print("\n**From launch to the first channel, P50 / P95 in ms**, from the page's start. The channels asked for "
-          "once the app has read its settings; the selection once they are in and TV is open.\n")
-    print("| Channels | n | Page start → channels asked | Channels loaded | Channels in → selection | Selection → first report | Page start → first report |")
-    print("|---|---|---|---|---|---|---|")
+    print("\n**From launch to the first channel, P50 / P95 in ms**, from the page's start, for the launches that played: "
+          "the channels asked for once the app has read its settings, the selection once they are in and TV is open, "
+          "and the first report of the first try that played, retries included.\n")
+    print("| Channels | Launches | Not played | Played after a retry | Page start → channels asked | Channels loaded | "
+          "Channels in → selection | Selection → first report | Page start → first report |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for k, rows in groups.items():
         if not rows:
             continue
+        played = [l for l in rows if l.get("played")]
 
-        def part(t, name):
-            lineup = timing(t, "lineup")
+        def part(l, name):
+            lineup = l.get("lineup")
             if not lineup:
                 return None
             if name == "asked":
                 return lineup.get("askedMs")
             if name == "load":
                 return lineup.get("readyMs") - lineup.get("askedMs")
-            return timing(t, "fromPageStartMs") - lineup.get("readyMs")
+            return l.get("fromPageStartMs") - lineup.get("readyMs") if l.get("fromPageStartMs") is not None else None
 
-        print("| %s | %d | %s | %s | %s | %s | %s |" % (
-            labels[k], len(rows), p50_p95([part(t, "asked") for t in rows]), p50_p95([part(t, "load") for t in rows]),
-            p50_p95([part(t, "selection") for t in rows]), p50_p95([t.get("startupMs") for t in rows]),
-            p50_p95([timing(t, "fromPageStartMs") + t.get("startupMs") for t in rows])))
+        print("| %s | %d | %d | %d | %s | %s | %s | %s | %s |" % (
+            labels[k], len(rows), len(rows) - len(played), len([l for l in played if (l.get("tries") or 1) > 1]),
+            p50_p95([part(l, "asked") for l in played]), p50_p95([part(l, "load") for l in played]),
+            p50_p95([part(l, "selection") for l in played]), p50_p95([l.get("toFirstReportMs") for l in played]),
+            p50_p95([l["fromPageStartMs"] + l["toFirstReportMs"] for l in played if l.get("fromPageStartMs") is not None])))
+    whys = OrderedDict()
+    for l in launches:
+        if not l.get("played"):
+            k = "%s (after %d tr%s, %s ms)" % (l.get("why") or "no reason recorded", l.get("tries") or 0,
+                                               "y" if l.get("tries") == 1 else "ies", fmt(l.get("waitedMs")))
+            whys[k] = whys.get(k, 0) + 1
+    if whys:
+        print("\nLaunches that never played:\n")
+        for k, n in whys.items():
+            print("- %s × %d" % (k, n))
 
 
 def print_sound(checks, watched):
@@ -410,7 +471,7 @@ def main():
         if kind == "sound-check":
             sound.setdefault(r.get("tvModel") or "unknown TV", []).append(r)
             continue
-        if kind not in ("test", "tune"):
+        if kind not in ("test", "tune", "launch"):
             continue
         key = (r.get("tvModel") or "unknown TV", r.get("buildAccess") or "unknown")
         groups.setdefault(key, []).append(r)
@@ -462,7 +523,7 @@ def main():
                 print("Failure codes: " + ", ".join("%s × %d" % (k, n) for k, n in sorted(codes.items(), key=lambda x: -x[1])))
             print_tune_tables(tunes, watched.get(model, []), calibration)
             print_in_advance(tunes)
-            print_launch(tunes)
+            print_launch([r for r in rows if r.get("kind") == "launch"])
             print_sound(sound.get(model, []), watched.get(model, []))
             print("\nThese times end at AVPlay's first playback report, not a confirmed visible frame; see docs/TEST-PROTOCOL.md.\n")
     return 0

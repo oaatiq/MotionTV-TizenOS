@@ -458,6 +458,17 @@ export class AvPlayer {
   }
 
   /**
+   * What is loaded in advance for [url] now: ready (prepared), loading, missed (another channel, one
+   * that failed or was held too long, which a tune would not use) or none.
+   */
+  preloadState(url: string): 'ready' | 'loading' | 'missed' | 'none' {
+    var p = this.preloaded;
+    if (!p) return 'none';
+    if (p.url !== url || p.failed || now() - p.startedAt >= PRELOAD_MAX_AGE_MS) return 'missed';
+    return p.preparedAt !== null ? 'ready' : 'loading';
+  }
+
+  /**
    * Why the channel loaded last was let go before the viewer chose a channel: held too long, the channel
    * on stalled, its prepareAsync failed. Null when nothing was let go since the last tune.
    */

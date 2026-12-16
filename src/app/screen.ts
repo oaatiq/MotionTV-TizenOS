@@ -118,6 +118,15 @@ export function setBusy(on: boolean, text: string, icon?: string): void {
 
 var calibEl: HTMLElement | null = null;
 var calibOn = false;
+var calibMark = 0;
+
+/**
+ * The number of the channel chosen last, shown after the calibration clock: a film's banner frame then
+ * names its tune (timing.selectionNo), even when two changes come within a second of each other.
+ */
+export function setCalibrationMark(n: number): void {
+  calibMark = n;
+}
 
 /**
  * The calibration clock: the wall clock (UTC) to the millisecond in a corner, drawn every frame while
@@ -134,7 +143,7 @@ export function setCalibrationClock(on: boolean): void {
   var el = calibEl;
   function frame(): void {
     if (!calibOn) return;
-    el.textContent = utcClockText(Date.now());
+    el.textContent = utcClockText(Date.now()) + (calibMark ? '\n#' + calibMark : '');
     if (window.requestAnimationFrame) window.requestAnimationFrame(frame);
     else setTimeout(frame, 16);
   }

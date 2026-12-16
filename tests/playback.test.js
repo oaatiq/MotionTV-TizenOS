@@ -598,24 +598,88 @@ test('a channel not loaded in advance says why: not allowed, or the TV keeps to 
   } finally { done(); }
 });
 
-test("the app's first tune records when it was chosen from the page's start, and how its channels came", function () {
+function launches() {
+  return records.allResults().filter(function (r) { return r.kind === 'launch'; });
+}
+
+test("a launch that plays at its second try is counted from its selection, with its tries and how its channels came", function () {
   var s = setup();
   try {
+    var from = launches().length;
     var lineup = { saved: true, askedMs: 420, readyMs: 610 };
     s.playback.entered();
-    s.playback.play(CHANNEL, 1000, 'start', null, null, lineup);
+    s.playback.play(CHANNEL, 1000, 'start', null, null, { lineup: lineup });
+    advance(500);
+    cannotOpen(s.player);
+    assert.equal(launches().length, from, 'not over at a failed try');
+    advance(1000);
+    assert.equal(s.player.tunes.length, 2, 'tried again');
     plays(s.player, 1000);
-    var first = tuneRecords().pop();
-    assert.equal(first.timing.fromPageStartMs, 1000);
-    assert.deepEqual(first.timing.lineup, lineup);
+    var l = launches().slice(from);
+    assert.equal(l.length, 1);
+    assert.equal(l[0].played, true);
+    assert.equal(l[0].tries, 2);
+    assert.equal(l[0].fromPageStartMs, 1000);
+    assert.deepEqual(l[0].lineup, lineup);
+    assert.equal(l[0].toFirstReportMs, clock.t - 1000 - 1000, 'from the selection, through the try');
     // Back in Watch from Settings: a start-up time, but not the app's launch.
     s.playback.entered();
-    s.playback.play(CHANNEL, clock.t, 'start', null, null, lineup);
+    s.playback.play(CHANNEL, clock.t, 'start', null, null, { lineup: lineup });
     plays(s.player, 1000);
-    var again = tuneRecords().pop();
-    assert.ok(again.startupMs !== null);
-    assert.equal(again.timing.fromPageStartMs, null);
-    assert.equal(again.timing.lineup, null);
+    assert.equal(launches().length, from + 1);
+  } finally { done(); }
+});
+
+test('a launch that never plays is said, with why: another channel chosen first, or Watch left', function () {
+  var s = setup();
+  try {
+    var from = launches().length;
+    s.playback.play(CHANNEL, 1000, 'start', null, null);
+    advance(3000);
+    s.playback.play(NEXT, clock.t, 'switch', null, null);
+    plays(s.player, 1000);
+    var l = launches().slice(from);
+    assert.equal(l.length, 1);
+    assert.equal(l[0].played, false);
+    assert.equal(l[0].why, 'another channel chosen before a picture');
+    assert.equal(l[0].toFirstReportMs, null);
+    assert.equal(l[0].waitedMs, 3000);
+  } finally { done(); }
+  s = setup();
+  try {
+    from = launches().length;
+    s.playback.play(CHANNEL, 1000, 'start', null, null);
+    advance(2000);
+    s.playback.stop('the app hidden');
+    l = launches().slice(from);
+    assert.equal(l[0].played, false);
+    assert.equal(l[0].why, 'left before a picture: the app hidden');
+  } finally { done(); }
+});
+
+test('a try of the same channel keeps the next one to load, so the zap after a recovery is not cold', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    cannotOpen(s.player);
+    advance(1000);
+    assert.equal(s.player.tunes.length, 2);
+    plays(s.player, 1000);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8'], 'loaded once the try plays');
+  } finally { done(); }
+  s = setup();
+  try {
+    // The channel stalls as the next loads: the next is let go, and a try of it loads nothing more.
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 500);
+    say(s.player, 'buffering-start');
+    advance(9000);
+    assert.equal(s.player.cancels.length, 1, 'let go when the channel stalled');
+    var tunes = s.player.tunes.length;
+    advance(20000);
+    assert.ok(s.player.tunes.length > tunes, 'the stalled channel is started again');
+    plays(s.player, 1000);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/eight.m3u8'], 'nothing loaded again after the stall');
   } finally { done(); }
 });
 

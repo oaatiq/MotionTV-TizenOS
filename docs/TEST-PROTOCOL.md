@@ -182,23 +182,35 @@ and `.ts` streams.
 
 The calibration clock does the counting. Setup → *Calibration clock* shows the UTC time to the
 millisecond at the top left of *Watch*, redrawn every frame, on the clock the tune records keep
-(`timing.selectedWallMs`, `timing.firstReportWallMs`):
+(`timing.selectedWallMs`, `timing.firstReportWallMs`). Under it is the number of the channel chosen
+last, which the tune record keeps too (`timing.selectionNo`). Each press of CH+ or CH−, each step of a
+quick run and each pick gets the next number.
 
 1. Turn the clock on, enter *Watch*, and film the whole screen at 120 fps or more, with a short
    exposure so that the digits are sharp.
-2. Change channel as the case asks (section 7b). Leave at least 3 s between changes.
-3. For each change, read the clock in two frames: the first that shows the new banner, and the first
-   that shows the new channel's picture. After a quick run of presses, read the banner of the last.
-4. Write them to `tools/probe-lab/results/calibration.csv`, one change per line:
+2. Change channel as the case asks (section 7b). Leave at least 3 s between changes, except in the
+   quick-run cases.
+3. For each change, read three frames:
+   - the first that shows the new banner: its clock, and the number under it;
+   - the first where the old picture is gone (black, or the waiting dots alone);
+   - the first that shows the new channel's picture.
+
+   After a quick run of presses, read the banner of the last.
+4. Write them to `tools/probe-lab/results/calibration.csv`, one change per line. The `selection` and
+   `black` columns may be left out, or left empty on a line:
 
    ```
-   banner,picture
-   18:02:11.482,18:02:12.517
+   banner,picture,selection,black
+   18:02:11.482,18:02:12.517,14,18:02:11.801
    ```
 
-5. Export the records, and run `npm run summary`. Each line is matched to the tune selected within a
-   second of its banner. The summary gives, per kind of change, P50 and P95 from the selection to the
-   visible picture, and from the first playback report to it.
+5. Export the records, and run `npm run summary`. A line with a number is matched to the tune with
+   that number selected within 5 s of its banner. A line without one is matched to the only tune
+   selected within a second of its banner. Without the number, two changes within a second of each
+   other, a quick run's included, are left out. The summary gives, per kind of change, P50 and P95 from
+   the selection to the visible picture, and from the first playback report to it. With the `black`
+   column, it also gives the time to the old picture going, and how long the screen stood without a
+   picture. Report the black time apart from the time to the new picture.
 
 The clock shows when the page drew its frame, a frame or two before that frame is on screen, so the
 results are early by that much at most. The clock's own redraws are the only extra work: turn it off
@@ -279,7 +291,7 @@ TV when one is available:
 | CH+/CH−, loaded in advance and ready | Zap, waiting 3 to 8 s on each channel |
 | CH+/CH−, still loading | Zap again 1 to 2 s after each picture comes |
 | Quick runs | Two quick presses, three or more, and a key held down: the summary counts which found the channel ready |
-| Launch | Close the app and open it again with a saved list, then once after a new playlist (downloaded) |
+| Launch | Close the app and open it again with a saved list, then once after a new playlist (downloaded); once with the first channel off the air, so that the launch needs its tries |
 | CH+/CH−, from nothing | The setting off, or the first change after entering *Watch* |
 | Picked from the list | OK in the list, with the setting on each of its three values |
 | Stream kinds | M3U HLS, MPEG-TS, Xtream (`.ts` and `.m3u8`), HTTP and HTTPS |

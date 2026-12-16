@@ -20,13 +20,20 @@ function setup(afterPick) {
   page.reset();
   settings.update({ preloadNext: true, preloadAfterPick: afterPick, calibrationClock: false });
   var plays = [];
+  var played = [];
+  var loaded = {};
   var view = { channel: null, status: 'playing', busy: false, busyText: '', problem: null, retry: null, notice: '', message: '', errorCode: null };
   var root = { innerHTML: '', className: '', querySelectorAll: function () { return []; } };
   var deps = {
     playback: {
       view: function () { return view; },
-      play: function (channel, selectedAt, reason, testId, next) { plays.push({ name: channel.name, reason: reason, next: next ? next.name : null }); },
-      stop: function () {}, entered: function () {}
+      play: function (channel, selectedAt, reason, testId, next, extras) {
+        plays.push({ name: channel.name, reason: reason, next: next ? next.name : null });
+        played.push({ name: channel.name, extras: extras });
+      },
+      stop: function () {}, entered: function () {},
+      // What is loaded in advance, as the test sets it: name → ready, loading or missed.
+      inAdvanceNow: function (c) { return loaded[c.name] || 'none'; }
     },
     inventory: function () { return null; },
     context: {},
@@ -39,7 +46,7 @@ function setup(afterPick) {
   watch.loaded = true;
   screen.show(watch);
   page.advance(200);
-  return { watch: watch, plays: plays };
+  return { watch: watch, plays: plays, played: played, loaded: loaded };
 }
 
 /** Opens the list, moves the focus [moves] rows down (up when negative), and tunes that channel. */
@@ -83,6 +90,34 @@ test('a step of a quick run that is still waiting for its frame is never handed 
     s.watch.key('chup', 'down', false, page.clock.t + 50);
     page.advance(2000);
     assert.deepEqual(s.plays.slice(before), [{ name: 'Four', reason: 'switch-run', next: 'One' }], 'only the channel the run stopped on');
+  } finally { done(); }
+});
+
+test('a change notes what was loaded in advance at its last step, its steps, and the number beside the calibration clock', function () {
+  var s = setup(false);
+  try {
+    var start = s.played[s.played.length - 1].extras;
+    assert.equal(start.atStep, null, 'the start is no step');
+    // A quick run of two: the first press's tune never reaches AVPlay, so the run took two steps.
+    s.loaded.Four = 'loading';
+    s.watch.key('chup', 'down', false, page.clock.t);
+    s.watch.key('chup', 'down', false, page.clock.t + 50);
+    page.advance(2000);
+    var run = s.played[s.played.length - 1];
+    assert.equal(run.name, 'Four');
+    assert.deepEqual(run.extras.atStep, { state: 'loading', steps: 2 }, 'as it was at the last step, before the 400 ms wait');
+    assert.equal(run.extras.selection, start.selection + 2, 'each step has its number');
+    // One press: what is loaded at the press.
+    s.loaded.One = 'ready';
+    zap(s.watch, 'chup');
+    var one = s.played[s.played.length - 1];
+    assert.equal(one.name, 'One');
+    assert.deepEqual(one.extras.atStep, { state: 'ready', steps: 1 });
+    assert.equal(one.extras.selection, run.extras.selection + 1);
+    pick(s.watch, 1);
+    var picked = s.played[s.played.length - 1].extras;
+    assert.equal(picked.atStep, null, 'a pick from the list is no step');
+    assert.equal(picked.selection, one.extras.selection + 1);
   } finally { done(); }
 });
 

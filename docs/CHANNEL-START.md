@@ -279,7 +279,8 @@ connect, fetch video it can decode, and show it. So the aim is **500 ms from the
 picture for a channel ready in advance**, not for every change. This step adds what is needed to
 measure that, and changes nothing the viewer sees.
 
-- **Every tune records what was loaded in advance when its channel was chosen** (`timing.inAdvance`):
+- **Every tune records what was loaded in advance when its channel was handed to AVPlay**
+  (`timing.inAdvance`):
   - *ready*: the channel was prepared;
   - *still loading*: it was loading, and plays once prepared;
   - *missed*: another channel was loaded, or the one loaded had failed or was held too long;
@@ -289,13 +290,32 @@ measure that, and changes nothing the viewer sees.
 - **The summary splits the changes loaded in advance into ready and still loading**, beside those
   from nothing. Each group has P50 and P95, to the first report and, with a calibration film, to the
   visible picture. With a film, it also says how the ready changes compare with the 500 ms aim.
-- **The summary counts how often the next channel was ready at a CH+ or CH− press**, for single
-  presses and for the last channel of a quick run, played or not, and lists why the rest were not.
-- **The app's first tune records the launch** (`timing.fromPageStartMs`, `timing.lineup`): when the
-  channels were asked for and came, counted from the page's start, and whether they came from the list
-  saved on the TV or a download. The summary gives each part, P50 and P95. The saved list is already
-  used at once, with a refresh later in the background (`loadForWatch` in `src/app/sources.ts`), so
-  no other cache is added until this shows where the time goes.
+- **A CH+ or CH− change also records the same at its last step** (`timing.atStep`), with its steps
+  since the last channel handed to AVPlay. A quick run is handed over 400 or 700 ms after its last
+  step, and a channel can become ready in that wait. Recorded only at the handover, that change looked
+  like a hit, though a shorter wait would have found it still loading. (Review of 2026-12-16.)
+- **The summary counts how often the next channel was ready at a CH+ or CH− change**, for single
+  presses and quick runs, played or not, with their steps, and lists why the rest were not. For quick
+  runs it sets the state at the last step beside the state at the handover.
+- **The launch is followed until its first picture** (a `launch` record), through the automatic
+  tries. It ends unplayed when a person chooses again first or Watch is left, and says why. It records
+  when the channels were asked for and came, counted from the page's start, and whether they came from
+  the list saved on the TV or a download. The summary gives each part, P50 and P95, with the launches
+  that needed a retry counted in the times and those never played listed apart. Counting only the
+  first try's success hid the slow launches. The saved list is already used at once, with a refresh
+  later in the background (`loadForWatch` in `src/app/sources.ts`), so no other cache is added until
+  this shows where the time goes.
+- **A film is matched to its tune by number.** The calibration clock shows the number of the channel
+  chosen last, and the tune record keeps it (`timing.selectionNo`). Matching by time alone left out
+  any two changes within a second of each other, quick runs among them. A film can also give the
+  frame where the old picture went, so that the black time is reported apart from the time to the
+  new picture (TEST-PROTOCOL.md section 7).
+- **A try of the same channel keeps the next one to load.** An automatic retry (and a restart after
+  the network comes back, or a background try) used to drop it, so the first zap after a recovery
+  was cold. It is kept unless loading it made the channel stall or freeze, and the usual checks are
+  made again before it loads: the setting, the provider's connections, a pause after stalls, the
+  memory free. The preload is still let go while the channel is tried again, and loaded again once
+  it plays: the channel being recovered has the connection to itself.
 
 **What the code says to expect of quick runs.** The first press of a run tunes at once. The run then
 tunes the channel it stops on, 400 ms after its last press (700 ms for a key held down). Only the
@@ -307,9 +327,15 @@ channel after the one playing is loaded, from that channel's first playback repo
 - **A key held down for one more step** (taken 2 s after the first) is the one case where the
   channel can be *ready*.
 
-So a shorter wait for a ready channel would rarely apply. It stays as it is until the table shows
-ready presses in quick runs. Then it can be tried for a confirmed ready match only, with the wait
-kept for everything else.
+So a shorter wait for a ready channel would rarely apply. It stays as it is until the summary shows
+quick runs ready at their last step, not only at the handover. Then it can be tried for a confirmed
+ready match only, with the wait kept for everything else.
+
+**For a channel still loading, keeping the old picture until the new one is ready** is worth a trial
+on the TV, but is not built. AVPlay shows one picture, so the old channel would play on, with its
+sound, under the new banner, until the switch. And the screen went black in every way of changing
+tried so far (see above). A trial needs the film's black column, to show whether the black time
+shrinks without the new picture coming later.
 
 **Not changed, on purpose:** the 400 ms and 700 ms waits of a quick run, the 1 s start buffer, the
 number of players, and the rules for loading in advance.

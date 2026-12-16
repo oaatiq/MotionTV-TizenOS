@@ -41,12 +41,12 @@ import {
 } from './listView';
 import { listLayout } from './textScale';
 import { groupsOf } from '../core/lineup';
-import { PlaybackView, LineupFacts } from './playback';
+import { PlaybackView, LineupFacts, AtStep } from './playback';
 import { problemIcon } from './icons';
 import { settings } from './settings';
 import * as records from './records';
 import { developerBuild } from './flavour';
-import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, currentScreen, getDeps, rootElement } from './screen';
+import { Screen, esc, refresh, drawNow, afterPaint, setBusy, setCalibrationClock, setCalibrationMark, currentScreen, getDeps, rootElement } from './screen';
 import { exactNow } from './netTime';
 import * as slide from './slide';
 import * as shortGuide from './shortGuide';
@@ -199,6 +199,10 @@ export class WatchScreen implements Screen {
   private opened = false;
   /** How the first channels after launch came, for the first channel's tune record; then null. */
   private openingLineup: LineupFacts | null = null;
+  /** The number beside the calibration clock: one more for each channel chosen or stepped to. */
+  private selectionNo = 0;
+  /** CH+ and CH− steps since a channel was last handed to AVPlay: a quick run's, or a press whose tune a run cancelled. */
+  private stepsSinceTune = 0;
   private lineupKept: { channels: Channel[]; key: string; lineup: Channel[] } | null = null;
   private loading = false;
   /** A provider is set, but no channels could be loaded: tried again by itself (firstLoadFailed). */
@@ -625,8 +629,9 @@ export class WatchScreen implements Screen {
    * to AVPlay only then: the screen never stands black with nothing on it. Whatever was open closes
    * (AppViewModel.tuneTo).
    */
-  private tune(index: number, selectedAt: number, reason: string, direction?: number): void {
+  private tune(index: number, selectedAt: number, reason: string, direction?: number, step?: { no: number; state: AtStep['state'] }): void {
     clearTimeout(this.runTimer);
+    var selection = step ? step.no : this.markSelection();
     this.becomeCurrent(index);
     this.closeOverlay();
     this.clearTransient();
@@ -651,7 +656,9 @@ export class WatchScreen implements Screen {
       if (currentScreen() !== self || document.hidden) return;
       if (self.playedIndex !== index && self.playedIndex >= 0) self.previousIndex = self.playedIndex;
       self.playedIndex = index;
-      getDeps().playback.play(channel, selectedAt, reason, null, next, lineupFacts);
+      var atStep: AtStep | null = step ? { state: step.state, steps: self.stepsSinceTune } : null;
+      self.stepsSinceTune = 0;
+      getDeps().playback.play(channel, selectedAt, reason, null, next, { lineup: lineupFacts, selection: selection, atStep: atStep });
     });
     clearTimeout(this.saveTimer);
     var playlistId = this.playlistId;
@@ -708,12 +715,17 @@ export class WatchScreen implements Screen {
     var on = this.channels[this.currentIndex];
     var next = this.indexOfChannel(stepInLineup(this.lineup(), on ? on.stableId : null, direction));
     if (next < 0) return;
+    // What is loaded in advance for this channel at the step itself: a quick run hands it to AVPlay
+    // 400 or 700 ms later, by when a channel still loading may be ready.
+    var state = getDeps().playback.inAdvanceNow(this.channels[next]);
+    this.stepsSinceTune++;
     if (!this.stepRun.step(t, held)) {
-      this.tune(next, t, 'switch', direction);
+      this.tune(next, t, 'switch', direction, { no: this.markSelection(), state: state });
       return;
     }
     // One of a quick run: shown, and tuned only once the run stops. A step still waiting for its frame
     // is not handed to AVPlay: the viewer has gone past it, and opening it would only close it again.
+    var mark = { no: this.markSelection(), state: state };
     this.pendingPlay = null;
     this.becomeCurrent(next);
     this.closeOverlay();
@@ -721,7 +733,14 @@ export class WatchScreen implements Screen {
     this.showBanner(brief);
     clearTimeout(this.runTimer);
     var self = this;
-    this.runTimer = setTimeout(function () { self.tune(self.currentIndex, t, 'switch-run', direction); }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
+    this.runTimer = setTimeout(function () { self.tune(self.currentIndex, t, 'switch-run', direction, mark); }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
+  }
+
+  /** A channel chosen or stepped to: the calibration clock shows its number beside the banner. */
+  private markSelection(): number {
+    this.selectionNo++;
+    setCalibrationMark(this.selectionNo);
+    return this.selectionNo;
   }
 
   /** PRE-CH: the channel watched before, and pressed again the one left (AppViewModel.previousChannel). */

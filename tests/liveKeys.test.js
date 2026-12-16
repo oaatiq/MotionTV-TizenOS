@@ -26,7 +26,7 @@ function setup(options) {
     playback: {
       view: function () { return view; },
       play: function (c) { calls.plays.push(c.name); view.channel = c; },
-      stop: function () {}, entered: function () {}, soundCheck: function () { return ''; }
+      stop: function () {}, entered: function () {}, soundCheck: function () { return ''; }, inAdvanceNow: function () { return 'none'; }
     },
     exit: function () { calls.exits++; }
   };

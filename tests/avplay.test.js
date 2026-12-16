@@ -223,6 +223,22 @@ test('a preload not used is reported with why; one let go before the press says 
   } finally { done(); }
 });
 
+test('what is loaded in advance for a channel, now: ready, loading, missed or none', function () {
+  var s = setup();
+  try {
+    s.player.tune(settings('http://x/one.m3u8'), s.sink);
+    s.a.prepared();
+    assert.equal(s.player.preloadState('http://x/two.m3u8'), 'none');
+    s.player.preload(settings('http://x/two.m3u8'));
+    assert.equal(s.player.preloadState('http://x/two.m3u8'), 'loading');
+    assert.equal(s.player.preloadState('http://x/nine.m3u8'), 'missed', 'another channel is loaded');
+    s.b.prepared();
+    assert.equal(s.player.preloadState('http://x/two.m3u8'), 'ready');
+    page.advance(avplay.PRELOAD_MAX_AGE_MS);
+    assert.equal(s.player.preloadState('http://x/two.m3u8'), 'none', 'let go after 15 s');
+  } finally { done(); }
+});
+
 test('a TV that refuses PREBUFFER_MODE keeps to one player for good', function () {
   var s = setup();
   try {

@@ -90,11 +90,12 @@ test('a channel still loading when pressed for is told from one ready, and from 
   assert.match(out, /\| CH\+\/CH−, from nothing \| 1 \| 3000 \/ 3000 \|/);
 });
 
-test('how often the next channel was ready at a press, by one press and quick run, and why not', { skip: skip }, function () {
-  function pressed(n, reason, state, why, played) {
+test('how often the next channel was ready at a change, at its last step and when handed to AVPlay, and why not', { skip: skip }, function () {
+  function pressed(n, reason, state, why, played, atStep) {
     var t = tune(n, reason, 900, state === 'ready' || state === 'loading', ONE);
     if (t.timing.preload) t.timing.preload.prepared = state === 'ready';
     t.timing.inAdvance = { state: state, why: why || null, heldMs: null };
+    t.timing.atStep = atStep || { state: state, steps: 1 };
     if (played === false) { t.playbackSucceeded = null; t.channelSwitchMs = null; }
     return t;
   }
@@ -102,31 +103,54 @@ test('how often the next channel was ready at a press, by one press and quick ru
   var out = run([
     pressed(1, 'switch', 'ready'), pressed(2, 'switch', 'ready'), pressed(3, 'switch', 'loading'),
     pressed(4, 'switch', 'none', 'nothing was to load after the channel before'),
-    pressed(5, 'switch-run', 'missed', 'another channel was loaded'),
-    pressed(6, 'switch-run', 'none', 'another channel was to load', false),
+    pressed(5, 'switch-run', 'missed', 'another channel was loaded', true, { state: 'missed', steps: 3 }),
+    pressed(6, 'switch-run', 'none', 'another channel was to load', false, { state: 'none', steps: 2 }),
+    pressed(8, 'switch-run', 'ready', null, true, { state: 'loading', steps: 2 }),
     pressed(7, 'list', 'none', 'no channel before'), old
   ]);
-  assert.match(out, /\| One press \| 5 \| 2 \(40 %\) \| 1 \(20 %\) \| 0 \(0 %\) \| 1 \(20 %\) \| 1 \(20 %\) \|/);
-  assert.match(out, /\| Last of a quick run \| 2 \| 0 \(0 %\) \| 0 \(0 %\) \| 1 \(50 %\) \| 1 \(50 %\) \| 0 \(0 %\) \|/, 'a press left before a picture counts too');
-  assert.match(out, /\| \*\*All\*\* \| 7 \|/, 'a pick from the list is not a press of CH+ or CH−');
+  assert.match(out, /\| One press \| 5 \| 4 \(of 4\) \| 2 \(40 %\) \| 1 \(20 %\) \| 0 \(0 %\) \| 1 \(20 %\) \| 1 \(20 %\) \|/);
+  assert.match(out, /\| Quick run \| 3 \| 7 \| 1 \(33 %\) \| 0 \(0 %\) \| 1 \(33 %\) \| 1 \(33 %\) \| 0 \(0 %\) \|/, 'a change left before a picture counts too');
+  assert.match(out, /\| \*\*All\*\* \| 8 \|/, 'a pick from the list is not a CH+ or CH− change');
   assert.match(out, /- Missed: another channel was loaded × 1/);
   assert.match(out, /- Not loaded: nothing was to load after the channel before × 1/);
+  // The run that became ready during its wait: a shorter wait would have found it still loading.
+  assert.match(out, /\| still loading \| ready \| 1 \|/);
+  assert.match(out, /\| missed \| missed \| 1 \|/);
 });
 
-test("from launch to the first channel: the list saved on the TV against a download, step by step", { skip: skip }, function () {
-  function launch(n, saved, asked, ready, selected, startMs) {
-    var t = tune(n, 'start', startMs, false, ONE);
-    t.timing.fromPageStartMs = selected;
-    t.timing.lineup = { saved: saved, askedMs: asked, readyMs: ready };
-    return t;
+test('each launch to its first channel, retries included, the saved list against a download, and those never played', { skip: skip }, function () {
+  function launch(saved, asked, ready, selected, firstReport, tries) {
+    return { kind: 'launch', tvModel: 'UA55AU7000', buildAccess: 'public', channel: 'C', played: true, why: null, tries: tries || 1,
+      fromPageStartMs: selected, lineup: { saved: saved, askedMs: asked, readyMs: ready }, toFirstReportMs: firstReport, waitedMs: firstReport };
   }
   var out = run([
-    launch(1, true, 800, 900, 950, 3000), launch(2, true, 900, 1000, 1040, 3200),
-    launch(3, false, 850, 4850, 4900, 3100),
-    tune(4, 'start', 2500, false, ONE) // back in Watch: not the app's launch
+    tune(0, 'start', 3000, false, ONE),
+    launch(true, 800, 900, 950, 3000), launch(true, 900, 1000, 1040, 9200, 2),
+    launch(false, 850, 4850, 4900, 3100),
+    { kind: 'launch', tvModel: 'UA55AU7000', buildAccess: 'public', channel: 'C', played: false, why: 'left before a picture: leaving',
+      tries: 3, fromPageStartMs: 1000, lineup: { saved: true, askedMs: 800, readyMs: 900 }, toFirstReportMs: null, waitedMs: 41000 }
   ]);
-  assert.match(out, /\| The list saved on the TV \| 2 \| 850 \/ 900 \| 100 \/ 100 \| 45 \/ 50 \| 3100 \/ 3200 \| 4095 \/ 4240 \|/);
-  assert.match(out, /\| Downloaded \| 1 \| 850 \/ 850 \| 4000 \/ 4000 \| 50 \/ 50 \| 3100 \/ 3100 \| 8000 \/ 8000 \|/);
+  assert.match(out, /\| The list saved on the TV \| 3 \| 1 \| 1 \| 850 \/ 900 \| 100 \/ 100 \| 45 \/ 50 \| 6100 \/ 9200 \| 7095 \/ 10240 \|/,
+    'a launch that played at its second try is in the times');
+  assert.match(out, /\| Downloaded \| 1 \| 0 \| 0 \| 850 \/ 850 \| 4000 \/ 4000 \| 50 \/ 50 \| 3100 \/ 3100 \| 8000 \/ 8000 \|/);
+  assert.match(out, /- left before a picture: leaving \(after 3 tries, 41000 ms\) × 1/);
+});
+
+test('a film row with the number under the clock is matched by it, even two changes within a second', { skip: skip }, function () {
+  var first = tune(1, 'switch', 500, true, ONE);
+  var second = tune(1, 'switch-run', 600, true, ONE);
+  second.timing.selectedWallMs += 700; // 18:02:20.700: within a second of the first
+  second.timing.firstReportWallMs = second.timing.selectedWallMs + 600;
+  first.timing.selectionNo = 14;
+  second.timing.selectionNo = 15;
+  var out = run([first, second],
+    'banner,picture,selection,black\n' +
+    '18:02:20.016,18:02:21.020,14,18:02:20.316\n' +
+    '18:02:20.716,18:02:21.900,#15,18:02:21.016\n');
+  assert.match(out, /2 change\(s\) matched, 0 not/);
+  assert.match(out, /\| \*\*All\*\* \| 2 \| 1110 \/ 1200 \| 560 \/ 600 \| 316 \/ 316 \| 794 \/ 884 \|/);
+  out = run([first, second], 'banner,picture\n18:02:20.016,18:02:21.020\n');
+  assert.match(out, /0 change\(s\) matched, 1 not/, 'without the number, two within a second cannot be told apart');
 });
 
 test('sound checks and the audio of each watched channel', { skip: skip }, function () {

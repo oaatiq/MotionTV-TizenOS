@@ -51,7 +51,7 @@ async function setup(o) {
   global.document.getElementById = function () { return null; };
   var app = { exit: function () {}, watch: function () {} };
   var view = { channel: null, status: 'playing', busy: false, busyText: '', problem: null, retry: null, notice: '', message: '', errorCode: null };
-  var playback = { view: function () { return view; }, play: function (c) { view.channel = c; }, stop: function () {}, entered: function () {}, networkChanged: function () {} };
+  var playback = { view: function () { return view; }, play: function (c) { view.channel = c; }, stop: function () {}, entered: function () {}, networkChanged: function () {}, inAdvanceNow: function () { return 'none'; } };
   var shell = shellModule.makeShell(app, {});
   var root = { innerHTML: '', className: '', querySelectorAll: function () { return []; } };
   screen.start(root, { playback: playback, exit: app.exit }, shell.starting);
