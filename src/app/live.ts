@@ -234,6 +234,8 @@ export class WatchScreen implements Screen {
   private moreClosedByPress = false;
   /** How far the channels and the categories are scrolled, in px; the list the channels' is for. */
   private chanScroll = 0;
+  /** The two-line rows' height when the channels were last drawn: the scroll follows a change. */
+  private drawnTwoHeight = 0;
   private chanListKey = '';
   private catScroll = 0;
   private showers: { [key: string]: NameShower } = {};
@@ -999,16 +1001,25 @@ export class WatchScreen implements Screen {
 
   // ---- the lists' scrolling, as a LazyColumn's: the focused row brought into view, no further ----
 
+  /**
+   * The rows' height with the programme line: all alike, and from 150 % as Android's with no second
+   * line while no guide has been read. (Android's row with nothing on, in a guide, has no second line
+   * either; here it keeps the line's height, so that 20 000 rows scroll without being measured.)
+   */
+  private twoLineHeight(): number {
+    return currentGuide().channelCount > 0 ? listLayout().twoLines : listLayout().twoLinesBare;
+  }
+
   /** The height of the channels' rows: all alike with the programme line; a logo makes a one-line row taller. */
   private chanHeight(i: number): number {
-    if (programmeInList()) return listLayout().twoLines;
+    if (programmeInList()) return this.twoLineHeight();
     var index = this.shownList().members[i];
     var c = this.channels[index];
     return c && c.entry.logo && !/^\s*$/.test(c.entry.logo) ? listLayout().logoRow : listLayout().plainRow;
   }
 
   private chanTop(i: number): number {
-    if (programmeInList()) return i * listLayout().twoLines;
+    if (programmeInList()) return i * this.twoLineHeight();
     var top = 0;
     for (var k = 0; k < i; k++) top += this.chanHeight(k);
     return top;
@@ -1655,8 +1666,15 @@ export class WatchScreen implements Screen {
     var first = 0;
     var top = 0;
     if (two) {
-      first = Math.floor(this.chanScroll / listLayout().twoLines);
-      top = first * listLayout().twoLines;
+      var rowHeight = this.twoLineHeight();
+      // The guide read while the list is open (from 150 %, rows then take their programme line): the
+      // same rows stay in sight, as a LazyColumn keeps its first item.
+      if (this.drawnTwoHeight && rowHeight !== this.drawnTwoHeight) {
+        this.chanScroll = this.clampScroll(Math.round(this.chanScroll * rowHeight / this.drawnTwoHeight), n * rowHeight);
+      }
+      this.drawnTwoHeight = rowHeight;
+      first = Math.floor(this.chanScroll / rowHeight);
+      top = first * rowHeight;
     } else {
       while (first < n - 1 && top + this.chanHeight(first) <= this.chanScroll) top += this.chanHeight(first++);
     }
@@ -1679,6 +1697,7 @@ export class WatchScreen implements Screen {
         favorite: this.isFavorite(index),
         focused: focusedHere && i === this.focus,
         twoLines: two,
+        bare: two && !nowMs,
         programme: nn ? nn.now : null,
         nowMs: nowMs,
         moreHint: !this.moreOpen,

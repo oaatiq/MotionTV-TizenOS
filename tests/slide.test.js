@@ -28,6 +28,18 @@ function rootWith(sizes) {
   };
 }
 
+/** A page whose measured lines ([data-slide-at]) are now in places [boxes] px wide; none waits to be measured. */
+function placedIn(boxes) {
+  return {
+    querySelectorAll: function (selector) {
+      if (selector !== '[data-slide-at]') return [];
+      return Object.keys(boxes).map(function (line) {
+        return { getAttribute: function () { return line; }, scrollWidth: 0, clientWidth: boxes[line] };
+      });
+    }
+  };
+}
+
 function start() {
   page.reset();
   slide.resetForTests();
@@ -61,7 +73,7 @@ test('a line that fits does not move', function () {
   slide.lineHtml('name', 'TF1', 'mtv-cname one', page.clock.t);
   slide.measure(rootWith({ name: [120, 900] }));
   assert.equal(drawn.n, 1, 'not drawn again for it');
-  assert.equal(slide.lineHtml('name', 'TF1', 'mtv-cname one', page.clock.t), '<span class="mtv-cname one" dir="auto">TF1</span>');
+  assert.equal(slide.lineHtml('name', 'TF1', 'mtv-cname one', page.clock.t), '<span class="mtv-cname one" dir="auto" data-slide-at="name">TF1</span>');
 });
 
 test('a cut line slides three times round, 2 s between, at 40 dp a second, then rests at its beginning', function () {
@@ -74,7 +86,7 @@ test('a cut line slides three times round, 2 s between, at 40 dp a second, then 
   assert.equal(drawn.n, 2, 'drawn again to slide');
   page.advance(60);
   var html = slide.lineHtml('name', NAME, 'mtv-cname', page.clock.t);
-  assert.match(html, /^<span class="mtv-cname mtv-slide" dir="ltr">/);
+  assert.match(html, /^<span class="mtv-cname mtv-slide" dir="ltr" data-slide-at="name">/);
   assert.equal(html.split('<span class="mtv-slide-text">' + NAME + '</span>').length - 1, 2, 'the text, then its beginning again after the gap');
   assert.match(html, /<span class="mtv-slide-gap"><\/span>/);
   assert.match(html, /animation:mtv-slide-800 34000ms linear -0ms 1 both/, 'three slides of 10 s and two pauses of 2 s');
@@ -151,9 +163,41 @@ test('a line written from right to left starts at the right and slides from ther
   slide.lineHtml('name', name, 'mtv-cname', page.clock.t);
   slide.measure(rootWith({ name: [704, 600] }));
   var html = slide.lineHtml('name', name, 'mtv-cname', page.clock.t);
-  assert.match(html, /^<span class="mtv-cname mtv-slide rtl" dir="rtl">/);
+  assert.match(html, /^<span class="mtv-cname mtv-slide rtl" dir="rtl" data-slide-at="name">/);
   assert.match(html, /animation:mtv-slide-r800 /);
   assert.match(cssWritten(), /@keyframes mtv-slide-r800\{0%\{[^}]*translateX\(0px\)\}29\.4118%\{[^}]*translateX\(800px\)\}/);
+});
+
+test('its place wider (More opened): measured again, and still where it fits now; narrower again: it slides afresh', function () {
+  var drawn = start();
+  var PROG = 'Cartoons show 1';
+  slide.focusRow('Kids\nch101', page.clock.t);
+  page.advance(1000);
+  slide.lineHtml('programme', PROG, 'mtv-prog-title', page.clock.t);
+  // In the list: 248 px of text in a 240 px place, so it slides.
+  slide.measure(rootWith({ programme: [248, 240] }));
+  assert.equal(drawn.n, 2);
+  assert.match(slide.lineHtml('programme', PROG, 'mtv-prog-title', page.clock.t), /mtv-slide/);
+  page.advance(3000);
+  // The same place drawn again: nothing changes, no drawing for it.
+  slide.measure(placedIn({ programme: 240 }));
+  assert.equal(drawn.n, 2);
+  assert.match(slide.lineHtml('programme', PROG, 'mtv-prog-title', page.clock.t), /animation:mtv-slide-344 \d+ms linear -3000ms/);
+  // More opens beside the list: the row's place is 366 px; measured again, the line fits and is still.
+  slide.measure(placedIn({ programme: 366 }));
+  assert.equal(drawn.n, 3, 'drawn again to be measured');
+  assert.match(slide.lineHtml('programme', PROG, 'mtv-prog-title', page.clock.t), /data-slide="programme"/);
+  slide.measure(rootWith({ programme: [248, 366] }));
+  assert.equal(drawn.n, 3);
+  assert.equal(slide.lineHtml('programme', PROG, 'mtv-prog-title', page.clock.t), '<span class="mtv-prog-title" dir="auto" data-slide-at="programme">' + PROG + '</span>');
+  // More closes: 240 px again, cut, so it slides from its beginning, with no second wait.
+  page.advance(2000);
+  slide.measure(placedIn({ programme: 240 }));
+  assert.equal(drawn.n, 4);
+  slide.lineHtml('programme', PROG, 'mtv-prog-title', page.clock.t);
+  slide.measure(rootWith({ programme: [248, 240] }));
+  assert.equal(drawn.n, 5);
+  assert.match(slide.lineHtml('programme', PROG, 'mtv-prog-title', page.clock.t), /animation:mtv-slide-344 \d+ms linear -0ms/);
 });
 
 test('no row: nothing waits, nothing slides', function () {

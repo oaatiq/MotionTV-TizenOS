@@ -75,6 +75,8 @@ export interface ChannelRowModel {
   favorite: boolean;
   focused: boolean;
   twoLines: boolean;
+  /** On two lines in a list where no row has a programme (no guide read): as tall as Android's then. */
+  bare?: boolean;
   programme: Programme | null;
   nowMs: number;
   /** The focused row says that ▶ shows more about the channel. */
@@ -88,7 +90,7 @@ export interface ChannelRowModel {
 /** One channel of the list (ChannelRow): ▶ for the one on, number, logo and bar, badge, name, programme, ★. */
 export function channelRow(r: ChannelRowModel): string {
   var hasLogo = !!r.logo && !/^\s*$/.test(r.logo);
-  var cls = 'mtv-crow' + (r.twoLines ? ' two' : hasLogo ? ' logo' : '') + (r.focused ? ' focus' : r.current ? ' current' : '');
+  var cls = 'mtv-crow' + (r.twoLines ? ' two' + (r.bare ? ' bare' : '') : hasLogo ? ' logo' : '') + (r.focused ? ' focus' : r.current ? ' current' : '');
   var html = '<div class="' + cls + '"><span class="mtv-mark">' + (r.current ? PLAY : '') + '</span><span class="mtv-num">' + r.number + '</span>';
   if (hasLogo) {
     if (r.twoLines) {

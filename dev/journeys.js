@@ -382,6 +382,8 @@ async function main() {
     console.log('J-05  Browse the categories');
     await key('Enter', 400);
     await key('ArrowLeft', 300);
+    check(/mtv-crow focus[^]*?mtv-kname" dir="auto">News</.test(await html()) || /mtv-krow[^"]*focus[^]*?News/.test(await html()), '◀: the categories, on News');
+    await shot('tizen-E01-list-categories.png');
     await key('ArrowDown', 60);
     var early = await html();
     await wait(300);
@@ -393,7 +395,7 @@ async function main() {
     await key('ArrowDown', 400);
     await key('ArrowUp', 400);
     await key('ArrowRight', 300);
-    check(/mtv-crow two focus"><span class="mtv-mark"><\/span><span class="mtv-num">6</.test(await html()), 'back in Sport, the focus is on the channel last focused there');
+    check(/mtv-crow two(?: bare)? focus"><span class="mtv-mark"><\/span><span class="mtv-num">6</.test(await html()), 'back in Sport, the focus is on the channel last focused there');
     await key('ArrowLeft', 200);
     await key('ArrowLeft', 300);
     check(/mtv-tile focus/.test(await html()), '◀ ◀: Settings on the rail');
@@ -466,7 +468,7 @@ async function main() {
       return new RegExp('\u2068?' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\u2069? ' + words);
     };
     await holdOk(700);
-    check(await hasText(said('added to Favorites')) && /mtv-crow two focus[^]*?mtv-star">★</.test(await html()),
+    check(await hasText(said('added to Favorites')) && /mtv-crow two(?: bare)? focus[^]*?mtv-star">★</.test(await html()),
       'OK held on a channel: ★ and "“name” added to Favorites"');
     await shot('tizen-C03-favorite.png');
     check(/mtv-list/.test(await html()), 'the list stays open');
@@ -531,7 +533,7 @@ async function main() {
     });
     // As on Android (Compose's font scale tables): 22 sp is 24.5 sp at 125 %, a two-line row 73.25 dp.
     check(/ts125/.test(big.cls) && big.font === '49px' && big.h === 147, 'Large: the list\'s text at 125 % as Android has it (44 → 49 px), a two-line row 147 px (' + JSON.stringify(big) + ')');
-    check(/mtv-kname" dir="auto">Favorites<\/span><span class="mtv-kcount">1</.test(await html()) && /mtv-crow two focus[^]*?Channel One[^]*?mtv-star">★</.test(await html()),
+    check(/mtv-kname" dir="auto">Favorites<\/span><span class="mtv-kcount">1</.test(await html()) && /mtv-crow two(?: bare)? focus[^]*?Channel One[^]*?mtv-star">★</.test(await html()),
       'Favorites counts the favorite made in Settings (1), as its row\'s ★ shows (phase E)');
     await shot('tizen-D08-list-large-text.png');
     await key('Enter', 600);
@@ -539,6 +541,28 @@ async function main() {
     await key('ArrowDown');
     await key('ArrowDown');
     await key('Enter', 400);
+    await key('ArrowRight', 300);
+    check(/mtv-set-row focus[^]*?Extra large/.test(await html()), '▶ again: Extra large');
+    await remote(KEY.back, 300);
+    await remote(KEY.back, 600);
+    await key('Enter', 600);
+    var bigger = await page.evaluate(function () {
+      var row = document.querySelector('.mtv-crow.focus');
+      return { cls: document.getElementById('root').className, h: row ? Math.round(row.getBoundingClientRect().height) : 0,
+        font: row ? getComputedStyle(row.querySelector('.mtv-cname')).fontSize : '' };
+    });
+    // Compose's 1.5 table: 22 sp is 27 sp; with no guide, no programme line, so a row is its least,
+    // 76.5 dp (80 dp with a programme); no row made smaller to fit (spec §4.2).
+    check(/ts150/.test(bigger.cls) && bigger.font === '54px' && bigger.h === 153,
+      'Extra large: the list\'s text at 150 % as Android has it (44 → 54 px), a two-line row with no programme 153 px (' + JSON.stringify(bigger) + ')');
+    await shot('tizen-E02-list-largest-text.png');
+    await key('Enter', 600);
+    await remote(KEY.menu, 400);
+    await key('ArrowDown');
+    await key('ArrowDown');
+    await key('Enter', 400);
+    await key('ArrowLeft', 300);
+    check(/mtv-set-row focus[^]*?Large/.test(await html()), '◀: Large');
     await key('ArrowLeft', 300);
     check(/mtv-set-row focus[^]*?Normal/.test(await html()), '◀: Normal again');
     for (var dp = 0; dp < 3; dp++) await key('ArrowDown');
@@ -661,9 +685,9 @@ async function main() {
     };
     await key('Enter', 400);
     // The focused row's programme, cut by the ▶ (i) chip beside it, slides once rested on (UX-33).
-    check(await rootHas('(mtv-prog-title" dir="auto"|mtv-slide-text")>Cartoons show 1<') && await rootHas('mtv-prog-title" dir="auto">Puppets show 1<'),
+    check(await rootHas('(mtv-prog-title" dir="auto"[^>]*|mtv-slide-text")>Cartoons show 1<') && await rootHas('mtv-prog-title" dir="auto">Puppets show 1<'),
       'the list: each channel on two lines, its name and what is on (the account\'s guide, read on the TV)');
-    check(/mtv-crow two focus[^]*?Cartoons[^]*?min left[^]*?mtv-more-chip/.test(await html()),
+    check(/mtv-crow two(?: bare)? focus[^]*?Cartoons[^]*?min left[^]*?mtv-more-chip/.test(await html()),
       'the focused row: the programme, "N min left", and the ▶ (i) chip');
     await shot('tizen-D01-list-programmes.png');
     var clockText = await page.evaluate(function () { var c = document.querySelector('.mtv-clock'); return c ? c.textContent : ''; });
@@ -679,7 +703,7 @@ async function main() {
     check(await rootHas('mtv-conn-text">No network connection<', 6000) &&
       /mtv-head[^]*?mtv-conn[^]*?class="mtv-body" style="top:/.test(await html()),
       'the network lost for 3 s: "No network connection" under the list\'s title, the columns moved down');
-    check(/mtv-crow two focus[^]*?Cartoons/.test(await html()), 'the focus stays on its channel');
+    check(/mtv-crow two(?: bare)? focus[^]*?Cartoons/.test(await html()), 'the focus stays on its channel');
     await shot('tizen-D17-list-no-network.png');
     await page.evaluate(function () { window.__mock.gateway(true); });
     check(await page.waitForFunction(function () { return !/mtv-conn/.test(document.getElementById('root').innerHTML); },
@@ -690,11 +714,16 @@ async function main() {
     check(/mtv-more"/.test(await html()) && /Now\s+Cartoons show 1/.test(more) && /min left/.test(more) && /Next\s+\d+:\d\d( [AP]M)?\s+Cartoons show 2/.test(more) && /OK\s+▶︎?\s*Watch/.test(more),
       '▶: More, at the right of the channels: Now, its bar and times, Next, "OK ▶ Watch"');
     check(await hasText(/OK: watch\s+•\s+Hold OK: favorite\s+•\s+▲ ▼: browse channels\s+•\s+◀ \/ Back: close/), 'More\'s hints');
+    // Cut beside the ▶ (i) chip, the programme fits the row beside More: it stops and rests whole, as
+    // Android's slide starts again when its place's width changes (phase E, measured against R-12).
+    check(await rootHas('mtv-crow two(?: bare)? focus[^]*?mtv-prog-title" dir="auto" data-slide-at="programme">Cartoons show 1<', 4000) &&
+      !/mtv-crow two(?: bare)? focus[^]*?mtv-slide-run/.test(await html()),
+      'More open: the focused row\'s programme, which fits there, no longer slides');
     await shot('tizen-D02-more-now-next.png');
     await key('ArrowDown', 400);
     check(await hasText(/Now\s+Puppets show 1/), '▼ in More: the next channel\'s, without tuning it');
     await key('ArrowLeft', 400);
-    check(!/mtv-more"/.test(await html()) && /mtv-crow two focus[^]*?Puppets/.test(await html()), '◀: More closes, the focus stays on the channel');
+    check(!/mtv-more"/.test(await html()) && /mtv-crow two(?: bare)? focus[^]*?Puppets/.test(await html()), '◀: More closes, the focus stays on the channel');
     await key('ArrowLeft', 300);
     for (var up = 0; up < 6; up++) await key('ArrowUp', 80);
     await wait(300);
@@ -705,11 +734,11 @@ async function main() {
     await page.keyboard.type('hit', { delay: 60 });
     await wait(400);
     check(await page.evaluate(function () { return document.activeElement && document.activeElement.id === 'mtv-search-input'; }) &&
-      /mtv-title" dir="auto">Find “hit”</.test(await html()) && /mtv-cname" dir="auto">Hits</.test(await html()),
+      /mtv-title" dir="auto">Find “hit”</.test(await html()) && /mtv-cname" dir="auto"[^>]*>Hits</.test(await html()),
       'typing "hit": the found channels show as it is typed, the keyboard stays up');
     await shot('tizen-D03-search-typing.png');
     await key('Enter', 400);
-    check(/mtv-crow two focus[^]*?Hits/.test(await html()) && await hasText(/◀: search\s+•\s+Back: clear search/), 'Done: the focus on what was found');
+    check(/mtv-crow two(?: bare)? focus[^]*?Hits/.test(await html()) && await hasText(/◀: search\s+•\s+Back: clear search/), 'Done: the focus on what was found');
     await remote(KEY.back, 400);
     check(/mtv-search focus/.test(await html()) && await hasText(/Find a channel/) && /mtv-title" dir="auto">All channels</.test(await html()),
       'Back: the search cleared, the focus on the field, All channels again');

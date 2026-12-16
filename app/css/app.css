@@ -213,6 +213,8 @@ html, body {
 .mtv-crow { display: flex; align-items: center; height: 100px; padding: 0 32px 0 8px; border-radius: 20px; box-sizing: border-box; font-size: 44px; white-space: nowrap; }
 .mtv-crow.logo { height: 136px; }
 .mtv-crow.two { height: 142px; }
+/* No programme on any row, as while no guide has been read: Android's row has no second line (taller from 150 %). */
+.mtv-crow.two.bare { height: 142px; }
 .mtv-crow.current { background: #1e2a3a; }
 .mtv-crow.focus { background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; }
 /* Android's focus ripple: every TV control is clip, clickable (Material 3's ripple), then its background

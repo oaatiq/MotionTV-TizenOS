@@ -52,6 +52,8 @@ test('the list at 100, 125 and 150 %: the heights the Android references have', 
   // Category rows: 95, 102, 109; channel rows on two lines: 142, 147, 160.
   assert.deepStrictEqual([a.categoryRow, b.categoryRow, c.categoryRow], [95, 102, 109]);
   assert.deepStrictEqual([a.twoLines, b.twoLines, c.twoLines], [142, 147, 160]);
+  // With no programme line (no guide read): the least height, which the lines exceed only from 150 %.
+  assert.deepStrictEqual([a.twoLinesBare, b.twoLinesBare, c.twoLinesBare], [142, 147, 153]);
   // The hint line: 55, 62, 71 px under 8 dp, a line of 1 dp and 8 dp; the columns end above them.
   assert.deepStrictEqual([a.bodyHeight, b.bodyHeight, c.bodyHeight], [771, 764, 755]);
   assert.deepStrictEqual([a.plainRow, a.logoRow], [100, 136]);

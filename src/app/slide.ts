@@ -106,7 +106,9 @@ export function lineHtml(line: string, text: string, cls: string, t: number): st
     lines[line] = l;
   }
   if (l.cut === null) return '<span class="' + cls + '" dir="auto" data-slide="' + esc(line) + '">' + esc(text) + '</span>';
-  if (!l.cut) return plain;
+  // Measured: its place is watched, as Android's is (measure).
+  var placed = ' data-slide-at="' + esc(line) + '"';
+  if (!l.cut) return '<span class="' + cls + '" dir="auto"' + placed + '>' + esc(text) + '</span>';
   // It slides from the first drawing that can show it.
   if (l.startedAt < 0) l.startedAt = t;
   var rtl = startsRightToLeft(text);
@@ -121,7 +123,7 @@ export function lineHtml(line: string, text: string, cls: string, t: number): st
   var run = '<span class="mtv-slide-run"' + (moving ? ' style="' + animation(slideName(distance, rtl), whole, e) + '"' : '') + '>' +
     copy + '<span class="mtv-slide-gap"></span>' + copy + '</span>';
   var startFade = moving ? '<span class="mtv-slide-fade start" style="width:' + edge + 'px;' + animation(fadeName(distance, edge), whole, e) + '"></span>' : '';
-  return '<span class="' + cls + ' mtv-slide' + (rtl ? ' rtl' : '') + '" dir="' + (rtl ? 'rtl' : 'ltr') + '">' + run +
+  return '<span class="' + cls + ' mtv-slide' + (rtl ? ' rtl' : '') + '" dir="' + (rtl ? 'rtl' : 'ltr') + '"' + placed + '>' + run +
     startFade + '<span class="mtv-slide-fade end" style="width:' + edge + 'px"></span></span>';
 }
 
@@ -204,7 +206,10 @@ function keyframes(name: string, body: string): void {
 
 /**
  * After a drawing: the lines waiting to be measured are, in [root]: whole width against their place's.
- * One that is cut slides from now on, so the page is drawn again.
+ * One that is cut slides from now on, so the page is drawn again. A line measured before whose place
+ * is now wider or narrower (More opened or closed beside the list) is measured again and starts from
+ * its beginning: still if it fits now, sliding afresh if it is still cut, as Android's slide starts
+ * again whenever its text's or its place's width changes (slidesWhenCut's LaunchedEffect).
  */
 export function measure(root: any): void {
   if (!focusKey || !root || typeof root.querySelectorAll !== 'function') return;
@@ -218,6 +223,16 @@ export function measure(root: any): void {
     l.box = el.clientWidth;
     l.cut = l.box > 0 && l.width > l.box + 1;
     if (l.cut) again = true;
+  }
+  // Both ways of drawing a measured line take its place's width, so a change is the place's own.
+  var placed = root.querySelectorAll('[data-slide-at]');
+  for (var j = 0; j < placed.length; j++) {
+    var m = lines[placed[j].getAttribute('data-slide-at')];
+    var box = placed[j].clientWidth;
+    if (!m || m.cut === null || !(box > 0) || Math.abs(box - m.box) <= 1) continue;
+    m.cut = null;
+    m.startedAt = -1;
+    again = true;
   }
   if (again) redraw();
 }

@@ -39,6 +39,11 @@ export interface ListLayout {
   number: number;
   /** A channel row: on two lines; on one, with a logo and without. */
   twoLines: number;
+  /**
+   * A row on two lines with no programme line, as every row is while no guide has been read
+   * (ChannelRow draws the second line only for a programme): the same but from 150 %.
+   */
+  twoLinesBare: number;
   logoRow: number;
   plainRow: number;
   categoryRow: number;
@@ -149,6 +154,8 @@ export function layoutFor(percent: number): ListLayout {
   var least = Math.round(2 * (Math.max(spToDp(27, s) + spToDp(23, s) + 2, 53) + 18));
   var twoLines = Math.max(least, robotoLine(spPx(44, s)) + 4 + robotoLine(spPx(36, s)) + 36);
   var name = robotoLine(spPx(44, s));
+  // With no programme: the name alone between the same 9 dp, or the least.
+  var twoLinesBare = Math.max(least, name + 36);
   return {
     scale: s,
     panel: panel,
@@ -165,6 +172,7 @@ export function layoutFor(percent: number): ListLayout {
     mark: px(32, s),
     number: px(116, s),
     twoLines: twoLines,
+    twoLinesBare: twoLinesBare,
     logoRow: Math.max(name, 88) + 48,
     plainRow: name + 48,
     categoryRow: robotoLine(spPx(40, s)) + 48,
@@ -256,6 +264,7 @@ function writeStyle(percent: number): void {
     scope + '.mtv-crow{height:' + L.plainRow + 'px}',
     scope + '.mtv-crow.logo{height:' + L.logoRow + 'px}',
     scope + '.mtv-crow.two{height:' + L.twoLines + 'px}',
+    scope + '.mtv-crow.two.bare{height:' + L.twoLinesBare + 'px}',
     scope + '.mtv-krow{height:' + L.categoryRow + 'px}',
     scope + '.mtv-blabel{width:' + L.bannerLabel + 'px}',
     scope + '.mtv-bbar{margin-left:' + L.bannerLabel + 'px}',
