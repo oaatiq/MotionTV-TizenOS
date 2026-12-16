@@ -271,6 +271,49 @@ playback report and about 1 s to a moving picture, as measured in step 2. For a 
 2 to 3.5 s, and more on slow servers: the server's latency sets the floor. The calibration will say how
 far the visible picture is from either. The test matrix is in TEST-PROTOCOL.md section 7b.
 
+### Step 4: how often the next channel is ready, and the launch (2026-12-16, not yet measured on the TV)
+
+A review of 2026-12-16 set the order. A change can only be quick when the channel chosen is ready,
+on a TV and a provider that can run two streams. A cold start cannot get close to instant: AVPlay must
+connect, fetch video it can decode, and show it. So the aim is **500 ms from the key to the visible
+picture for a channel ready in advance**, not for every change. This step adds what is needed to
+measure that, and changes nothing the viewer sees.
+
+- **Every tune records what was loaded in advance when its channel was chosen** (`timing.inAdvance`):
+  - *ready*: the channel was prepared;
+  - *still loading*: it was loading, and plays once prepared;
+  - *missed*: another channel was loaded, or the one loaded had failed or was held too long;
+  - *not loaded*: with why. The channel before had not played yet, or nothing was to load after
+    it (not a zap), or it was not allowed (Setup, or the provider's connections), or the TV keeps
+    to one player, or the preload was let go first (held 15 s, the channel on stalled).
+- **The summary splits the changes loaded in advance into ready and still loading**, beside those
+  from nothing. Each group has P50 and P95, to the first report and, with a calibration film, to the
+  visible picture. With a film, it also says how the ready changes compare with the 500 ms aim.
+- **The summary counts how often the next channel was ready at a CH+ or CH− press**, for single
+  presses and for the last channel of a quick run, played or not, and lists why the rest were not.
+- **The app's first tune records the launch** (`timing.fromPageStartMs`, `timing.lineup`): when the
+  channels were asked for and came, counted from the page's start, and whether they came from the list
+  saved on the TV or a download. The summary gives each part, P50 and P95. The saved list is already
+  used at once, with a refresh later in the background (`loadForWatch` in `src/app/sources.ts`), so
+  no other cache is added until this shows where the time goes.
+
+**What the code says to expect of quick runs.** The first press of a run tunes at once. The run then
+tunes the channel it stops on, 400 ms after its last press (700 ms for a key held down). Only the
+channel after the one playing is loaded, from that channel's first playback report.
+
+- **Two quick presses:** the run stops on the channel after the first press's channel. That channel
+  has been loading for a fraction of a second at most, so it is *still loading* at best.
+- **Three or more:** the run stops further on, where nothing was loaded.
+- **A key held down for one more step** (taken 2 s after the first) is the one case where the
+  channel can be *ready*.
+
+So a shorter wait for a ready channel would rarely apply. It stays as it is until the table shows
+ready presses in quick runs. Then it can be tried for a confirmed ready match only, with the wait
+kept for everything else.
+
+**Not changed, on purpose:** the 400 ms and 700 ms waits of a quick run, the 1 s start buffer, the
+number of players, and the rules for loading in advance.
+
 ## Not established
 
 - A side-by-side figure for Android: its "Picture in" times were not measured on these channels.
@@ -278,4 +321,6 @@ far the visible picture is from either. The test matrix is in TEST-PROTOCOL.md s
 - Whether `PREBUFFER_MODE` behaves the same on 2018 to 2020 models (Tizen 4 to 5.5).
 - The preload with an Xtream account that allows two screens: none was available.
 - Whether the earlier preload (step 3) ever stalls the playing channel, and on which servers.
+- How often the next channel is ready when pressed for, and why it is not (step 4).
+- Where the time from launch to the first channel goes, with the saved list and with a download (step 4).
 - How far the calibration clock's own frame is from the screen: one or two frames is expected.

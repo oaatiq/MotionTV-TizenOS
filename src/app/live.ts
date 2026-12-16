@@ -41,7 +41,7 @@ import {
 } from './listView';
 import { listLayout } from './textScale';
 import { groupsOf } from '../core/lineup';
-import { PlaybackView } from './playback';
+import { PlaybackView, LineupFacts } from './playback';
 import { problemIcon } from './icons';
 import { settings } from './settings';
 import * as records from './records';
@@ -197,6 +197,8 @@ export class WatchScreen implements Screen {
   private loaded = false;
   /** Whether a lineup has been loaded since the app started: the next load is not an opening. */
   private opened = false;
+  /** How the first channels after launch came, for the first channel's tune record; then null. */
+  private openingLineup: LineupFacts | null = null;
   private lineupKept: { channels: Channel[]; key: string; lineup: Channel[] } | null = null;
   private loading = false;
   /** A provider is set, but no channels could be loaded: tried again by itself (firstLoadFailed). */
@@ -489,6 +491,7 @@ export class WatchScreen implements Screen {
     refresh();
     var self = this;
     var generation = this.generation;
+    var askedAt = now();
     loadForWatch(function (step) {
       if (generation !== self.generation) return;
       self.loadStep = step;
@@ -511,6 +514,7 @@ export class WatchScreen implements Screen {
       if (self.loaded) {
         self.failed = false;
         self.retryWait = FIRST_LOAD_RETRY_MS;
+        if (!self.opened) self.openingLineup = { saved: !!result.saved, askedMs: Math.round(askedAt), readyMs: Math.round(now()) };
         self.currentIndex = self.startIndex(!self.opened);
         self.opened = true;
         if (currentScreen() === self) self.tune(self.currentIndex, now(), 'start');
@@ -637,6 +641,8 @@ export class WatchScreen implements Screen {
     this.startBanner(false);
     drawNow();
     var self = this;
+    var lineupFacts = this.openingLineup;
+    this.openingLineup = null;
     afterPaint(function () {
       if (self.pendingPlay !== channel) return;
       self.pendingPlay = null;
@@ -645,7 +651,7 @@ export class WatchScreen implements Screen {
       if (currentScreen() !== self || document.hidden) return;
       if (self.playedIndex !== index && self.playedIndex >= 0) self.previousIndex = self.playedIndex;
       self.playedIndex = index;
-      getDeps().playback.play(channel, selectedAt, reason, null, next);
+      getDeps().playback.play(channel, selectedAt, reason, null, next, lineupFacts);
     });
     clearTimeout(this.saveTimer);
     var playlistId = this.playlistId;

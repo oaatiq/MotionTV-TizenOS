@@ -40,7 +40,7 @@
 // "time to first picture".
 
 import { AvPlayer, PlayerSignal, StreamEntry, codecName, audioTracks, audioNow } from '../platform/avplay';
-import { now, wallTime, wallMsAt } from '../platform/clock';
+import { now, wallTime, wallMsAt, sinceNavigationStart } from '../platform/clock';
 import { streamRequestFor } from '../core/streamRequest';
 import { safeTarget } from '../core/redact';
 import { bufferPlan, BufferPlan } from '../core/buffering';
@@ -122,6 +122,25 @@ export interface PlaybackView {
   errorCode: string | null;
 }
 
+/**
+ * What was loaded in advance for a channel when it was chosen: [state] ready (prepared), loading (still
+ * preparing: it plays once it is), missed (another channel was loaded, or it had failed, or was held too
+ * long) or none; [why] for missed and none; [heldMs] how long a preload had been loading.
+ */
+export interface InAdvance {
+  state: 'ready' | 'loading' | 'missed' | 'none';
+  why: string | null;
+  heldMs: number | null;
+}
+
+/** How the channels of the app's first tune came: the list saved on the TV or a download, and when. */
+export interface LineupFacts {
+  saved: boolean;
+  /** When the load was asked for and when it answered, in ms from the page's start. */
+  askedMs: number;
+  readyMs: number;
+}
+
 interface Stall {
   since: number;
   /** The current window of STALL_TIMEOUT_MS, and AVPlay's buffering percentage when it opened. */
@@ -155,6 +174,13 @@ interface Tune {
   stallsWhileLoadingNext: number;
   /** The next channel was let go because this one stalled or froze while it loaded. */
   preloadLetGo: boolean;
+  /** Why the next channel was not loaded when it was asked for, if it was not. */
+  nextSkipped: string | null;
+  /** What was loaded in advance for this channel when it was chosen (step 4 of docs/CHANNEL-START.md). */
+  inAdvance: InAdvance;
+  /** For the app's first tune: when it was chosen, from the page's start, and how its channels came. */
+  fromPageStartMs: number | null;
+  lineup: LineupFacts | null;
   /** The start and resume buffers handed to AVPlay; null: the TV's own. */
   buffer: BufferPlan | null;
   /** Every track AVPlay listed at play(); the audio playing then, now, and its changes; AVPlay's events. */
@@ -254,6 +280,8 @@ export class Playback {
   /** Stalls of the channel on put down to a preload, in this run of the app; and why preloading stopped, if it did. */
   private preloadStalls = 0;
   private preloadStopped: string | null = null;
+  /** No tune yet in this run of the app: the next is the first after launch. */
+  private firstOfRun = true;
 
   /**
    * [allowPreload] says whether the next channel may be loaded in advance now: the setting, and a
@@ -320,8 +348,12 @@ export class Playback {
   /**
    * Plays [channel], as chosen by a person at [selectedAt] (monotonic clock), or by the app itself.
    * [next]: the channel to load in advance once this one plays (the next one in a zap's direction).
+   * [lineup]: for the first channel after launch, how the channels came.
    */
-  play(channel: Channel, selectedAt: number, reason: string, testId: string | null, next?: Channel | null): void {
+  play(channel: Channel, selectedAt: number, reason: string, testId: string | null, next?: Channel | null, lineup?: LineupFacts | null): void {
+    var before = this.tune;
+    var first = this.firstOfRun;
+    this.firstOfRun = false;
     this.leave();
     if (!automatic(reason)) {
       this.policy.reset();
@@ -346,7 +378,10 @@ export class Playback {
       id: 0, channel: channel, reason: reason, testId: testId, selectedAt: selectedAt, tuneAt: now(),
       attempt: this.attempts[channel.key], signals: [], firstPlaytimeAt: null, firstPlaytime: null,
       lastPlaytime: null, lastProgressAt: null, advancedAt: null, steadySince: null, stall: null,
-      next: next || null, preloadAsked: false, preloadStartedAt: null, stallsWhileLoadingNext: 0, preloadLetGo: false, buffer: buffer,
+      next: next || null, preloadAsked: false, preloadStartedAt: null, stallsWhileLoadingNext: 0, preloadLetGo: false, nextSkipped: null,
+      // AVPlay says, as the channel is handed to it, when a preload was ready, loading or missed.
+      inAdvance: { state: 'none', why: this.nothingLoaded(before, channel), heldMs: null },
+      fromPageStartMs: first ? sinceNavigationStart(selectedAt) : null, lineup: first && lineup ? lineup : null, buffer: buffer,
       tracks: null, audioAtStart: null, audio: null, audioKnown: false, audioFirstReadMs: null, audioCheckedAt: null, audioCheckTimer: null, audioChanges: [], events: [], eventCount: 0, preload: null,
       preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0,
       codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, left: false, outcome: null,
@@ -477,6 +512,10 @@ export class Playback {
         break;
       case 'preload-used':
         tune.preload = { heldMs: s.data.heldMs, prepared: s.data.prepared };
+        tune.inAdvance = { state: s.data.prepared ? 'ready' : 'loading', why: null, heldMs: s.data.heldMs };
+        break;
+      case 'preload-missed':
+        tune.inAdvance = { state: 'missed', why: s.data.why, heldMs: s.data.heldMs };
         break;
       case 'buffering-start':
         tune.buffering++;
@@ -577,13 +616,37 @@ export class Playback {
     var next = tune.next;
     if (!next || tune.preloadAsked || this.tune !== tune || tune.errorCode !== null) return;
     tune.preloadAsked = true;
-    if (this.preloadStopped || !this.allowPreload()) return;
+    if (this.preloadStopped) {
+      tune.nextSkipped = 'paused: ' + this.preloadStopped;
+      return;
+    }
+    if (!this.allowPreload()) {
+      tune.nextSkipped = 'not allowed: off in Setup, or the provider allows one connection';
+      return;
+    }
     var s = settings();
     var req = streamRequestFor(next.entry, s.userAgent);
     if (this.player.preload({ url: req.address, userAgent: req.userAgent, buffer: bufferPlan(s.startBufferSeconds) })) {
       tune.preloadStartedAt = now();
       records.info('Loading the next channel in advance: ' + next.name);
+    } else {
+      tune.nextSkipped = this.player.canPreload() === false ? 'this TV keeps to one player' : 'not opened: memory short, or AVPlay refused it';
     }
+  }
+
+  /**
+   * Why nothing was loaded in advance for [channel], chosen after [before], should AVPlay have no preload
+   * to report: for the records, which count how often the next channel is ready when chosen.
+   */
+  private nothingLoaded(before: Tune | null, channel: Channel): string {
+    if (!before) return 'no channel before';
+    if (!before.next) return 'nothing was to load after the channel before';
+    if (before.next.key !== channel.key) return 'another channel was to load';
+    if (!before.preloadAsked) return before.errorCode !== null ? 'the channel before failed' : 'the channel before had not played yet';
+    if (before.nextSkipped) return before.nextSkipped;
+    if (before.preloadLetGo) return 'let go: the channel before stalled while it loaded';
+    var why = this.player.letGoReason();
+    return why ? 'let go: ' + why : 'let go';
   }
 
   /** Whether [tune]'s next channel was loading at [at]: started, within PRELOAD_BURST_MS, and not let go. */
@@ -961,6 +1024,11 @@ export class Playback {
         bufferingEvents: tune.buffering,
         // Set when the channel was loaded in advance while the viewer zapped.
         preload: tune.preload,
+        // Whether the channel chosen was ready, still loading, missed or not loaded at all, and why.
+        inAdvance: tune.inAdvance,
+        // The app's first tune: when it was chosen from the page's start, and how its channels came.
+        fromPageStartMs: tune.fromPageStartMs,
+        lineup: tune.lineup,
         // When this tune started loading the next channel, if it had by the time of this record.
         nextLoadStartedMs: tune.preloadStartedAt !== null ? Math.round(tune.preloadStartedAt - tune.tuneAt) : null,
         headersNotSent: tune.notSent.length ? tune.notSent : null,

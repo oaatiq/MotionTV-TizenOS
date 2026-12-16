@@ -7,8 +7,10 @@
 
 It prints, per TV and per packaging variant (build access): the device inventory, the latest result of
 every test case, a suggested CORS grade, and the tune times: P50 and P95 for each kind of change
-(loaded in advance, from nothing, picked from the list...), for each step of a tune, and for each start
-buffer, with the stalls of what was watched. Every export holds all of a TV's records, so records
+(loaded in advance and ready, loaded in advance and still loading, from nothing, picked from the
+list...), for each step of a tune, and for each start buffer, with the stalls of what was watched; how
+often the next channel was ready at a CH+ or CH− press, and why not; and the time from the app's
+launch to its first channel. Every export holds all of a TV's records, so records
 repeated across exports are counted once. The suggested grade follows the test plan's rule; the
 decision stays with the people reviewing it.
 
@@ -95,8 +97,9 @@ def kind_of(t):
         return "Startup (first channel in Watch)"
     if t.get("channelSwitchMs") is None:
         return None
-    if timing(t, "preload"):
-        return "CH+/CH−, loaded in advance"
+    preload = timing(t, "preload")
+    if preload:
+        return READY if preload.get("prepared") else LOADING
     if reason in ZAPS:
         return "CH+/CH−, from nothing"
     if reason == "list":
@@ -104,8 +107,16 @@ def kind_of(t):
     return "Other choice (OK on a failed channel, way out, back in the app)"
 
 
-KINDS = ("CH+/CH−, loaded in advance", "CH+/CH−, from nothing", "Picked from the list", "Startup (first channel in Watch)",
+READY = "CH+/CH−, loaded in advance: ready"
+LOADING = "CH+/CH−, loaded in advance: still loading"
+KINDS = (READY, LOADING, "CH+/CH−, from nothing", "Picked from the list", "Startup (first channel in Watch)",
          "Other choice (OK on a failed channel, way out, back in the app)")
+
+# The aim for a channel ready in advance, from the key to the visible picture (docs/CHANNEL-START.md, step 4).
+READY_TARGET_MS = 500
+
+IN_ADVANCE = (("ready", "Ready"), ("loading", "Still loading"), ("missed", "Missed"), ("none", "Not loaded"),
+              (None, "Not recorded"))
 
 
 def selection_ms(t):
@@ -223,6 +234,94 @@ def print_tune_tables(tunes, watched, calibration):
                 if rows:
                     print("| %s | %d | %s | %s |" % (k, len(rows), p50_p95([r[0] for r in rows]), p50_p95([r[1] for r in rows])))
             print("| **All** | %d | %s | %s |" % (len(matched), p50_p95([m[1] for m in matched]), p50_p95([m[2] for m in matched])))
+            ready = [r[0] for r in groups[READY]]
+            if ready:
+                print("\nThe aim for a channel ready in advance is %d ms from the key to the visible picture: P50 %s ms, P95 %s ms here, n=%d." % (
+                    READY_TARGET_MS, fmt(median(ready)), fmt(percentile(ready, 95)), len(ready)))
+
+
+def in_advance_of(t):
+    """What was loaded in advance for a tune's channel when it was chosen: (state, why). Older records
+    say it only when a preload was used."""
+    a = timing(t, "inAdvance")
+    if a:
+        return a.get("state"), a.get("why")
+    preload = timing(t, "preload")
+    if preload:
+        return ("ready" if preload.get("prepared") else "loading"), None
+    return None, None
+
+
+def share(n, total):
+    return "%d (%d %%)" % (n, round(100.0 * n / total)) if total else "0"
+
+
+def print_in_advance(tunes):
+    """How often the next channel was ready at a CH+ or CH− press, played or not, and why it was not."""
+    presses = OrderedDict((("switch", "One press"), ("switch-run", "Last of a quick run")))
+    rows = OrderedDict((k, []) for k in presses)
+    for t in tunes:
+        reason = timing(t, "reason")
+        if reason in rows and not t.get("testId"):
+            rows[reason].append(t)
+    every = [t for k in rows for t in rows[k]]
+    if not every:
+        return
+    print("\n**The next channel at each CH+ or CH− press**: ready (prepared), still loading (it plays once prepared), "
+          "missed (another channel, or one that had failed, was loaded) or not loaded at all. Every press, played or not.\n")
+    print("| Press | n | " + " | ".join(label for _, label in IN_ADVANCE) + " |")
+    print("|---|---|" + "---|" * len(IN_ADVANCE))
+    for key, label in list(presses.items()) + [("all", "**All**")]:
+        group = every if key == "all" else rows[key]
+        if not group:
+            continue
+        states = [in_advance_of(t)[0] for t in group]
+        print("| %s | %d | %s |" % (label, len(group), " | ".join(share(states.count(state), len(group)) for state, _ in IN_ADVANCE)))
+    whys = OrderedDict()
+    for t in every:
+        state, why = in_advance_of(t)
+        if state in ("missed", "none"):
+            k = "%s: %s" % ("Missed" if state == "missed" else "Not loaded", why or "no reason recorded")
+            whys[k] = whys.get(k, 0) + 1
+    if whys:
+        print("\nWhy the channel pressed for was not ready:\n")
+        for k, n in sorted(whys.items(), key=lambda x: -x[1]):
+            print("- %s × %d" % (k, n))
+
+
+def print_launch(tunes):
+    """From the page's start to the app's first channel, by how its channels came: the saved list or a download."""
+    firsts = [t for t in tunes if t.get("playbackSucceeded") is True and timing(t, "fromPageStartMs") is not None
+              and t.get("startupMs") is not None]
+    if not firsts:
+        return
+    groups = OrderedDict((("saved", []), ("downloaded", []), ("unknown", [])))
+    for t in firsts:
+        lineup = timing(t, "lineup")
+        groups["unknown" if not lineup else "saved" if lineup.get("saved") else "downloaded"].append(t)
+    labels = {"saved": "The list saved on the TV", "downloaded": "Downloaded", "unknown": "Not recorded"}
+    print("\n**From launch to the first channel, P50 / P95 in ms**, from the page's start. The channels asked for "
+          "once the app has read its settings; the selection once they are in and TV is open.\n")
+    print("| Channels | n | Page start → channels asked | Channels loaded | Channels in → selection | Selection → first report | Page start → first report |")
+    print("|---|---|---|---|---|---|---|")
+    for k, rows in groups.items():
+        if not rows:
+            continue
+
+        def part(t, name):
+            lineup = timing(t, "lineup")
+            if not lineup:
+                return None
+            if name == "asked":
+                return lineup.get("askedMs")
+            if name == "load":
+                return lineup.get("readyMs") - lineup.get("askedMs")
+            return timing(t, "fromPageStartMs") - lineup.get("readyMs")
+
+        print("| %s | %d | %s | %s | %s | %s | %s |" % (
+            labels[k], len(rows), p50_p95([part(t, "asked") for t in rows]), p50_p95([part(t, "load") for t in rows]),
+            p50_p95([part(t, "selection") for t in rows]), p50_p95([t.get("startupMs") for t in rows]),
+            p50_p95([timing(t, "fromPageStartMs") + t.get("startupMs") for t in rows])))
 
 
 def print_sound(checks, watched):
@@ -362,6 +461,8 @@ def main():
             if codes:
                 print("Failure codes: " + ", ".join("%s × %d" % (k, n) for k, n in sorted(codes.items(), key=lambda x: -x[1])))
             print_tune_tables(tunes, watched.get(model, []), calibration)
+            print_in_advance(tunes)
+            print_launch(tunes)
             print_sound(sound.get(model, []), watched.get(model, []))
             print("\nThese times end at AVPlay's first playback report, not a confirmed visible frame; see docs/TEST-PROTOCOL.md.\n")
     return 0

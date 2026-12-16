@@ -193,6 +193,36 @@ test('a preload that fails is closed, and its channel opens from nothing when ch
   } finally { done(); }
 });
 
+test('a preload not used is reported with why; one let go before the press says why too', function () {
+  var s = setup();
+  try {
+    s.player.tune(settings('http://x/one.m3u8'), s.sink);
+    s.a.prepared();
+    s.player.preload(settings('http://x/two.m3u8'));
+    s.b.prepared();
+    page.advance(2000);
+    var tune = s.player.tune(settings('http://x/nine.m3u8'), s.sink);
+    var missed = s.signals.filter(function (x) { return x.tune === tune && x.name === 'preload-missed'; });
+    assert.deepEqual(missed.map(function (x) { return x.data; }), [{ why: 'another channel was loaded', heldMs: 2000 }]);
+    assert.equal(s.player.letGoReason(), null, 'a preload missed at the press is not one let go before it');
+    s.a.prepared();
+    s.player.preload(settings('http://x/ten.m3u8'));
+    s.b.failPrepare('PLAYER_ERROR_CONNECTION_FAILED');
+    page.advance(0);
+    tune = s.player.tune(settings('http://x/ten.m3u8'), s.sink);
+    missed = s.signals.filter(function (x) { return x.tune === tune && x.name === 'preload-missed'; });
+    assert.equal(missed[0].data.why, 'it had failed');
+    s.a.prepared();
+    s.player.preload(settings('http://x/eleven.m3u8'));
+    s.b.prepared();
+    page.advance(avplay.PRELOAD_MAX_AGE_MS);
+    assert.equal(s.player.letGoReason(), 'held ' + avplay.PRELOAD_MAX_AGE_MS + ' ms with no change of channel');
+    tune = s.player.tune(settings('http://x/eleven.m3u8'), s.sink);
+    assert.deepEqual(names(s.signals, tune).filter(function (n) { return /^preload/.test(n); }), [], 'nothing to report: it was let go before');
+    assert.equal(s.player.letGoReason(), null, 'cleared at the tune');
+  } finally { done(); }
+});
+
 test('a TV that refuses PREBUFFER_MODE keeps to one player for good', function () {
   var s = setup();
   try {

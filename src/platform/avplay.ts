@@ -102,6 +102,8 @@ export class AvPlayer {
   private preloaded: Preload | null = null;
   private preloadTimer: any = null;
   private preloadOk = false;
+  /** Why the last preload was let go, if it was let go before a tune asked for it. */
+  private letGo: string | null = null;
   private setup = '';
 
   /**
@@ -282,10 +284,15 @@ export class AvPlayer {
         this.takePreload(p, tune);
         return tune;
       }
+      // For the records: how often the channel chosen was not the one ready (docs/CHANNEL-START.md, step 4).
+      this.emit(tune, 'preload-missed', {
+        why: p.url !== settings.url ? 'another channel was loaded' : p.failed ? 'it had failed' : 'held too long', heldMs: Math.round(age)
+      });
       // Its player is closed once the chosen channel has been handed to AVPlay, not before: its stop and
       // close (0.1 to 0.3 s on the test TV) stay out of the change. Still two connections at most.
       this.dropPreload(p.url !== settings.url ? 'another channel was chosen' : p.failed ? 'it had failed: ' + p.failed : 'held ' + Math.round(age) + ' ms', true);
     }
+    this.letGo = null;
 
     var av = this.active as AVPlay;
     var halted = this.halt(av);
@@ -338,6 +345,7 @@ export class AvPlayer {
   private takePreload(p: Preload, tune: number): void {
     clearTimeout(this.preloadTimer);
     this.preloaded = null;
+    this.letGo = null;
     var old = this.active as AVPlay;
     var stopped = now();
     var before = stateOf(old);
@@ -377,6 +385,7 @@ export class AvPlayer {
     var p = this.preloaded;
     if (p && p.url === settings.url && !p.failed) return true;
     if (p) this.dropPreload('another channel to load');
+    this.letGo = null;
     var free = freeMemory();
     if (free !== null && free < PRELOAD_MIN_FREE_BYTES) {
       this.note('Next channel not loaded: memory short', { freeMB: Math.round(free / 1048576) });
@@ -448,11 +457,20 @@ export class AvPlayer {
     this.dropPreload(reason);
   }
 
+  /**
+   * Why the channel loaded last was let go before the viewer chose a channel: held too long, the channel
+   * on stalled, its prepareAsync failed. Null when nothing was let go since the last tune.
+   */
+  letGoReason(): string | null {
+    return this.letGo;
+  }
+
   /** Lets go of the preload, if any, and closes its player: at once, or on the next turn with [closeLater]. */
   private dropPreload(reason: string, closeLater?: boolean): void {
     var p = this.preloaded;
     if (!p) return;
     this.preloaded = null;
+    this.letGo = reason;
     clearTimeout(this.preloadTimer);
     p.session.ended = true;
     var av = p.session.player;

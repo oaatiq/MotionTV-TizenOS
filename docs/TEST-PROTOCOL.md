@@ -261,16 +261,25 @@ record counts them (`stallsWhileLoadingNext`), and the summary adds them up per 
 ## 7b. Switch-time validation (added 2026-12-15)
 
 The target is a range, not a figure: about 0.5 to 1 s to the visible picture for a channel loaded in
-advance, and 1.5 to 3 s or more for one from nothing, depending on the server. Report each as P50 and
-P95 of **selection to visible picture** (the calibration above), with P50 and P95 of `prepareAsync`,
-`play()` and the first playback report beside it. `npm run summary` prints them.
+advance, and 1.5 to 3 s or more for one from nothing, depending on the server. The aim for a channel
+that was ready when pressed for is 500 ms (added 2026-12-16, CHANNEL-START.md step 4). Report each as P50
+and P95 of **selection to visible picture** (the calibration above), with P50 and P95 of `prepareAsync`,
+`play()` and the first playback report beside it, separately for ready, still loading and from nothing.
+Report also the share of CH+ and CH− presses that found the channel ready, and why the rest did not
+(the summary's *next channel at each press* table). `npm run summary` prints them.
+
+Keep a faster setting only where it shortens the time to the visible picture without more stalls or
+freezes.
 
 Run 20 to 30 changes for each line below, on the Tizen 6.0 TV and a newer one, and on a 2018 to 2020
 TV when one is available:
 
 | Case | How |
 |---|---|
-| CH+/CH−, loaded in advance | Zap, waiting 3 to 8 s on each channel |
+| CH+/CH−, loaded in advance and ready | Zap, waiting 3 to 8 s on each channel |
+| CH+/CH−, still loading | Zap again 1 to 2 s after each picture comes |
+| Quick runs | Two quick presses, three or more, and a key held down: the summary counts which found the channel ready |
+| Launch | Close the app and open it again with a saved list, then once after a new playlist (downloaded) |
 | CH+/CH−, from nothing | The setting off, or the first change after entering *Watch* |
 | Picked from the list | OK in the list, with the setting on each of its three values |
 | Stream kinds | M3U HLS, MPEG-TS, Xtream (`.ts` and `.m3u8`), HTTP and HTTPS |

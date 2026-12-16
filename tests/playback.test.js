@@ -29,6 +29,8 @@ FakePlayer.prototype.cancelPreload = function (reason) { this.cancels.push(reaso
 FakePlayer.prototype.streamInfo = function () { this.reads = (this.reads || 0) + 1; return this.streams || []; };
 FakePlayer.prototype.trackInfo = function () { return this.tracks || []; };
 FakePlayer.prototype.canPreload = function () { return true; };
+/** Why the last preload was let go before a tune asked for it; set by the test. */
+FakePlayer.prototype.letGoReason = function () { return this.letGo || null; };
 FakePlayer.prototype.tune = function (settings, sink) {
   var tune = { id: this.tunes.length + 1, url: settings.url, buffer: settings.buffer, sink: sink, at: clock.t };
   this.tunes.push(tune);
@@ -517,6 +519,103 @@ test('a change to a channel loaded in advance is recorded as such', function () 
     var last = records.allResults().filter(function (r) { return r.kind === 'tune'; }).pop();
     assert.deepEqual(last.timing.preload, { heldMs: 5200, prepared: true });
     assert.equal(last.channelSwitchMs, 500);
+  } finally { done(); }
+});
+
+function tuneRecords() {
+  return records.allResults().filter(function (r) { return r.kind === 'tune'; });
+}
+
+var THIRD = {
+  number: 9, name: 'Nine', group: 'News', key: 'nine',
+  entry: {
+    name: 'Nine', url: 'http://example.com/live/nine.m3u8', logo: null, group: 'News', tvgId: null, tvgChno: null,
+    userAgent: null, referer: null, idName: null, tvgName: null, guideShiftMin: null
+  }
+};
+
+test('each change records whether the channel chosen was ready, still loading, missed or not loaded, and why', function () {
+  var s = setup();
+  try {
+    var from = tuneRecords().length;
+    s.playback.entered();
+    s.playback.play(CHANNEL, 1000, 'start', null, null);
+    plays(s.player, 1000);
+    // The first CH+ after Watch opens: nothing was asked for in advance of the start.
+    s.playback.play(NEXT, clock.t, 'switch', null, THIRD);
+    plays(s.player, 1000);
+    assert.deepEqual(s.player.preloads, ['http://example.com/live/nine.m3u8']);
+    // CH+ again: AVPlay switches to the channel loaded, still preparing.
+    s.playback.play(THIRD, clock.t, 'switch', null, CHANNEL);
+    say(s.player, 'preload-used', { heldMs: 900, prepared: false });
+    plays(s.player, 1000);
+    // CH− instead of CH+: AVPlay had the other way loaded.
+    s.playback.play(NEXT, clock.t, 'switch', null, CHANNEL);
+    say(s.player, 'preload-missed', { why: 'another channel was loaded', heldMs: 700 });
+    // Pressed again before it played: nothing could be loaded yet.
+    s.playback.play(CHANNEL, clock.t, 'switch-run', null, THIRD);
+    plays(s.player, 1000);
+    // Ready this time.
+    s.playback.play(THIRD, clock.t, 'switch', null, NEXT);
+    say(s.player, 'preload-used', { heldMs: 4000, prepared: true });
+    plays(s.player, 1000);
+    // Let go before the press: held too long.
+    s.player.letGo = 'held 15000 ms with no change of channel';
+    s.playback.play(NEXT, clock.t, 'switch', null, null);
+    plays(s.player, 1000);
+    var got = tuneRecords().slice(from).map(function (r) { return [r.timing.reason, r.timing.inAdvance.state, r.timing.inAdvance.why]; });
+    assert.deepEqual(got, [
+      ['start', 'none', 'no channel before'],
+      ['switch', 'none', 'nothing was to load after the channel before'],
+      ['switch', 'loading', null],
+      ['switch', 'missed', 'another channel was loaded'],
+      ['switch-run', 'none', 'the channel before had not played yet'],
+      ['switch', 'ready', null],
+      ['switch', 'none', 'let go: held 15000 ms with no change of channel']
+    ]);
+    assert.equal(tuneRecords().slice(from)[5].timing.inAdvance.heldMs, 4000);
+  } finally { done(); }
+});
+
+test('a channel not loaded in advance says why: not allowed, or the TV keeps to one player', function () {
+  var s = setup(false);
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 1000);
+    s.playback.play(NEXT, clock.t, 'switch', null, null);
+    plays(s.player, 1000);
+    assert.equal(tuneRecords().pop().timing.inAdvance.why, 'not allowed: off in Setup, or the provider allows one connection');
+  } finally { done(); }
+  s = setup();
+  try {
+    s.player.preload = function () { return false; };
+    s.player.canPreload = function () { return false; };
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 1000);
+    s.playback.play(NEXT, clock.t, 'switch', null, null);
+    plays(s.player, 1000);
+    assert.equal(tuneRecords().pop().timing.inAdvance.why, 'this TV keeps to one player');
+  } finally { done(); }
+});
+
+test("the app's first tune records when it was chosen from the page's start, and how its channels came", function () {
+  var s = setup();
+  try {
+    var lineup = { saved: true, askedMs: 420, readyMs: 610 };
+    s.playback.entered();
+    s.playback.play(CHANNEL, 1000, 'start', null, null, lineup);
+    plays(s.player, 1000);
+    var first = tuneRecords().pop();
+    assert.equal(first.timing.fromPageStartMs, 1000);
+    assert.deepEqual(first.timing.lineup, lineup);
+    // Back in Watch from Settings: a start-up time, but not the app's launch.
+    s.playback.entered();
+    s.playback.play(CHANNEL, clock.t, 'start', null, null, lineup);
+    plays(s.player, 1000);
+    var again = tuneRecords().pop();
+    assert.ok(again.startupMs !== null);
+    assert.equal(again.timing.fromPageStartMs, null);
+    assert.equal(again.timing.lineup, null);
   } finally { done(); }
 });
 
