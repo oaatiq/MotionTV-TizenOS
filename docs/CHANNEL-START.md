@@ -340,6 +340,41 @@ shrinks without the new picture coming later.
 **Not changed, on purpose:** the 400 ms and 700 ms waits of a quick run, the 1 s start buffer, the
 number of players, and the rules for loading in advance.
 
+### Step 5: the work around AVPlay (2026-12-16, not yet measured on the TV)
+
+Before the buffers, the retries or the players are touched again, the app's own work around AVPlay
+was checked. AVPlay prepares and decodes off the page's thread, but it calls back on it. A long piece
+of work on the page's thread as `prepareAsync` finishes holds back the `play()` that follows, and with
+it the picture.
+
+| Work | Measured | Verdict |
+|---|---|---|
+| `play()` up to the handover: the previous channel's records, the new tune's set-up | 0.07 ms P50, 0.11 ms P95 (Node, 300 changes) | Left as it is: nothing to gain |
+| The banner's frame before the handover | 11 to 31 ms from the key to AVPlay on the TV (step 1) | Kept: the old player's 0.3 s stop would otherwise hold the banner back |
+| AVPlay's callbacks | `play()` is called first in the prepared callback; the stream and track lists are read after it; buffering progress draws nothing | Nothing to change |
+| The records' timed save, full store | 2.97 MB of JSON, 15 ms to serialise (Node); about 130 ms of the TV's thread (`records.ts`) | Could land in a start: after 4 s without a change, or 30 s into a run of them. **Now waits** |
+| Guide reading, M3U playlist reading | Slices of 15 and 12 ms, with the screen between | A slice could hold a callback by its length. **Now wait** |
+| Writing the channel list (IndexedDB copies it on the thread) | 4 ms for 5,000 channels, 36 ms for 20,000 (Node) | After a download only. **Now waits** |
+| Reading an Xtream account's channel list (one `JSON.parse`) | 2 ms for 5,000 channels, 17 ms for 20,000 (Node) | After a download only. **Now waits** |
+
+Node runs this code faster than the TV; the one figure from the TV is the full save's 130 ms.
+
+**What changed.** `src/app/quiet.ts` holds background work while a change is on its way to AVPlay:
+- a quick run waiting to stop, or a banner not yet painted;
+- a channel handed to AVPlay that has neither played nor failed yet, for 10 s at most.
+
+The work goes ahead once the channel plays, fails or is given up, 5 s at most for a slice or a
+parse, and 10 s for a save. The saves made on hiding or closing the app are made at once, as before.
+
+**What a start now records.** `timing.mainThreadLateMs` is the longest a 50 ms timer ran late
+between the handover and the first report. It bounds how long any AVPlay callback could have waited
+for the app. The summary gives it, P50 and P95, for each kind of change (*Thread late*). Values of a
+few milliseconds mean the work around AVPlay no longer matters, and what is left is AVPlay's and the
+provider's. Larger values point to work still to find.
+
+**Not changed, on purpose:** the buffers, the retry policy, the players' stop and close, and when the
+next channel starts loading.
+
 ## Not established
 
 - A side-by-side figure for Android: its "Picture in" times were not measured on these channels.
@@ -349,4 +384,5 @@ number of players, and the rules for loading in advance.
 - Whether the earlier preload (step 3) ever stalls the playing channel, and on which servers.
 - How often the next channel is ready when pressed for, and why it is not (step 4).
 - Where the time from launch to the first channel goes, with the saved list and with a download (step 4).
+- How late the page's thread runs during a start on the TV, and whether anything still holds AVPlay's callbacks back (step 5).
 - How far the calibration clock's own frame is from the screen: one or two frames is expected.

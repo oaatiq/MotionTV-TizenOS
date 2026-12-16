@@ -16,6 +16,7 @@ import { WatchScreen } from './live';
 import { flavour } from './flavour';
 import { timeZoneFacts } from '../platform/timeFormat';
 import * as netTime from './netTime';
+import * as quiet from './quiet';
 
 export interface App {
   playback: Playback;
@@ -54,6 +55,8 @@ export function boot(): App {
   var playback = new Playback(player, screen.refresh, screensaver, function () {
     return settings().preloadNext && secondConnectionAllowed();
   }, { explainRefusal: explainRefusal });
+  // Background work waits while a channel starts (quiet.ts).
+  quiet.holdWhile(function () { return playback.starting(); });
 
   function exit(): void {
     playback.stop('leaving');

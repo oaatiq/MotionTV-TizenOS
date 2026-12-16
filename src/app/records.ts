@@ -7,6 +7,7 @@
 import { redactDeep } from '../core/redact';
 import { DeviceSummary } from '../platform/device';
 import { wallTime } from '../platform/clock';
+import { whenQuiet } from './quiet';
 
 export type Result = 'PASS' | 'FAIL' | 'INCONCLUSIVE' | 'NOT_RUN' | 'NOT_AVAILABLE';
 
@@ -94,6 +95,8 @@ var listeners: (() => void)[] = [];
 // is kept away from a run of channel changes and never written for a log line alone.
 var SAVE_QUIET_MS = 4000;
 var SAVE_MAX_WAIT_MS = 30000;
+/** A save that falls due while a channel starts waits until it plays, this long at most (quiet.ts). */
+var SAVE_HOLD_MAX_MS = 10000;
 var saveTimer: any = null;
 var firstUnsavedAt = 0;
 
@@ -138,7 +141,13 @@ function scheduleSave(): void {
   var t = Date.now();
   if (!firstUnsavedAt) firstUnsavedAt = t;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, Math.max(0, Math.min(SAVE_QUIET_MS, firstUnsavedAt + SAVE_MAX_WAIT_MS - t)));
+  saveTimer = setTimeout(saveWhenQuiet, Math.max(0, Math.min(SAVE_QUIET_MS, firstUnsavedAt + SAVE_MAX_WAIT_MS - t)));
+}
+
+/** The timed save, kept out of a channel's start; the saves on hiding and closing are made at once. */
+function saveWhenQuiet(): void {
+  saveTimer = null;
+  whenQuiet(save, SAVE_HOLD_MAX_MS);
 }
 
 document.addEventListener('visibilitychange', save);

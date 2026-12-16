@@ -283,6 +283,10 @@ Report also the share of CH+ and CH− presses that found the channel ready, and
 Keep a faster setting only where it shortens the time to the visible picture without more stalls or
 freezes.
 
+Report also *Thread late*, P50 and P95, for each kind of change: the longest the page's thread was
+late while the channel started (`timing.mainThreadLateMs`, CHANNEL-START.md step 5). Report it before
+changing the buffers, the retries or the players. Above about 50 ms, find what ran then first.
+
 Run 20 to 30 changes for each line below, on the Tizen 6.0 TV and a newer one, and on a 2018 to 2020
 TV when one is available:
 

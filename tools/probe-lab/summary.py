@@ -199,16 +199,17 @@ def print_tune_tables(tunes, watched, calibration):
         if k:
             by_kind[k].append(t)
     print("\n**Times to AVPlay's first playback report, P50 / P95 in ms.** Steps are counted from the tune "
-          "(the channel handed to AVPlay); the selection is the key press.\n")
-    print("| Kind | n | Selection → first report | Close previous | prepareAsync done | First report | Play time moving |")
-    print("|---|---|---|---|---|---|---|")
+          "(the channel handed to AVPlay); the selection is the key press. *Thread late* is the longest the page's "
+          "thread ran a timer late while the channel started: how long an AVPlay callback could have waited for the app.\n")
+    print("| Kind | n | Selection → first report | Close previous | prepareAsync done | First report | Play time moving | Thread late |")
+    print("|---|---|---|---|---|---|---|---|")
     for k, rows in by_kind.items():
         if not rows:
             continue
-        print("| %s | %d | %s | %s | %s | %s | %s |" % (
+        print("| %s | %d | %s | %s | %s | %s | %s | %s |" % (
             k, len(rows), p50_p95([selection_ms(t) for t in rows]), p50_p95([timing(t, "closePreviousMs") for t in rows]),
             p50_p95([timing(t, "preparedMs") for t in rows]), p50_p95([timing(t, "firstPlaytimeMs") for t in rows]),
-            p50_p95([timing(t, "playtimeAdvancedMs") for t in rows])))
+            p50_p95([timing(t, "playtimeAdvancedMs") for t in rows]), p50_p95([timing(t, "mainThreadLateMs") for t in rows])))
 
     buffers = OrderedDict()
     for t in played:

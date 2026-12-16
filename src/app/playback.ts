@@ -56,6 +56,13 @@ import * as records from './records';
 
 var CONFIRM_WITHIN_MS = 3000;
 var TICK_MS = 1000;
+/**
+ * While a channel starts, a timer this often measures how late the page's thread runs it: the longest
+ * delay is what any AVPlay callback could have waited then (timing.mainThreadLateMs).
+ */
+var LATE_PROBE_MS = 50;
+/** A channel counts as starting, and background work waits for it (quiet.ts), this long at most. */
+var STARTING_HOLD_MS = 10000;
 
 /**
  * A stall of the channel on that begins this soon after the next channel started loading is put down to
@@ -210,6 +217,9 @@ interface Tune {
   atStep: AtStep | null;
   /** The calibration clock's number for this selection; null for a tune the app made on its own. */
   selectionNo: number | null;
+  /** The longest the page's thread was late, between the handover and the first report or failure. */
+  lateMaxMs: number | null;
+  lateTimer: any;
   /** The start and resume buffers handed to AVPlay; null: the TV's own. */
   buffer: BufferPlan | null;
   /** Every track AVPlay listed at play(); the audio playing then, now, and its changes; AVPlay's events. */
@@ -411,7 +421,7 @@ export class Playback {
       // AVPlay says, as the channel is handed to it, when a preload was ready, loading or missed.
       inAdvance: { state: 'none', why: this.nothingLoaded(before, channel), heldMs: null },
       atStep: extras && extras.atStep ? extras.atStep : null,
-      selectionNo: extras && typeof extras.selection === 'number' ? extras.selection : null, buffer: buffer,
+      selectionNo: extras && typeof extras.selection === 'number' ? extras.selection : null, lateMaxMs: null, lateTimer: null, buffer: buffer,
       tracks: null, audioAtStart: null, audio: null, audioKnown: false, audioFirstReadMs: null, audioCheckedAt: null, audioCheckTimer: null, audioChanges: [], events: [], eventCount: 0, preload: null,
       preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0,
       codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, left: false, outcome: null,
@@ -430,6 +440,33 @@ export class Playback {
     tune.id = this.player.tune({ url: req.address, userAgent: req.userAgent, buffer: buffer }, function (signal) {
       self.signal(tune, signal);
     });
+    this.probeLateness(tune);
+  }
+
+  /**
+   * Whether a channel has been handed to AVPlay and has neither played nor failed yet, for 10 s at most:
+   * background work waits meanwhile (quiet.ts).
+   */
+  starting(): boolean {
+    var tune = this.tune;
+    return !!tune && !tune.left && tune.firstPlaytimeAt === null && tune.errorCode === null && now() - tune.tuneAt < STARTING_HOLD_MS;
+  }
+
+  /** Measures how late the page's thread runs a timer, every LATE_PROBE_MS, until [tune] plays or fails. */
+  private probeLateness(tune: Tune): void {
+    var self = this;
+    var due = now() + LATE_PROBE_MS;
+    tune.lateMaxMs = 0;
+    function check(): void {
+      tune.lateTimer = null;
+      var t = now();
+      var late = Math.max(0, t - due);
+      if (tune.lateMaxMs === null || late > tune.lateMaxMs) tune.lateMaxMs = late;
+      if (self.tune !== tune || tune.left || tune.firstPlaytimeAt !== null || tune.errorCode !== null || t - tune.tuneAt >= STARTING_HOLD_MS) return;
+      due = t + LATE_PROBE_MS;
+      tune.lateTimer = setTimeout(check, LATE_PROBE_MS);
+    }
+    tune.lateTimer = setTimeout(check, LATE_PROBE_MS);
   }
 
   /** Stops playing (leaving Watch, the app hidden): every timer ends, and the player is released. */
@@ -1034,6 +1071,10 @@ export class Playback {
       clearTimeout(tune.audioCheckTimer);
       tune.audioCheckTimer = null;
     }
+    if (tune && tune.lateTimer !== null) {
+      clearTimeout(tune.lateTimer);
+      tune.lateTimer = null;
+    }
     if (!tune || tune.left) return;
     tune.left = true;
     if (!tune.recorded) {
@@ -1109,6 +1150,8 @@ export class Playback {
         atStep: tune.atStep,
         // The number beside the calibration clock at the selection, for matching a film to this tune.
         selectionNo: tune.selectionNo,
+        // The longest the page's thread was late while the channel started: what an AVPlay callback could have waited.
+        mainThreadLateMs: tune.lateMaxMs !== null ? Math.round(tune.lateMaxMs) : null,
         // When this tune started loading the next channel, if it had by the time of this record.
         nextLoadStartedMs: tune.preloadStartedAt !== null ? Math.round(tune.preloadStartedAt - tune.tuneAt) : null,
         headersNotSent: tune.notSent.length ? tune.notSent : null,

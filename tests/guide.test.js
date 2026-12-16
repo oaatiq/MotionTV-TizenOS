@@ -10,6 +10,7 @@ var page = require('./fakePage');
 page.fake(true);
 var guide = require('../build/app/guide');
 var records = require('../build/app/records');
+var quiet = require('../build/app/quiet');
 page.fake(false);
 
 var HOUR = 3600000;
@@ -339,5 +340,30 @@ test('where the TV has no fetch and its XHR has no timeout, the download is stil
     Date.now = realDateNow;
     delete global.XMLHttpRequest;
     global.window.fetch = savedFetch;
+  }
+});
+
+test('the guide is read once a channel that is starting plays: its slices wait meanwhile', async function () {
+  var channels = [entry('Kids', 'kids.example')];
+  installFetch({ 'http://g.example/epg.xml': { status: 200, body: guideXml('kids.example', ['Cartoons']), chunk: 20000 } });
+  var state = start(['http://g.example/epg.xml'], channels);
+  var channel = { starting: false };
+  quiet.holdWhile(function () { return channel.starting; });
+  try {
+    state.playing = true;
+    await run(22000);
+    channel.starting = true;
+    await run(3000);
+    assert.equal(asked.length, 1, 'downloaded');
+    assert.equal(guide.isLoading(), true, 'not read while the channel starts');
+    channel.starting = false;
+    await run(2000);
+    assert.equal(guide.isLoading(), false);
+    assert.equal(guide.currentGuide().nowAndNext(channels[0], Date.now()).now.t, 'Cartoons');
+  } finally {
+    quiet.resetForTests();
+    guide.resetForTests();
+    page.fake(false);
+    Date.now = realDateNow;
   }
 });

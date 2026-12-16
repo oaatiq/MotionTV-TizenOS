@@ -121,6 +121,18 @@ test('a change notes what was loaded in advance at its last step, its steps, and
   } finally { done(); }
 });
 
+test('a quick run waiting to stop counts as a change on its way to AVPlay', function () {
+  var s = setup(false);
+  try {
+    assert.equal(s.watch.handingOver(), false);
+    s.watch.key('chup', 'down', false, page.clock.t);
+    s.watch.key('chup', 'down', false, page.clock.t + 50);
+    assert.equal(s.watch.handingOver(), true, 'the run waits 400 ms');
+    page.advance(2000);
+    assert.equal(s.watch.handingOver(), false, 'handed over');
+  } finally { done(); }
+});
+
 test('by default, a channel picked from the list, or the first after entering Watch, gets nothing loaded', function () {
   var s = setup(false);
   try {

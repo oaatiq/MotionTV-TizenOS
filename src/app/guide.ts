@@ -21,6 +21,7 @@ import { now } from '../platform/clock';
 import * as records from './records';
 import { channelsText } from './words';
 import { exactNow } from './netTime';
+import { whenQuiet } from './quiet';
 
 /** How old the guide may get before it is fetched again (GuideRepository.MAX_AGE_MS). */
 export var MAX_AGE_MS = 12 * 3600000;
@@ -117,7 +118,10 @@ function clear(): void {
 
 // ---- reading a guide as it arrives ----
 
-/** Runs [step] until it returns false, giving way to the screen every SLICE_MS. */
+/**
+ * Runs [step] until it returns false, giving way to the screen every SLICE_MS, and to a channel that is
+ * starting (quiet.ts): its slices wait until it plays.
+ */
 function sliced(step: () => boolean): Promise<void> {
   return new Promise<void>(function (resolve, reject) {
     function run(): void {
@@ -125,7 +129,7 @@ function sliced(step: () => boolean): Promise<void> {
       try {
         while (step()) {
           if (now() - start >= SLICE_MS) {
-            setTimeout(run, 0);
+            setTimeout(function () { whenQuiet(run); }, 0);
             return;
           }
         }
@@ -135,7 +139,7 @@ function sliced(step: () => boolean): Promise<void> {
       }
       resolve();
     }
-    run();
+    whenQuiet(run);
   });
 }
 

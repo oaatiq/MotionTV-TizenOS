@@ -29,6 +29,7 @@ import { SavedPlaylist, AccountNote, activePlaylist, isConfigured, noteAccount, 
 import { LoadFailure, channelsText } from './words';
 import * as saved from './channelCache';
 import * as records from './records';
+import { whenQuiet, quiet } from './quiet';
 
 export interface Channel {
   /** The channel's identity in its playlist (core/lineup): favorites and the last channel are kept by it. */
@@ -236,7 +237,8 @@ function loadM3u(url: string, onStep: (text: string) => void, login: XtreamLogin
     onStep('Loading channels…');
     var parseStart = now();
     var keepEntry = login ? function (e: M3uEntry) { return !isFilmOrEpisode(e.url, login.username); } : undefined;
-    var schedule = function (next: () => void): void { setTimeout(next, 0); };
+    // Between slices, the screen and the remote; and a channel that is starting comes first (quiet.ts).
+    var schedule = function (next: () => void): void { setTimeout(function () { whenQuiet(next); }, 0); };
     return parseM3uSliced(f.body, keepEntry, PARSE_SLICE_MS, now, schedule, function () {
       onStep('Loading channels…');
     }).then(function (playlist) {
@@ -273,6 +275,9 @@ function loadAccount(login: XtreamLogin, onStep: (text: string) => void): Promis
       data.categoriesMs = Math.round(c.ms);
       onStep('Loading channels…');
       return fetchText(apiUrl(login, 'get_live_streams')).then(function (st) {
+        // Read in one piece (JSON): not while a channel starts.
+        return quiet().then(function () { return st; });
+      }).then(function (st) {
         data.streamsMs = Math.round(st.ms);
         data.streamsLength = st.body.length;
         var parseStart = now();
@@ -335,10 +340,12 @@ function keep(playlist: SavedPlaylist, channels: Channel[], guideUrls: string[],
     ids.push(channels[i].stableId);
     numbers.push(channels[i].number);
   }
-  saved.save({ source: playlist.id, savedAt: Date.now(), message: message, entries: entries, stableIds: ids, numbers: numbers, guideUrls: guideUrls })
-    .then(function (ok) {
-      if (!ok) records.warn('Channel list not saved on the TV: it will be downloaded again next time');
-    });
+  // IndexedDB copies the whole list on the page's thread as it is written: not while a channel starts.
+  quiet().then(function () {
+    return saved.save({ source: playlist.id, savedAt: Date.now(), message: message, entries: entries, stableIds: ids, numbers: numbers, guideUrls: guideUrls });
+  }).then(function (ok) {
+    if (!ok) records.warn('Channel list not saved on the TV: it will be downloaded again next time');
+  });
 }
 
 export interface LoadOptions {

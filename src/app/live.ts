@@ -417,6 +417,7 @@ export class WatchScreen implements Screen {
   leave(): void {
     clearInterval(this.clockTimer);
     clearTimeout(this.runTimer);
+    this.runTimer = null;
     clearTimeout(this.saveTimer);
     clearTimeout(this.bannerTimer);
     clearTimeout(this.okWatchdog);
@@ -631,6 +632,7 @@ export class WatchScreen implements Screen {
    */
   private tune(index: number, selectedAt: number, reason: string, direction?: number, step?: { no: number; state: AtStep['state'] }): void {
     clearTimeout(this.runTimer);
+    this.runTimer = null;
     var selection = step ? step.no : this.markSelection();
     this.becomeCurrent(index);
     this.closeOverlay();
@@ -733,7 +735,18 @@ export class WatchScreen implements Screen {
     this.showBanner(brief);
     clearTimeout(this.runTimer);
     var self = this;
-    this.runTimer = setTimeout(function () { self.tune(self.currentIndex, t, 'switch-run', direction, mark); }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
+    this.runTimer = setTimeout(function () {
+      self.runTimer = null;
+      self.tune(self.currentIndex, t, 'switch-run', direction, mark);
+    }, held ? HELD_STEP_WAIT_MS : QUICK_STEP_MS);
+  }
+
+  /**
+   * Whether a channel is about to be handed to AVPlay: a quick run waiting to stop, or the banner of a
+   * change not yet painted. Background work waits meanwhile, as while a channel starts (quiet.ts).
+   */
+  handingOver(): boolean {
+    return this.runTimer !== null || this.pendingPlay !== null;
   }
 
   /** A channel chosen or stepped to: the calibration clock shows its number beside the banner. */

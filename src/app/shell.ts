@@ -21,6 +21,7 @@ import { hasSource, guideUrlsOf, Channel } from './sources';
 import { playlists, adminPin } from './playlists';
 import { keepGuideCurrent } from './guide';
 import { GuideEntry } from '../core/xmltv';
+import * as quiet from './quiet';
 
 export interface Shell {
   watch: WatchScreen;
@@ -37,6 +38,8 @@ export interface Shell {
 
 export function makeShell(app: App, options: { backWithoutChannels?: () => void }): Shell {
   var watch = new WatchScreen({ openSettings: requestAdmin, backWithoutChannels: options.backWithoutChannels });
+  // Background work waits while a change is on its way to AVPlay (quiet.ts).
+  quiet.holdWhile(function () { return watch.handingOver(); });
   var admin = new AdminScreen({
     exitToTv: exitAdmin,
     exitApp: function () {

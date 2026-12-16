@@ -683,6 +683,33 @@ test('a try of the same channel keeps the next one to load, so the zap after a r
   } finally { done(); }
 });
 
+test('a channel counts as starting from its handover until it plays or fails; the thread\'s lateness meanwhile is recorded', function () {
+  var s = setup();
+  try {
+    assert.equal(s.playback.starting(), false);
+    s.playback.play(CHANNEL, 1000, 'switch', null, null);
+    assert.equal(s.playback.starting(), true, 'handed to AVPlay, no report yet');
+    advance(200);
+    // A long piece of work on the page's thread: the probe's next timer runs 300 ms late. (The page's
+    // clock here runs each timer at its time, so the lateness is put on the monotonic clock instead.)
+    var realNow = global.performance.now;
+    global.performance.now = function () { return clock.t + 300; };
+    advance(50);
+    plays(s.player, 1000);
+    global.performance.now = realNow;
+    assert.equal(s.playback.starting(), false, 'it plays');
+    var last = tuneRecords().pop();
+    assert.equal(last.timing.mainThreadLateMs, 300);
+    s.playback.play(NEXT, clock.t, 'switch', null, null);
+    cannotOpen(s.player);
+    assert.equal(s.playback.starting(), false, 'it failed: a try waits, and nothing starts meanwhile');
+    advance(1000);
+    assert.equal(s.playback.starting(), true, 'the try');
+    advance(10000);
+    assert.equal(s.playback.starting(), false, 'not past 10 s');
+  } finally { done(); }
+});
+
 // ---- why, as FluxTV says it ----
 
 test('while a channel that will not connect is tried again, the screen says so with its reason, until it plays', function () {

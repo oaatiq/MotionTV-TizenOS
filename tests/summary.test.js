@@ -24,7 +24,7 @@ function tune(n, reason, switchMs, preload, buffer) {
     timing: {
       reason: reason, selectedWallMs: selected, firstReportWallMs: selected + switchMs, buffer: buffer,
       closePreviousMs: 300, preparedMs: switchMs - 100, firstPlaytimeMs: switchMs - 20, playtimeAdvancedMs: switchMs + 480,
-      preload: preload ? { heldMs: 5000, prepared: true } : null
+      preload: preload ? { heldMs: 5000, prepared: true } : null, mainThreadLateMs: n * 10
     }
   };
 }
@@ -53,7 +53,7 @@ test('tune times by kind of change, with P50 and P95 for each step', { skip: ski
     tune(1, 'switch', 500, true, ONE), tune(2, 'switch', 600, true, ONE), tune(3, 'switch', 550, true, ONE),
     tune(4, 'switch', 3000, false, ONE), tune(5, 'list', 2900, false, ONE)
   ]);
-  assert.match(out, /\| CH\+\/CH−, loaded in advance: ready \| 3 \| 550 \/ 600 \| 300 \/ 300 \| 450 \/ 500 \| 530 \/ 580 \| 1030 \/ 1080 \|/);
+  assert.match(out, /\| CH\+\/CH−, loaded in advance: ready \| 3 \| 550 \/ 600 \| 300 \/ 300 \| 450 \/ 500 \| 530 \/ 580 \| 1030 \/ 1080 \| 20 \/ 30 \|/);
   assert.match(out, /\| CH\+\/CH−, from nothing \| 1 \| 3000 \/ 3000 \|/);
   assert.match(out, /\| Picked from the list \| 1 \| 2900 \/ 2900 \|/);
   assert.match(out, /\| Startup \(first channel in Watch\) \| 1 \| 3100 \/ 3100 \|/);
