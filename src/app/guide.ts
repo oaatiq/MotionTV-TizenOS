@@ -229,34 +229,80 @@ function isHttpError(e: any): e is HttpError {
   return !!e && typeof e.http === 'number';
 }
 
+/** Cancels a stream's reader, ignoring the promise a broken stream rejects. */
+function cancelReader(reader: any): void {
+  try {
+    var done = reader.cancel();
+    if (done && typeof done.then === 'function') done.then(null, function () { /* nothing more to do */ });
+  } catch (e) { /* nothing more to do */ }
+}
+
+/** How a download is given up on at its deadline: what to stop, and whether it has been. */
+interface GiveUp {
+  /** True once the deadline has passed: nothing more is handed to the pipe. */
+  over: boolean;
+  /** Called at the deadline, to stop the request. */
+  stops: (() => void)[];
+}
+
 /**
  * Downloads [url], handing each piece to [pipe] as it comes; stops early once the pipe has what it
- * needs. Through fetch's stream where the TV has one, else XHR's whole answer.
+ * needs. Through fetch's stream where the TV has one, else XHR's whole answer. Gives up at [deadline]
+ * on a timer of its own, whatever the request is waiting for: a server that opens the connection and
+ * then sends nothing would otherwise leave the guide loading, and never tried again.
  */
 function download(url: string, pipe: GuidePipe, deadline: number): Promise<void> {
+  var giveUp: GiveUp = { over: false, stops: [] };
+  var work: Promise<void>;
+  try {
+    work = startDownload(url, pipe, deadline, giveUp);
+  } catch (e) {
+    work = Promise.reject(e);
+  }
+  return new Promise<void>(function (resolve, reject) {
+    var timer = setTimeout(function () {
+      giveUp.over = true;
+      for (var i = 0; i < giveUp.stops.length; i++) {
+        try { giveUp.stops[i](); } catch (e) { /* nothing more to do */ }
+      }
+      reject(new Error('timeout after ' + GUIDE_TIMEOUT_MS + ' ms'));
+    }, Math.max(0, deadline - now()));
+    work.then(function () {
+      clearTimeout(timer);
+      resolve();
+    }, function (e) {
+      clearTimeout(timer);
+      reject(e);
+    });
+  });
+}
+
+function startDownload(url: string, pipe: GuidePipe, deadline: number, giveUp: GiveUp): Promise<void> {
   var fetchFn = typeof window !== 'undefined' ? (window as any).fetch : undefined;
-  if (typeof fetchFn !== 'function') return downloadWhole(url, pipe, deadline);
+  if (typeof fetchFn !== 'function') return downloadWhole(url, pipe, deadline, giveUp);
+  // A fetch that has not answered cannot be called off on the oldest TVs (no abort before Chromium 66):
+  // at the deadline it is left to the network, and what it sends later is not read.
   return fetchFn.call(window, url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'follow' }).then(function (response: any) {
+    if (giveUp.over) return undefined;
     if (!response.ok) throw { http: response.status } as HttpError;
     var body = response.body;
     if (!body || typeof body.getReader !== 'function') {
       var length = Number(response.headers && response.headers.get ? response.headers.get('content-length') : NaN);
       if (length > MAX_WHOLE_BYTES) throw { tooLarge: true };
       return response.arrayBuffer().then(function (buffer: ArrayBuffer) {
+        if (giveUp.over) return undefined;
         return pipe.push(new Uint8Array(buffer)).then(function () { return undefined; });
       });
     }
     var reader = body.getReader();
+    giveUp.stops.push(function () { cancelReader(reader); });
     var pump = function (): Promise<void> {
-      if (now() > deadline) {
-        try { reader.cancel(); } catch (e) { /* nothing more to do */ }
-        throw new Error('timeout after ' + GUIDE_TIMEOUT_MS + ' ms');
-      }
+      if (giveUp.over) return Promise.resolve();
       return reader.read().then(function (chunk: { done: boolean; value?: Uint8Array }) {
-        if (chunk.done) return undefined;
+        if (chunk.done || giveUp.over) return undefined;
         return pipe.push(chunk.value ? new Uint8Array(chunk.value.buffer, chunk.value.byteOffset, chunk.value.byteLength) : new Uint8Array(0)).then(function (more) {
           if (!more) {
-            try { reader.cancel(); } catch (e) { /* nothing more to do */ }
+            cancelReader(reader);
             return undefined;
           }
           return pump();
@@ -267,12 +313,14 @@ function download(url: string, pipe: GuidePipe, deadline: number): Promise<void>
   });
 }
 
-function downloadWhole(url: string, pipe: GuidePipe, deadline: number): Promise<void> {
+function downloadWhole(url: string, pipe: GuidePipe, deadline: number, giveUp: GiveUp): Promise<void> {
   return new Promise<Uint8Array>(function (resolve, reject) {
     var xhr = new XMLHttpRequest();
     xhr.open('GET', url, true);
     xhr.responseType = 'arraybuffer';
+    // Where the engine has no XHR timeout, the download's own timer gives up.
     try { xhr.timeout = Math.max(1000, deadline - now()); } catch (e) { /* older engines */ }
+    giveUp.stops.push(function () { xhr.abort(); });
     xhr.onprogress = function (e: ProgressEvent) {
       if (e.loaded > MAX_WHOLE_BYTES) {
         xhr.abort();
@@ -287,6 +335,7 @@ function downloadWhole(url: string, pipe: GuidePipe, deadline: number): Promise<
     xhr.ontimeout = function () { reject(new Error('timeout')); };
     xhr.send();
   }).then(function (bytes) {
+    if (giveUp.over) return undefined;
     return pipe.push(bytes).then(function () { return undefined; });
   });
 }

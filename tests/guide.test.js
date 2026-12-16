@@ -39,7 +39,10 @@ function guideXml(channelId, titles) {
 var asked = [];
 var cancelled = 0;
 
-/** fetch(), answering from [table]: address → { status, body (Buffer), chunk, noStream, length }. */
+/**
+ * fetch(), answering from [table]: address → { status, body (Buffer), chunk, noStream, length,
+ * silent (fetch never answers), stallAfter (bytes after which the stream sends nothing more) }.
+ */
 function installFetch(table) {
   asked = [];
   cancelled = 0;
@@ -47,6 +50,7 @@ function installFetch(table) {
     asked.push(url);
     var a = typeof table === 'function' ? table(url) : table[url];
     if (!a) return Promise.reject(new TypeError('Failed to fetch'));
+    if (a.silent) return new Promise(function () {});
     var data = a.body || Buffer.alloc(0);
     var at = 0;
     var size = a.chunk || 8192;
@@ -58,6 +62,7 @@ function installFetch(table) {
         getReader: function () {
           return {
             read: function () {
+              if (a.stallAfter !== undefined && at >= a.stallAfter) return new Promise(function () {});
               if (at >= data.length) return Promise.resolve({ done: true });
               var value = new Uint8Array(data.subarray(at, at + size));
               at += size;
@@ -250,5 +255,89 @@ test('the download stops once the guide breaks off: the rest is not needed', asy
     guide.resetForTests();
     page.fake(false);
     Date.now = realDateNow;
+  }
+});
+
+// A server that takes the connection and then sends nothing must not leave the guide loading for good:
+// the download is given up on at Android's call timeout, and tried again at the hourly look.
+var GUIDE_TIMEOUT_MS = 10 * 60000;
+
+test('a guide link that never answers is given up on after 10 minutes, and tried again at the hourly look', async function () {
+  var channels = [entry('Kids', 'kids.example')];
+  var answer = { silent: true };
+  installFetch(function () { return answer; });
+  var state = start(['http://g.example/epg.xml'], channels);
+  try {
+    state.playing = true;
+    await run(25000);
+    assert.equal(asked.length, 1);
+    assert.equal(guide.isLoading(), true);
+    await run(GUIDE_TIMEOUT_MS - 10000);
+    assert.equal(guide.isLoading(), true, 'still within the 10 minutes');
+    await run(10000);
+    assert.equal(guide.isLoading(), false);
+    assert.equal(guide.guideProblem(), guide.COULD_NOT_OPEN);
+    assert.match(JSON.stringify(records.allLog()), /Could not load the programme guide: timeout after 600000 ms/);
+    answer = { status: 200, body: guideXml('kids.example', ['Back']) };
+    var backAt = Date.now();
+    await run(HOUR + 10000);
+    assert.equal(asked.length, 2, 'tried again: not left busy');
+    assert.equal(guide.guideProblem(), null);
+    assert.equal(guide.currentGuide().nowAndNext(channels[0], backAt).now.t, 'Back');
+  } finally {
+    guide.resetForTests();
+    page.fake(false);
+    Date.now = realDateNow;
+  }
+});
+
+test('a guide that stops coming part-way is given up on after 10 minutes, its stream cancelled', async function () {
+  var channels = [entry('Kids', 'kids.example')];
+  installFetch({ 'http://g.example/epg.xml': { status: 200, body: guideXml('kids.example', ['Cartoons']), chunk: 1000, stallAfter: 3000 } });
+  var state = start(['http://g.example/epg.xml'], channels);
+  try {
+    state.playing = true;
+    await run(25000);
+    assert.equal(guide.isLoading(), true);
+    assert.equal(cancelled, 0);
+    await run(GUIDE_TIMEOUT_MS);
+    assert.equal(guide.isLoading(), false);
+    assert.equal(cancelled, 1, 'the stream is cancelled at the deadline');
+    assert.equal(guide.guideProblem(), guide.COULD_NOT_OPEN);
+  } finally {
+    guide.resetForTests();
+    page.fake(false);
+    Date.now = realDateNow;
+  }
+});
+
+test('where the TV has no fetch and its XHR has no timeout, the download is still given up on', async function () {
+  var channels = [entry('Kids', 'kids.example')];
+  var aborted = 0;
+  var sent = 0;
+  // An engine that ignores xhr.timeout, and a server that never answers.
+  function SilentXhr() {}
+  SilentXhr.prototype.open = function () {};
+  SilentXhr.prototype.send = function () { sent++; };
+  SilentXhr.prototype.abort = function () { aborted++; };
+  var savedFetch = global.window.fetch;
+  delete global.window.fetch;
+  global.XMLHttpRequest = SilentXhr;
+  var state = start(['http://g.example/epg.xml'], channels);
+  try {
+    state.playing = true;
+    await run(25000);
+    assert.equal(sent, 1);
+    assert.equal(guide.isLoading(), true);
+    await run(GUIDE_TIMEOUT_MS);
+    assert.equal(guide.isLoading(), false);
+    assert.equal(aborted, 1, 'the request is aborted at the deadline');
+    assert.equal(guide.guideProblem(), guide.COULD_NOT_OPEN);
+  } finally {
+    guide.resetForTests();
+    page.fake(false);
+    Date.now = realDateNow;
+    delete global.XMLHttpRequest;
+    global.window.fetch = savedFetch;
   }
 });
