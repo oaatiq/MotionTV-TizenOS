@@ -7,10 +7,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.getOrNull
 import com.fluxtv.app.data.guide.Guide
 import com.fluxtv.app.data.guide.Programme
@@ -41,8 +46,7 @@ import java.io.File
 /**
  * Phase E references (doc 03, D-08): FluxTV's own TV composables at 69d97c83, drawn on the JVM at
  * 960 x 540 dp, xhdpi (1920 x 1080 px, 2 px per dp), with the same channels and programmes as the
- * Tizen journeys (dev/journeys.js). Copied into a scratch clone of FluxTV only, never committed
- * there (MotionTV-TizenOS: tools/android-references/README.md).
+ * Tizen journeys (dev/journeys.js). Scratch only: never part of FluxTV.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -81,6 +85,15 @@ class RenderReferencesTest {
     }
 
     private fun shoot(name: String, ms: Long = 600, content: @Composable () -> Unit) {
+        show(Color.White, ms, content)
+        capture(name)
+    }
+
+    /**
+     * [content] in FluxTheme over [backdrop] (white: the picture behind the overlays, as the journeys'
+     * video, which draws none; black: behind Settings and the quick setup, as FluxApp's), drawn for [ms].
+     */
+    private fun show(backdrop: Color, ms: Long = 600, content: @Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         // The zone of the Tizen journeys' clock (an hour ahead of UTC), so that times are as wide.
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("GMT+01:00"))
@@ -88,21 +101,42 @@ class RenderReferencesTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         compose.setContent {
             val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
+            // Keys first, then the screen: a screen's first focus request (made as it opens) is
+            // refused while the input mode is still touch.
+            var keys by remember { mutableStateOf(false) }
             androidx.compose.runtime.SideEffect {
                 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
                 inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard)
+                keys = true
             }
             FluxTheme {
-                // The picture behind the overlays: white, as the journeys' (their video has no picture).
-                Box(Modifier.fillMaxSize().background(Color.White)) { content() }
+                Box(Modifier.fillMaxSize().background(backdrop)) { if (keys) content() }
             }
         }
+        advance(ms)
+    }
+
+    /** [ms] on the clock, by frames of 50 ms, each settled before the next (a key's change included). */
+    private fun advance(ms: Long) {
+        compose.waitForIdle()
         var left = ms
         while (left > 0) {
             compose.mainClock.advanceTimeBy(50)
+            compose.waitForIdle()
             left -= 50
         }
-        compose.waitForIdle()
+    }
+
+    /** A remote's key, pressed and let go, as the TV gives it to the activity; then [ms] go by. */
+    private fun key(code: Int, ms: Long = 400) {
+        compose.runOnUiThread {
+            compose.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+            compose.activity.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+        }
+        advance(ms)
+    }
+
+    private fun capture(name: String) {
         val view = compose.activity.window.decorView
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bmp))
@@ -161,6 +195,144 @@ class RenderReferencesTest {
     @Test fun listLargestLinks() = shoot("android-R19-list-largest-text-links") { com.fluxtv.app.ui.theme.ScaledText(1.5f) { m3uList(favs = setOf("c1")) } }
     @Test fun moreLoading() = shoot("android-R13-more-loading") { panelList(more = true, readiness = GuideReadiness.LOADING, shown = Guide.EMPTY) }
     @Test fun listRailPlaylists() = shoot("android-R19-list-rail-playlists") { panelList(pane = BrowsePane.SETTINGS, playlists = true) }
+
+    // ---- Settings and the quick setup: FluxApp's screens, with the app's view model ----
+
+    private val app: android.app.Application get() = androidx.test.core.app.ApplicationProvider.getApplicationContext()
+    private fun newVm() = com.fluxtv.app.ui.AppViewModel(app, com.fluxtv.app.AppContainer(app))
+    private val links = SavedPlaylist("p1", "127.0.0.1", "http://127.0.0.1/list.m3u", favorites = setOf("c1"))
+
+    private fun settingsState(settings: com.fluxtv.app.data.settings.FluxSettings, channels: List<Channel> = emptyList()) =
+        com.fluxtv.app.ui.UiState(mode = com.fluxtv.app.ui.AppMode.ADMIN, settings = settings, channels = channels, groups = channels.groupBy { it.group!! })
+
+    @Test fun starting() = shoot("android-R01-starting") { com.fluxtv.app.ui.startup.StartingScreen("Starting television…") }
+
+    private val DOWN = android.view.KeyEvent.KEYCODE_DPAD_DOWN
+    private val RIGHT = android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+    private val OK = android.view.KeyEvent.KEYCODE_DPAD_CENTER
+    private val BACK = android.view.KeyEvent.KEYCODE_BACK
+    private fun keys(code: Int, times: Int) = repeat(times) { key(code, 250) }
+
+    /** The links playlist in use, Channel One a favorite: Settings as the Tizen journeys have it after J-16. */
+    private fun linksSettings(favoritesOnly: Boolean = false, textSize: Int = 100) = com.fluxtv.app.data.settings.FluxSettings(
+        playlists = listOf(links), activePlaylistId = "p1", favoritesOnly = favoritesOnly, textSizePercent = textSize
+    )
+
+    @Test fun settingsMenuNothingSaved() {
+        val vm = newVm()
+        show(Color.Black) { com.fluxtv.app.ui.admin.AdminScreen(settingsState(com.fluxtv.app.data.settings.FluxSettings()), vm) {} }
+        // With no playlist, Settings opens on Playlists; Back: the menu (as the Tizen journey, B02 and B03).
+        capture("android-R15-playlists-first")
+        key(BACK)
+        capture("android-A09-settings-menu")
+        // Updates (the fifth part).
+        keys(DOWN, 4)
+        key(OK)
+        capture("android-A09-updates")
+    }
+
+    @Test fun pinGate() {
+        val vm = newVm()
+        show(Color.Black) { com.fluxtv.app.ui.admin.AdminScreen(settingsState(com.fluxtv.app.data.settings.FluxSettings(adminPin = "1234")), vm) {} }
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("1111")
+        advance(200)
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performImeAction()
+        advance(400)
+        capture("android-R14-pin-incorrect")
+    }
+
+    @Test fun channelsAndFavorites() {
+        val vm = newVm()
+        show(Color.Black) { com.fluxtv.app.ui.admin.AdminScreen(settingsState(linksSettings(favoritesOnly = true), m3u), vm) {} }
+        key(DOWN)
+        key(OK, 600)
+        capture("android-R16-channels-favorites")
+    }
+
+    /**
+     * Preferences asks the app for its Shizuku helper (in the play build, never running: nothing to
+     * show). The app's own Application also starts its background work, which needs WorkManager, so
+     * the screen is given an Application that holds only that helper.
+     */
+    @Composable
+    private fun WithShizukuHelper(container: com.fluxtv.app.AppContainer, content: @Composable () -> Unit) {
+        val activity = androidx.compose.ui.platform.LocalContext.current
+        val helperApp = remember {
+            com.fluxtv.app.FluxTvApplication().also { fake ->
+                val attach = android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", android.content.Context::class.java)
+                attach.isAccessible = true
+                attach.invoke(fake, app)
+                val field = com.fluxtv.app.FluxTvApplication::class.java.getDeclaredField("shizukuWake")
+                field.isAccessible = true
+                field.set(fake, com.fluxtv.app.ShizukuWake(app, container))
+            }
+        }
+        val context = remember { object : android.content.ContextWrapper(activity) { override fun getApplicationContext() = helperApp } }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides context) { content() }
+    }
+
+    @Test fun preferences() {
+        // A TV set up for Start with the TV: its "Display over other apps" granted.
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val container = com.fluxtv.app.AppContainer(app)
+        val vm = com.fluxtv.app.ui.AppViewModel(app, container)
+        // At Large, as the Tizen journey after ▶ on Text size on TV (D07).
+        show(Color.Black) { WithShizukuHelper(container) { com.fluxtv.app.ui.admin.AdminScreen(settingsState(linksSettings(textSize = 125), m3u), vm) {} } }
+        keys(DOWN, 2)
+        key(OK, 600)
+        capture("android-R17-preferences-text-size")
+        // Text size, What is on, Tidy capitals, Even volume, Maximum quality, Match refresh rate: Start with the TV.
+        keys(DOWN, 6)
+        advance(400)
+        capture("android-R17-start-with-tv")
+        key(DOWN)
+        key(OK, 600)
+        key(android.view.KeyEvent.KEYCODE_7, 600)
+        capture("android-R17-start-channel")
+    }
+
+    @Test fun diagnostics() {
+        val vm = newVm()
+        show(Color.Black) {
+            com.fluxtv.app.ui.admin.AdminScreen(settingsState(linksSettings(), m3u).copy(currentChannel = m3u[0]), vm) {}
+        }
+        keys(DOWN, 3)
+        key(OK, 600)
+        capture("android-R18-diagnostics")
+    }
+
+    @Test fun quickSetup() {
+        val vm = newVm()
+        var state by androidx.compose.runtime.mutableStateOf(
+            com.fluxtv.app.ui.UiState(mode = com.fluxtv.app.ui.AppMode.WELCOME, settings = com.fluxtv.app.data.settings.FluxSettings())
+        )
+        show(Color.Black) { com.fluxtv.app.ui.welcome.WelcomeScreen(state, vm) {} }
+        capture("android-R02-start")
+        // Use the remote instead: CHOOSE, the login card first (D12).
+        key(OK, 600)
+        capture("android-R02-choose")
+        key(OK, 600)
+        capture("android-R02-sign-in")
+        key(BACK, 600)
+        key(RIGHT)
+        key(OK, 600)
+        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("127.0.0.1:18791/journeys.m3u")
+        advance(200)
+        // Add the link: checked at once (Loading), then not added; the page again, on Add the link (D14).
+        state = state.copy(addStatus = com.fluxtv.app.setup.AddStatus.Checking, loadProgress = com.fluxtv.app.data.remote.LoadStep.Connecting)
+        advance(600)
+        capture("android-R03-loading")
+        state = state.copy(
+            addStatus = com.fluxtv.app.setup.AddStatus.Failed(com.fluxtv.app.ui.linkProblem("127.0.0.1:18791/journeys.m3u", "url", false)!!),
+            loadProgress = null
+        )
+        advance(600)
+        capture("android-R05-not-added")
+        // A link that works: All set, TV in 5 s (D16).
+        state = state.copy(addStatus = com.fluxtv.app.setup.AddStatus.Added("p1", "127.0.0.1", 12, inUse = true))
+        advance(300)
+        capture("android-R04-all-set")
+    }
 
     @Test fun banner() = shoot("android-R06-banner-now-next") {
         ChannelInfoBanner(panel[0], guide)

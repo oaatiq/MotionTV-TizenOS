@@ -365,7 +365,7 @@ html, body {
 .mtv-empty-dots i { width: 28px; height: 28px; margin: 0 11px; }
 .mtv-empty-title { font-size: 68px; font-weight: bold; }
 .mtv-empty-text { font-size: 44px; color: #b7c2d0; margin-top: 32px; padding: 0 48px; line-height: 1.3; }
-.mtv-open-settings { display: flex; align-items: center; margin-top: 72px; background: #2ec4f3; color: #00131c; border: 6px solid #ffffff; border-radius: 24px; padding: 32px 56px; font-size: 44px; font-weight: 600; }
+.mtv-open-settings { display: flex; align-items: center; margin-top: 72px; background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; border-radius: 24px; padding: 32px 56px; font-size: 44px; font-weight: 600; }
 .mtv-open-settings-icon svg { display: block; width: 52px; height: 52px; margin-right: 24px; fill: #00131c; }
 
 /* The start-up screen (StartingScreen.kt): the name, and a line pulsing between 40 % and full. */
@@ -383,8 +383,8 @@ html, body {
 .mtv-admin-clock { font-size: 68px; font-weight: bold; margin-left: 32px; }
 .mtv-admin-body { display: flex; flex: 1; margin-top: 40px; min-height: 0; }
 .mtv-menu { width: 795px; flex: none; }
-.mtv-menu-row { display: flex; align-items: center; margin-bottom: 8px; padding: 24px 36px; border-radius: 24px; border: 6px solid transparent; }
-.mtv-menu-row.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
+.mtv-menu-row { display: flex; align-items: center; margin-bottom: 8px; padding: 24px 36px; border-radius: 24px; }
+.mtv-menu-row.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; color: #00131c; }
 .mtv-menu-icon svg { display: block; width: 52px; height: 52px; fill: #2ec4f3; }
 .mtv-menu-row.focus .mtv-menu-icon svg { fill: #00131c; }
 .mtv-menu-title { flex: 1; font-size: 42px; font-weight: 600; margin-left: 32px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -393,14 +393,17 @@ html, body {
 .mtv-menu-chevron svg { display: block; width: 52px; height: 52px; margin-left: 12px; fill: #b7c2d0; }
 .mtv-menu-row.focus .mtv-menu-chevron svg { fill: #00131c; }
 .mtv-menu-spacer { width: 64px; }
-.mtv-menu-divider { height: 2px; margin: 16px 36px; background: rgba(255, 255, 255, 0.2); }
+/* Its Box's 8 dp padding, then spacedBy(4.dp) on each side; 24 px collapses with the row's own 8. */
+.mtv-menu-divider { height: 2px; margin: 24px 36px; background: rgba(255, 255, 255, 0.2); }
 .mtv-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; margin-left: 64px; background: #121a26; border-radius: 32px; padding: 48px 56px; }
 .mtv-panel-head { display: flex; align-items: center; }
 .mtv-panel-icon { display: flex; align-items: center; justify-content: center; width: 104px; height: 104px; border-radius: 52px; background: #1e2a3a; margin-right: 32px; flex: none; }
 .mtv-panel-icon svg { display: block; width: 56px; height: 56px; fill: #2ec4f3; }
 .mtv-panel-title { font-size: 52px; font-weight: bold; }
 .mtv-panel-content { flex: 1; margin-top: 32px; overflow: hidden; }
-.mtv-panel-text { font-size: 36px; line-height: 50px; color: #b7c2d0; }
+/* TvPanelText: 18 sp on a 25 sp line, which Compose trims above the first line and below the last
+   (LineHeightStyle's default); CSS keeps half the leading at each end, (50 - 42.2) / 2 px. */
+.mtv-panel-text { font-size: 36px; line-height: 50px; margin: -3.9px 0; color: #b7c2d0; }
 .mtv-facts { margin-top: 28px; }
 .mtv-info-row { display: flex; justify-content: space-between; padding: 12px 0; font-size: 36px; }
 .mtv-info-label { color: #b7c2d0; }
@@ -410,8 +413,8 @@ html, body {
 .mtv-section-text { font-size: 40px; color: #b7c2d0; margin-top: 24px; line-height: 1.35; }
 .mtv-section-text.mtv-on-surface { color: #ffffff; }
 .mtv-form { width: 1210px; margin-top: 36px; }
-.mtv-form-row { display: flex; align-items: center; margin-bottom: 8px; padding: 24px 36px; border-radius: 24px; border: 6px solid transparent; font-size: 40px; }
-.mtv-form-row.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
+.mtv-form-row { display: flex; align-items: center; margin-bottom: 8px; padding: 24px 36px; border-radius: 24px; font-size: 40px; }
+.mtv-form-row.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; color: #00131c; }
 .mtv-form-label { flex: 1; font-weight: 600; }
 .mtv-form-value { color: #b7c2d0; margin-left: 32px; max-width: 560px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mtv-form-row.focus .mtv-form-value { color: #00131c; }
@@ -419,35 +422,36 @@ html, body {
 .mtv-updates { width: 1210px; margin-top: 36px; }
 .mtv-admin-hint { position: absolute; left: 0; bottom: 0; font-size: 32px; color: #b7c2d0; }
 
-/* Settings › Playlists on a TV (ui/admin/PlaylistsUi.kt, AdminScreen.kt), at 2 px for each dp and sp. */
+/* Settings › Playlists on a TV (ui/admin/PlaylistsUi.kt, AdminScreen.kt), at 2 px for each dp and sp. Its texts
+   keep Roboto's own line height: PlaylistsUi sets none. */
 .mtv-pl-scroll { position: relative; flex: 1; min-height: 0; overflow: hidden; margin-bottom: 64px; }
-.mtv-pl { padding: 6px 6px 40px 6px; }
+.mtv-pl { padding-bottom: 40px; }
 .mtv-pl > * { margin-top: 28px; }
 .mtv-pl > *:first-child { margin-top: 0; }
 .mtv-pl-group > * { margin-top: 24px; }
 .mtv-pl-group > *:first-child { margin-top: 0; }
 .mtv-pl-heading { font-size: 44px; font-weight: bold; }
-.mtv-pl-muted { font-size: 36px; color: #b7c2d0; line-height: 1.3; }
+.mtv-pl-muted { font-size: 36px; color: #b7c2d0; }
 .mtv-pl-muted.small { font-size: 32px; }
-.mtv-pl-text { font-size: 36px; color: #ffffff; line-height: 1.3; }
+.mtv-pl-text { font-size: 36px; color: #ffffff; }
 .mtv-pl-text.warning { color: #ffc53d; }
-.mtv-pl-small { font-size: 30px; color: #b7c2d0; line-height: 1.3; }
-.mtv-pl-message { font-size: 40px; color: #ffffff; line-height: 1.3; }
+.mtv-pl-small { font-size: 30px; color: #b7c2d0; }
+.mtv-pl-message { font-size: 40px; color: #ffffff; }
 .mtv-pl-hint { display: flex; align-items: center; font-size: 30px; color: #b7c2d0; }
 .mtv-pl-hint svg { width: 36px; height: 36px; margin-right: 16px; fill: #2ec4f3; }
 .mtv-pl-hint.accent { color: #2ec4f3; font-weight: 600; }
 .mtv-pl-tiles { display: flex; }
-.mtv-add-tile { flex: 1; display: flex; flex-direction: column; margin-left: 32px; padding: 32px 36px; border-radius: 32px; border: 6px solid transparent; background: #1e2a3a; }
+.mtv-add-tile { flex: 1; display: flex; flex-direction: column; margin-left: 32px; padding: 32px 36px; border-radius: 32px; background: #1e2a3a; }
 .mtv-add-tile:first-child { margin-left: 0; }
 .mtv-add-tile > * { margin-top: 20px; }
 .mtv-add-tile > *:first-child { margin-top: 0; }
-.mtv-add-tile.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
+.mtv-add-tile.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; color: #00131c; }
 .mtv-add-tile-top { display: flex; align-items: flex-start; justify-content: space-between; }
 .mtv-add-tile-title { font-size: 44px; font-weight: bold; }
 .mtv-add-tile-text { font-size: 34px; color: #b7c2d0; }
 .mtv-add-tile.accent .mtv-add-tile-text { color: #2ec4f3; font-weight: 600; }
 .mtv-add-tile.focus .mtv-add-tile-text { color: #00131c; }
-.mtv-add-tile-fill { flex: 1; margin-top: 0; }
+.mtv-add-tile-fill { flex: 1; } /* a child of the Column: spacedBy's gap before it too */
 .mtv-sample { font-family: monospace; font-size: 28px; color: #b7c2d0; background: #0b1118; border-radius: 18px; padding: 14px 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mtv-add-tile.focus .mtv-sample { background: rgba(0, 19, 28, 0.12); color: #00131c; }
 .mtv-icon-tile { display: flex; align-items: center; justify-content: center; flex: none; width: 96px; height: 96px; border-radius: 27px; background: rgba(46, 196, 243, 0.16); }
@@ -464,18 +468,18 @@ html, body {
 .mtv-form-title .mtv-tag { margin-top: 8px; font-size: 24px; }
 .mtv-btn-row { display: flex; flex-wrap: wrap; }
 .mtv-btn-row > .mtv-btn { margin-right: 32px; }
-.mtv-btn { display: inline-flex; align-items: center; padding: 32px 56px; border-radius: 24px; border: 6px solid transparent; background: #1e2a3a; font-size: 44px; font-weight: 600; white-space: nowrap; }
+.mtv-btn { display: inline-flex; align-items: center; padding: 32px 56px; border-radius: 24px; background: #1e2a3a; font-size: 44px; font-weight: 600; white-space: nowrap; }
 .mtv-btn-icon svg { display: block; width: 48px; height: 48px; margin-right: 20px; margin-left: -8px; fill: #ffffff; }
-.mtv-btn.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
+.mtv-btn.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; color: #00131c; }
 .mtv-btn.focus .mtv-btn-icon svg { fill: #00131c; }
-.mtv-toggle { display: flex; align-items: center; box-sizing: border-box; padding: 36px 48px; border-radius: 24px; border: 6px solid transparent; background: #121a26; }
-.mtv-toggle.focus { background: #1e2a3a; border-color: #2ec4f3; }
+.mtv-toggle { display: flex; align-items: center; box-sizing: border-box; padding: 36px 48px; border-radius: 24px; background: #121a26; }
+.mtv-toggle.focus { background: #1e2a3a; box-shadow: inset 0 0 0 6px #2ec4f3; }
 .mtv-toggle-label { flex: 1; font-size: 44px; }
 .mtv-toggle-state { margin-left: 32px; font-size: 44px; font-weight: bold; color: #b7c2d0; }
 .mtv-toggle-state.on { color: #2ec4f3; }
 .mtv-field-label { font-size: 32px; color: #b7c2d0; margin-bottom: 12px; }
-.mtv-field-box { display: flex; align-items: center; padding: 28px 32px; border-radius: 20px; border: 6px solid #1e2a3a; background: #121a26; font-size: 40px; min-height: 52px; }
-.mtv-field-box.focus { border-color: #2ec4f3; }
+.mtv-field-box { display: flex; align-items: center; padding: 28px 32px; border-radius: 20px; box-shadow: inset 0 0 0 6px #1e2a3a; background: #121a26; font-size: 40px; min-height: 47px; }
+.mtv-field-box.focus { box-shadow: inset 0 0 0 6px #2ec4f3; }
 .mtv-field-icon svg { display: block; width: 44px; height: 44px; margin-right: 24px; fill: #b7c2d0; }
 .mtv-field-box.focus .mtv-field-icon svg { fill: #2ec4f3; }
 .mtv-field-value { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -483,10 +487,11 @@ html, body {
 .mtv-field-box input { flex: 1; min-width: 0; font-size: 40px; padding: 0; border: 0; outline: 0; background: transparent; color: #ffffff; font-family: inherit; }
 .mtv-pl-rows > * { margin-top: 20px; }
 .mtv-pl-rows > *:first-child { margin-top: 0; }
-.mtv-pl-saved { border-radius: 28px; background: #121a26; border: 4px solid transparent; }
-.mtv-pl-saved.in-use { border-color: rgba(46, 196, 243, 0.6); }
-.mtv-pl-row { display: flex; align-items: center; padding: 20px 16px 20px 24px; border-radius: 28px; border: 6px solid transparent; }
-.mtv-pl-row.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
+/* Compose draws a border after what it holds: the in-use ring lies over the focused row's edge too. */
+.mtv-pl-saved { position: relative; border-radius: 28px; background: #121a26; }
+.mtv-pl-saved.in-use:after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 28px; box-shadow: inset 0 0 0 4px rgba(46, 196, 243, 0.6); pointer-events: none; }
+.mtv-pl-row { display: flex; align-items: center; padding: 20px 16px 20px 24px; border-radius: 28px; }
+.mtv-pl-row.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; color: #00131c; }
 .mtv-pl-row-text { flex: 1; min-width: 0; margin-left: 24px; }
 .mtv-pl-row-name { display: flex; align-items: center; }
 .mtv-pl-name { font-size: 40px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -505,11 +510,11 @@ html, body {
 .mtv-pl-use-line { display: flex; align-items: center; min-height: 96px; padding: 0 12px 0 132px; border-top: 2px solid rgba(255, 255, 255, 0.08); }
 .mtv-pl-use-text { flex: 1; font-size: 28px; color: #b7c2d0; }
 .mtv-pl-use-text.busy { color: #2ec4f3; }
-.mtv-pl-use { display: inline-flex; align-items: center; min-height: 84px; padding: 0 24px; border-radius: 20px; border: 6px solid transparent; color: #2ec4f3; font-size: 32px; font-weight: 600; }
+.mtv-pl-use { display: inline-flex; align-items: center; min-height: 84px; padding: 0 24px; border-radius: 20px; color: #2ec4f3; font-size: 32px; font-weight: 600; }
 .mtv-pl-use svg { width: 40px; height: 40px; margin-right: 12px; fill: currentColor; }
 .mtv-pl-use.busy { color: #b7c2d0; }
-.mtv-pl-use.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
-.mtv-result { padding: 40px; border-radius: 36px; background: #121a26; border: 4px solid rgba(46, 196, 243, 0.5); }
+.mtv-pl-use.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; color: #00131c; }
+.mtv-result { padding: 40px; border-radius: 36px; background: #121a26; box-shadow: inset 0 0 0 4px rgba(46, 196, 243, 0.5); }
 .mtv-result > * { margin-top: 28px; }
 .mtv-result > *:first-child { margin-top: 0; }
 .mtv-result-head { display: flex; align-items: center; }
@@ -520,8 +525,8 @@ html, body {
 .mtv-chips { display: flex; flex-wrap: wrap; }
 .mtv-chip { display: inline-flex; align-items: center; margin-right: 16px; padding: 14px 24px; border-radius: 40px; background: #1e2a3a; font-size: 30px; font-weight: 600; }
 .mtv-chip svg { width: 36px; height: 36px; margin-right: 12px; fill: #2ec4f3; }
-.mtv-notice { display: flex; align-items: flex-start; padding: 36px; border-radius: 32px; background: #121a26; border: 4px solid rgba(46, 196, 243, 0.7); }
-.mtv-notice.warning { border-color: rgba(255, 197, 61, 0.7); }
+.mtv-notice { display: flex; align-items: flex-start; padding: 36px; border-radius: 32px; background: #121a26; box-shadow: inset 0 0 0 4px rgba(46, 196, 243, 0.7); }
+.mtv-notice.warning { box-shadow: inset 0 0 0 4px rgba(255, 197, 61, 0.7); }
 .mtv-notice-icon svg { display: block; width: 56px; height: 56px; margin-right: 28px; fill: #2ec4f3; }
 .mtv-notice.warning .mtv-notice-icon svg { fill: #ffc53d; }
 .mtv-notice-title { font-size: 40px; font-weight: bold; }
@@ -546,24 +551,30 @@ html, body {
 .mtv-pin > *:first-child { margin-top: 0; }
 .mtv-pin-wrong { font-size: 36px; font-weight: 600; color: #ffc53d; }
 .mtv-pin-buttons > .mtv-btn:last-child { margin-right: 0; }
-.mtv-set-page { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 72px; }
+/* The list ends Spacer(10.dp) above the hint's line (38 px): 58 px from the bottom. */
+.mtv-set-page { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 58px; }
 .mtv-set-page > * { flex: none; margin-top: 24px; }
 .mtv-set-page > .mtv-set-gap { margin-top: 0; }
 .mtv-set-muted { font-size: 36px; color: #b7c2d0; }
 .mtv-set-small { font-size: 32px; color: #b7c2d0; }
 .mtv-set-empty { font-size: 44px; color: #b7c2d0; }
-.mtv-set-text { font-size: 36px; line-height: 50px; color: #b7c2d0; }
+/* TvPanelText too: trimmed as .mtv-panel-text. On the start channel page, Spacer(8.dp) above it. */
+.mtv-set-text { font-size: 36px; line-height: 50px; margin: -3.9px 0; color: #b7c2d0; }
+.mtv-set-page > .mtv-set-text { margin-top: 12.1px; }
 .mtv-set-warning { margin-top: 24px; font-size: 36px; line-height: 50px; color: #ffc53d; }
 .mtv-set-list { flex: 1 1 auto; position: relative; min-height: 0; overflow: hidden; }
+/* ChannelRow's own number column, 64 dp: only TV's list narrows it (58 dp, by the text size). */
+.mtv-set-list .mtv-num { width: 128px; }
 .mtv-set-rows { position: absolute; left: 0; right: 0; }
 .mtv-check { flex: none; margin-left: 24px; }
 .mtv-check svg { display: block; width: 52px; height: 52px; fill: #2ec4f3; }
 .mtv-crow.focus .mtv-check svg { fill: #00131c; }
 .mtv-set-head { display: flex; align-items: center; }
+.mtv-set-head > .mtv-section-title { flex: 1; min-width: 0; } /* weight(1f): the number typed at the end */
 .mtv-set-typed { margin-left: 32px; padding: 12px 40px; border-radius: 24px; background: #121a26; color: #2ec4f3; font-size: 60px; font-weight: bold; }
 .mtv-set-body { margin-top: 0; margin-bottom: 0; }
 .mtv-set-title { margin-bottom: 32px; }
-.mtv-set-row { display: flex; align-items: center; margin-bottom: 8px; padding: 22px 36px; border-radius: 24px; box-shadow: inset 0 0 0 6px transparent; white-space: nowrap; }
+.mtv-set-row { display: flex; align-items: center; margin-bottom: 8px; padding: 22px 36px; border-radius: 24px; white-space: nowrap; }
 .mtv-set-row.focus { background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; }
 .mtv-set-label-box { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mtv-set-label { font-size: 40px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
@@ -596,15 +607,17 @@ html, body {
 .mtv-set-option.chosen .mtv-set-option-text { color: #ffffff; font-weight: bold; }
 .mtv-set-option-note { display: block; font-size: 32px; line-height: 42px; color: #b7c2d0; }
 .mtv-set-panel-part { margin-top: 32px; }
-.mtv-set-preview { color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The text size panel's own Spacer(12.dp), then the line as BasicText draws it: wrapped, every line shown. */
+.mtv-set-preview { padding-top: 24px; color: #ffffff; } /* padding: a margin would collapse into the part's 32 px */
 .mtv-set-buttons { margin-top: 32px; }
-.mtv-diag { flex: 1; min-height: 0; position: relative; overflow: hidden; margin-top: 24px; margin-bottom: 72px; }
+/* Spacer(10.dp) above the hint, whose ▲ ▼ make its line 43 px. */
+.mtv-diag { flex: 1; min-height: 0; position: relative; overflow: hidden; margin-bottom: 63px; }
+.mtv-diag-title { margin-bottom: 24px; }
 .mtv-diag-inner { position: absolute; left: 0; right: 0; }
 .mtv-diag-buttons { margin-bottom: 24px; }
 .mtv-diag-facts { margin-bottom: 24px; }
-.mtv-diag-facts .mtv-info-row { padding: 6px 0; font-size: 34px; }
 .mtv-diag-heading { margin-bottom: 24px; font-size: 44px; font-weight: bold; }
-.mtv-diag-entry { margin: 4px 0; padding: 16px 28px; border-radius: 24px; box-shadow: inset 0 0 0 6px transparent; }
+.mtv-diag-entry { margin: 4px 0; padding: 16px 28px; border-radius: 24px; }
 .mtv-diag-entry.focus { background: #1e2a3a; box-shadow: inset 0 0 0 6px #2ec4f3; }
 .mtv-diag-when { font-size: 28px; color: #b7c2d0; }
 .mtv-diag-what { font-size: 32px; }
@@ -615,7 +628,11 @@ html, body {
 .mtv-ws-logo { display: flex; align-items: center; justify-content: center; flex: none; width: 60px; height: 60px; border-radius: 18px; background: #2ec4f3; }
 .mtv-ws-logo svg { display: block; width: 48px; height: 48px; fill: #00131c; }
 .mtv-ws-name { margin-left: 20px; font-size: 48px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Header's Row: the name weighs 1 without filling and the space after it weighs 1, so Compose gives that
+   space half of what the fixed parts leave, and the rest stays empty after "Step 1 of 3". The hidden copy
+   of the name and the last fill make CSS share it the same way. */
 .mtv-ws-fill { flex: 1; }
+.mtv-ws-name.ghost { margin-left: 0; visibility: hidden; }
 .mtv-ws-dots { display: flex; align-items: center; flex: none; margin-left: 24px; }
 .mtv-ws-dot { width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 4px solid rgba(183, 194, 208, 0.6); }
 .mtv-ws-dot.reached { background: #2ec4f3; border-color: #2ec4f3; }
@@ -624,24 +641,25 @@ html, body {
 .mtv-ws-line.reached { background: #2ec4f3; }
 .mtv-ws-step { margin-left: 24px; font-size: 32px; color: #b7c2d0; white-space: nowrap; }
 .mtv-ws-body { position: relative; flex: 1; min-height: 0; margin-top: 20px; overflow: hidden; display: flex; flex-direction: column; }
-.mtv-ws-inner { flex: none; padding: 6px; }
+.mtv-ws-inner { flex: none; }
 .mtv-ws-inner.middle { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; align-items: center; }
 .mtv-ws-inner > * { margin-top: 24px; }
 .mtv-ws-inner > *:first-child { margin-top: 0; }
 .mtv-ws-inner.ws-choose > .mtv-ws-sub { margin-top: 8px; }
 .mtv-ws-inner.ws-choose > .mtv-ws-cards, .mtv-ws-inner.ws-choose > .mtv-ws-buttons { margin-top: 40px; }
 .mtv-ws-inner.ws-loading > * { margin-top: 32px; }
-.mtv-ws-inner.ws-loading > .mtv-progress { margin-top: 40px; }
+/* Loading: spacedBy(16.dp) on each side of a Spacer(4.dp), so 72 px above the progress line. */
+.mtv-ws-inner.ws-loading > .mtv-progress { margin-top: 72px; }
 .mtv-ws-inner.ws-loading > *:first-child, .mtv-ws-inner.ws-added > *:first-child { margin-top: 0; }
 .mtv-ws-title { width: 100%; font-size: 60px; font-weight: bold; }
 .mtv-ws-sub { width: 100%; font-size: 36px; color: #b7c2d0; }
 .mtv-ws-title.center, .mtv-ws-sub.center { text-align: center; }
-.mtv-ws-cards { display: flex; width: 1716px; max-width: 100%; margin-left: auto; margin-right: auto; }
-.mtv-ws-card { flex: 1; min-width: 0; display: flex; flex-direction: column; margin-left: 36px; padding: 26px 30px; border-radius: 36px; border: 6px solid transparent; background: #1e2a3a; }
+.mtv-ws-cards { display: flex; width: 1720px; max-width: 100%; margin-left: auto; margin-right: auto; }
+.mtv-ws-card { flex: 1; min-width: 0; display: flex; flex-direction: column; margin-left: 36px; padding: 32px 36px; border-radius: 36px; background: #1e2a3a; }
 .mtv-ws-card:first-child { margin-left: 0; }
 .mtv-ws-card > * { margin-top: 16px; }
 .mtv-ws-card > *:first-child { margin-top: 0; }
-.mtv-ws-card.focus { background: #2ec4f3; border-color: #ffffff; color: #00131c; }
+.mtv-ws-card.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; color: #00131c; }
 .mtv-ws-tile { display: flex; align-items: center; justify-content: center; flex: none; width: 92px; height: 92px; border-radius: 26px; background: rgba(46, 196, 243, 0.16); }
 .mtv-ws-tile svg { display: block; width: 52px; height: 52px; fill: #2ec4f3; }
 .mtv-ws-card.focus .mtv-ws-tile { background: rgba(0, 19, 28, 0.14); }
@@ -649,11 +667,12 @@ html, body {
 .mtv-ws-card-title { font-size: 44px; font-weight: bold; }
 .mtv-ws-card-text { font-size: 34px; color: #b7c2d0; }
 .mtv-ws-card.focus .mtv-ws-card-text { color: #00131c; }
-.mtv-ws-card > .mtv-ws-card-fill { flex: 1; margin-top: 0; }
+/* Android's Spacer(weight) is one more child of the Column: spacedBy puts its gap before it too. */
+.mtv-ws-card > .mtv-ws-card-fill { flex: 1; }
 .mtv-ws-sample { font-family: monospace; font-size: 30px; color: #b7c2d0; background: #0b1118; border-radius: 18px; padding: 14px 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mtv-ws-card.focus .mtv-ws-sample { background: rgba(0, 19, 28, 0.12); color: #00131c; }
 .mtv-ws-buttons { display: flex; justify-content: center; }
-.mtv-ws-fail { display: flex; align-items: flex-start; box-sizing: border-box; padding: 24px; border-radius: 28px; background: #121a26; border: 4px solid rgba(255, 197, 61, 0.7); }
+.mtv-ws-fail { display: flex; align-items: flex-start; box-sizing: border-box; padding: 28px; border-radius: 28px; background: #121a26; box-shadow: inset 0 0 0 4px rgba(255, 197, 61, 0.7); }
 .mtv-ws-fail-icon svg { display: block; width: 52px; height: 52px; margin-right: 24px; fill: #ffc53d; }
 .mtv-ws-fail-title { font-size: 38px; font-weight: bold; color: #ffc53d; }
 .mtv-ws-fail-text { font-size: 34px; margin-top: 4px; }

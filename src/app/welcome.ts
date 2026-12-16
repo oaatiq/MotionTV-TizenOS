@@ -231,7 +231,8 @@ export class WelcomeScreen implements Screen {
       if (i < STEPS) dots += '<span class="mtv-ws-line' + (i < step ? ' reached' : '') + '"></span>';
     }
     return '<div class="mtv-ws-head"><span class="mtv-ws-logo">' + ICON_PLAY + '</span><span class="mtv-ws-name">MotionTV</span>' +
-      '<span class="mtv-ws-fill"></span><span class="mtv-ws-dots">' + dots + '</span><span class="mtv-ws-step">Step ' + step + ' of ' + STEPS + '</span></div>';
+      '<span class="mtv-ws-name ghost" aria-hidden="true">MotionTV</span><span class="mtv-ws-fill"></span><span class="mtv-ws-dots">' + dots +
+      '</span><span class="mtv-ws-step">Step ' + step + ' of ' + STEPS + '</span><span class="mtv-ws-fill"></span></div>';
   }
 
   private title(text: string, center: boolean): string {

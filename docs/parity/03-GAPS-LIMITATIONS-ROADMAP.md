@@ -99,13 +99,14 @@ by unit tests and the desktop journeys only.
 
 ### 3.1.4 After phase E
 
-Phase E (visual refinement) measured the list, More, the banner, the overlays and Playlists against
-renders of Android's own composables (doc 04 §4.1, "Phase E: measured against Android"); the rest
-stand as after phase D. Checked on the desktop only (Chromium, mock AVPlay).
+Phase E (visual refinement) measured the list, More, the banner, the overlays and Playlists, then
+Settings, its pages, the PIN gate, the quick setup and the start-up screen, against renders of
+Android's own composables (doc 04 §4.1, "Phase E: measured against Android" and "Settings and the
+quick setup"); the rest stand as after phase D. Checked on the desktop only (Chromium, mock AVPlay).
 
 | # | After phase E | What is left |
 |---|---|---|
-| GAP-22 | narrowed: Roboto and Android's symbol font bundled (D-03), the focused state layer, the hint strip's line, Compose's font scale tables at 125 and 150 %; fifteen screens within 4 px of Android but for the hint strip's width (0.5–0.8 %) and the sliding line | the quick setup, Settings, the PIN gate and the start-up screen against Android (not rendered yet); everything on a TV (phase F) |
+| GAP-22 | narrowed: Roboto and Android's symbol font bundled (D-03), the focused state layer, the hint strip's line, Compose's font scale tables at 125 and 150 %; borders that take no room, Compose's line-height trim, the quick setup header's space; thirty screens within 4 px of Android but for the hint strip's width (0.5–0.8 %), the sliding line, and the differences D-04, D-05, D-06 and LIM-01 make | the reconnecting screens (no Tizen capture yet); everything on a TV (phase F) |
 | GAP-15 | closed in code, and now the focused line's slide is measured again when its place changes, as Android's (More open: the programme fits and rests) | the check on a TV |
 
 ## 3.2 Platform limitation register
@@ -117,7 +118,7 @@ the alternatives below is adopted: each needs approval (decisions in §3.3).
 | ID | Android behaviour | Tizen constraint | Certainty | Alternatives | Recommendation |
 |---|---|---|---|---|---|
 | LIM-01 | Phone setup: the TV runs a web server on the home network; the phone scans a QR code (or types host:port and a code) and sends the login or link (`setup/PhoneSetupServer.kt`); it is the quick setup's first page | A Tizen web application has no API to listen on a TCP port | believed for web apps; hybrid options unknown | (a) a hybrid package with a native or .NET service application that serves HTTP, if Samsung allows it for this app's privilege level; (b) Samsung's multiscreen (Smart View / MSF) channel between a phone web page and the TV app, if still supported on the target years and reachable from a phone browser; (c) a rendezvous relay where the phone page encrypts for a key the TV shows in the QR code, so the relay never sees the credentials (optional, never needed to watch); (d) no phone setup: the quick setup starts on CHOOSE | Spike (a) and (b) on the test TV before choosing. Do not ship a START page that cannot work; do not drop it silently either (spec §3) |
-| LIM-02 | — | Screenshots: an app cannot capture the AVPlay video plane, and a desktop browser has none; the Android Play captures are from an older build | documented (this repo: video plane under `#root`) | web layer from the TV's Web Inspector and from Playwright at 1920 × 1080; photos for transitions with video | Compare geometry on the web layer; recapture Android references from the baseline commit (doc 04, R-list). Phase E: drawn from the source on the JVM (no Android emulator on the build machine), fifteen screens measured; an Android TV capture can confirm them |
+| LIM-02 | — | Screenshots: an app cannot capture the AVPlay video plane, and a desktop browser has none; the Android Play captures are from an older build | documented (this repo: video plane under `#root`) | web layer from the TV's Web Inspector and from Playwright at 1920 × 1080; photos for transitions with video | Compare geometry on the web layer; recapture Android references from the baseline commit (doc 04, R-list). Phase E: drawn from the source on the JVM (no Android emulator on the build machine), thirty screens measured; an Android TV capture can confirm them |
 | LIM-03 | Text entry with the Android TV system keyboard | Samsung's system keyboard (IME) looks and behaves differently (Done 65376, Cancel 65385) | documented | none that keeps a system keyboard; a drawn keyboard would be a new pattern (forbidden, spec §17.3) | Accept the system keyboard as a platform difference; keep the field flow (OK opens, Done closes, focus stays) |
 | LIM-04 | Roboto (Android's default sans-serif) | Tizen's fonts differ (SamsungOne here); glyph widths change line breaks and fit | documented | bundle Roboto in the package; or keep SamsungOne and tune sizes by measurement | Done (D-03): Roboto 3.015 (OFL) in 400, 500, 600 and 700, and the nine symbols Android draws from Noto Sans Symbols, subset from Android's font; +231 KB in the package (282 to 513 KB zipped). Measured on the desktop against the JVM renders: texts within 4 px, the hint strip 0.5–0.8 % narrower (Roboto 2.138 there). Still to measure: the first paint on a 2017–2019 TV (phase F) |
 | LIM-05 | Digits, PRE-CH, Guide, Menu/Settings and media keys as in §1.2 | Keys must be registered (`tvinputdevice`); remotes differ by model year (the Smart Remote has no digit keys); Menu belongs to the TV | believed; per-model support to read from `getSupportedKeys()` | register every Android key the TV offers; Settings stays reachable by hold OK and the rail as on Android | Register all; record which the test TVs offer; accept Menu as unavailable where the TV keeps it |
@@ -206,7 +207,7 @@ All eight were approved as recommended before phase B started.
 | D-05 | Movies / Series (LIM-11) | out of scope now · implement | Out of scope now |
 | D-06 | Updates wording (LIM-12) | Samsung wording · leave out the row | Samsung wording |
 | D-07 | Where the probe's developer screens go (GAP-01, GAP-21) | hidden entry in the shipped app (e.g. a long press of a colour key on Diagnostics) · a separate developer build | A separate developer build from the same source, so the shipped app has Android's hierarchy only |
-| D-08 | Android reference captures (LIM-02) | recapture from `69d97c83` on the Play AVD (you, or a machine with an Android emulator) · accept the Play captures as approximate | Recapture; the Play captures disagree with the source (doc 04). Phase E: drawn from `69d97c83`'s composables on the JVM instead of the AVD, which the build machine cannot run (`tools/android-references`); Settings and the quick setup not yet |
+| D-08 | Android reference captures (LIM-02) | recapture from `69d97c83` on the Play AVD (you, or a machine with an Android emulator) · accept the Play captures as approximate | Recapture; the Play captures disagree with the source (doc 04). Phase E: drawn from `69d97c83`'s composables on the JVM instead of the AVD, which the build machine cannot run (`tools/android-references`): the Live TV screens, Settings and the quick setup, in the play build |
 
 ## 3.4 Implementation roadmap
 
@@ -288,11 +289,11 @@ Recapture the Android references (D-08), apply D-03, measure each component agai
 capture (positions, sizes, line breaks, colours), fix, and record the result in the screenshot
 report. No row density increase and no font reduction to fit more rows (spec §4.2).
 
-**Status: done for the Live TV screens, on the desktop; Settings and the quick setup are left.**
+**Status: done on the desktop: the Live TV screens, then Settings and the quick setup.**
 
 - The references: FluxTV's composables at `69d97c83` drawn on the JVM (Robolectric, 1920 × 1080 at
   2 px per dp) with the journeys' data, as the AVD would draw them; the machine here cannot run an
-  emulator (`tools/android-references`, doc 04 §4.1). R-06 to R-13, R-19 and R-20.
+  emulator (`tools/android-references`, doc 04 §4.1). R-01 to R-20, the play build.
 - The measurement: `tools/parity-measure.py`, every text's ink position, size and colour, fifteen
   pairs (`screenshots/phase-e/`). All within 4 px but the hint strip's width (0.5–0.8 %, the two
   Roboto versions) and the sliding line (compared at rest only).
@@ -300,10 +301,15 @@ report. No row density increase and no font reduction to fit more rows (spec §4
   the focused state layer, Compose's font scale tables at 125 and 150 % (no row made smaller, no
   text smaller: spec §4.2), rows with no programme line at 150 %, the slide measured again when its
   place changes, and Favorites' count after a favorite made in Settings.
-- `npm test` passes 318 unit tests; `npm run journeys` 144 checks; the smoke run passes.
-- Left: Settings, its pages, the PIN gate, the quick setup and the start-up screen against
-  Android (they need the app's view model in the render), the reconnecting screens (no Tizen
-  capture yet), the slide as a video (R-21); then everything on a TV (phase F).
+- Settings and the quick setup (fifteen more pairs, the app's own `AdminScreen` and `WelcomeScreen`
+  with its view model, reached with the remote's keys): within 4 px but for what D-04, D-05, D-06
+  and LIM-01 leave out. Fixed from them: CSS borders that made every bordered control 12 px larger
+  (Compose's border takes no room), the quick setup header's split of its space, the line-height
+  trim of panel text, the PIN field's width, Diagnostics' figures back at Android's 18 sp and their
+  title scrolling with them, the text size preview wrapping, and the gaps the source gives.
+- `npm test` passes 318 unit tests; `npm run journeys` 148 checks; the smoke run passes.
+- Left: the reconnecting screens (no Tizen capture yet), the slide as a video (R-21); then
+  everything on a TV (phase F).
 - `src/app/playback.ts` and the AVPlay controller are unchanged.
 
 ### Phase F — validation on Samsung TVs

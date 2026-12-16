@@ -2,7 +2,10 @@
 
 `RenderReferencesTest.kt` draws Android MotionTV's own TV composables, from FluxTV at `69d97c83`,
 on the JVM with Robolectric's native graphics: 960 × 540 dp at xhdpi, so 1920 × 1080 px at 2 px per
-dp, as the Play AVD would draw them. The channels, programmes and states are the Tizen journeys'
+dp, as the Play AVD would draw them, in the `play` build (MotionTV). The Live TV overlays are drawn
+by themselves; Settings and the quick setup are the app's own `AdminScreen` and `WelcomeScreen`
+with a real `AppViewModel`, the journeys' settings and channels given as the state, and each page
+reached with the remote's keys (▼, ▶, OK, Back, digits) sent to the activity. The channels, programmes and states are the Tizen journeys'
 (`dev/journeys.js`), so each picture has a Tizen capture to compare with
 ([doc 04 §4.1](../../docs/parity/04-JOURNEYS-AND-VALIDATION.md#phase-e-measured-against-android)).
 
@@ -22,7 +25,7 @@ FluxTV is never modified: work in a scratch clone and throw it away.
 4. With the Android SDK (platform 35) installed:
 
    ```bash
-   RENDER_OUT=/path/to/android-refs ./gradlew :app:testDebugUnitTest --tests 'com.fluxtv.app.render.RenderReferencesTest'
+   RENDER_OUT=/path/to/android-refs ./gradlew :app:testPlayUnitTest --tests 'com.fluxtv.app.render.RenderReferencesTest'
    ```
 
    Each test writes `android-<R>-<screen>.png` and `.json` (every text on screen and its box).
@@ -43,8 +46,16 @@ FluxTV is never modified: work in a scratch clone and throw it away.
 ## Settings the pictures need
 
 - `application = android.app.Application::class`: FluxTV's own application starts WorkManager,
-  which a unit test has not set up.
-- Out of touch mode and in keyboard input mode: a TV is worked by keys, and Compose's clickables
-  take the focus only then.
+  which a unit test has not set up. Preferences asks the application for its Shizuku helper
+  (never running in the play build): the render gives that screen an application holding only a
+  helper that does nothing.
+- Out of touch mode and in keyboard input mode before the screen is composed: a TV is worked by
+  keys, Compose's clickables take the focus only then, and each page asks for its first focus as
+  it opens.
+- Every frame settled before the next (the clock is advanced 50 ms at a time), so that a key's
+  change is drawn.
+- "Display over other apps" granted, as on a TV where Start with the TV works (else Preferences
+  shows "Needs one more permission").
 - The clock in GMT+1, as the journeys' mock TV, so that times are as wide on both.
-- A white picture behind the overlays, as the journeys' (their mock video draws none).
+- A white picture behind the overlays, as the journeys' (their mock video draws none); black
+  behind Settings and the quick setup, as FluxApp draws.

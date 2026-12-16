@@ -1,8 +1,8 @@
 # Where the parity work stands (resume here)
 
-Last updated: 16 Dec 2026, after phase E for the Live TV screens. Work branch:
-`claude/quirky-feynman-yi912u`. `main` has phases A–E: 318 unit tests, 144 journey checks and the
-smoke run pass.
+Last updated: 16 Dec 2026, after phase E for the Live TV screens, Settings and the quick setup.
+Work branch: `claude/quirky-feynman-yi912u`. `main` has phases A–E: 318 unit tests, 148 journey
+checks and the smoke run pass.
 
 ## Done
 
@@ -40,7 +40,7 @@ smoke run pass.
     guide has nothing on now for (D-02 b, `src/app/shortGuide.ts`, tizen-D20). Phase D is done in
     code, but for START (D-01, which needs the TV).
 
-- **Phase E** (visual refinement), for the Live TV screens. The full list is in
+- **Phase E** (visual refinement), on the desktop. The full list is in
   [README.md](README.md) under "Phase E: what changed":
   - the references: FluxTV's composables at `69d97c83` drawn on the JVM with the journeys' data
     (`tools/android-references`; no emulator runs here), R-06 to R-13, R-19, R-20;
@@ -50,14 +50,17 @@ smoke run pass.
     layer, Compose's font scale tables, rows with no programme line at 150 %, the slide measured
     again when its place changes, Favorites' count;
   - Start with the TV: the guidance says what Samsung TVs do with apps installed from a computer
-    (LIM-16, after a tester's report).
+    (LIM-16, after a tester's report);
+  - Settings, the PIN gate, the quick setup and the start-up screen: rendered from `AdminScreen` and
+    `WelcomeScreen` with a real `AppViewModel` in the play build, reached with keys (R-01..R-05,
+    R-14..R-18), fifteen more pairs, within 4 px but for D-04, D-05, D-06 and LIM-01; fixed from
+    them: borders that took room, the setup header's space, the line-height trim, Diagnostics'
+    figures at 18 sp, the PIN field, the preview's wrap, the source's gaps.
 
 ## Next
 
 Phase E, what is left:
-- Settings, its pages, the PIN gate, the quick setup and the start-up screen against Android: the
-  render needs the app's view model (`AdminScreen`, `WelcomeScreen` take `UiState`);
-- a Tizen capture of the reconnecting screens (the Android renders R-07 exist);
+- a Tizen capture of the reconnecting screens (the Android renders R-07 exist), then their pair;
 - the slide as a video (R-21).
 
 Phase F, on the test TVs:

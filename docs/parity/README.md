@@ -4,8 +4,9 @@ The specification "100% Android TV UX and Navigation Parity" makes Android Motio
 the single source of truth for this app's screens, navigation and remote behaviour. Phase A
 (reverse engineering, parity matrix, limitations, plan) was reviewed and decisions D-01..D-08 were
 approved as recommended. Phases B (app shell and navigation), C (IPTV sources) and D (Android's
-screens) are done and checked on the desktop; phase E (visual refinement) is done for the Live TV
-screens, measured against renders of Android's own composables. None has been run on a TV.
+screens) are done and checked on the desktop; phase E (visual refinement) is done on the desktop for
+the Live TV screens, Settings and the quick setup, measured against renders of Android's own
+composables. None has been run on a TV.
 
 - Android source read: `oaatiq/FluxTV` at `69d97c83` (MotionTV is its `play` build), TV layout,
   read only.
@@ -20,14 +21,14 @@ screens, measured against renders of Android's own composables. None has been ru
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
 | — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D; [screenshots/phase-e/](screenshots/phase-e) Android's renders beside the Tizen captures, as measured in phase E |
-| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 144 checks) |
+| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 148 checks) |
 | — | [`tools/android-references/`](../../tools/android-references) | draws Android's TV composables at `69d97c83` on the JVM, for the phase E references (D-08) |
 | — | [`tools/parity-measure.py`](../../tools/parity-measure.py) | measures each text's ink, size and colour between an Android render and a Tizen capture |
 | — | [`dev/parity-shots.js`](../../dev/parity-shots.js) | re-renders the phase A Tizen captures and measures the list (developer build) |
 
 Not yet producible, and why: journeys on a Samsung TV, and with them the final report (deliverable
-15), which comes after phase F on the test TVs; a comparison of Settings and the quick setup with
-Android, which the phase E renders do not draw yet (they need the app's view model).
+15), which comes after phase F on the test TVs; a comparison of the reconnecting screens with
+Android (rendered, but the journeys have no Tizen capture of them yet).
 
 ## Phase B: what changed
 
@@ -114,9 +115,9 @@ that every return to MotionTV counts as opening it, for Opens on.
 
 Measured against FluxTV's own composables at `69d97c83`, drawn on the JVM at 1920 × 1080 (2 px per
 dp) with the journeys' data, as D-08's AVD capture would have drawn them (`tools/android-references`;
-the build machine cannot run an emulator). Fifteen screens, every text's ink position, size and
-colour (`tools/parity-measure.py`, doc 04 §4.1): all within 4 px but the hint strip's width
-(0.5–0.8 %, two versions of Roboto) and a sliding line.
+the build machine cannot run an emulator). First fifteen Live TV screens, every text's ink
+position, size and colour (`tools/parity-measure.py`, doc 04 §4.1): all within 4 px but the hint
+strip's width (0.5–0.8 %, two versions of Roboto) and a sliding line.
 
 - **Typeface (D-03, UX-50).** Roboto 3.015 bundled (`app/fonts`, OFL), with the nine symbols
   Android draws from Noto Sans Symbols (▶ ◀ ▲ ▼ ★ → ⏭ ⏮ ✓). The package grows by 231 KB.
@@ -130,6 +131,20 @@ colour (`tools/parity-measure.py`, doc 04 §4.1): all within 4 px but the hint s
 - **The slide (UX-33)** is measured again when its place changes width: with More open, a
   programme that fits rests whole.
 - **Favorites' count** follows a favorite made in Settings › Channels & favorites.
+- **Settings and the quick setup** (fifteen more screens: the app's own `AdminScreen` and
+  `WelcomeScreen` with its view model, in the play build, reached with the remote's keys). All
+  within 4 px but for what D-04, D-05, D-06 and LIM-01 leave out. What they changed:
+  - CSS borders made every bordered control (menu rows, buttons, toggles, fields, cards, saved
+    playlists) 12 px larger and moved its text 6 px: Compose's border takes no room. They are
+    inset shadows now, with Android's paddings.
+  - The quick setup's header shares its space as Compose's Row does: "Step 1 of 3" ends at
+    1 411 px, not at the right edge.
+  - Panel text is trimmed above its first line and below its last, as Compose does; Playlists'
+    texts keep Roboto's own line height.
+  - Diagnostics' figures are back at Android's 18 sp (they were smaller), its title scrolls with
+    the history, and it opens on Check this channel drawn focused.
+  - The PIN field is 35 % of the screen, the text size preview wraps, the typed number sits at the
+    end of its line, and the gaps are the source's.
 - **Start with the TV (LIM-16).** A tester's TV has Autorun Last App on but does not reopen
   MotionTV: many 2019–2020 Samsung TVs reopen only store and built-in apps that way, not apps
   installed from a computer. The Preferences guidance now says so and offers the home screen's
@@ -158,9 +173,9 @@ is missing (LIM-01). None has been pressed on a Samsung TV yet.
 Evidence after phase E:
 
 - `npm test`: 318 unit tests.
-- `npm run journeys`: 144 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
+- `npm run journeys`: 148 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
   phase D and E sections (viewer build, mock TV; doc 04 §4.2.1).
-- Fifteen screens measured against Android's renders (doc 04 §4.1).
+- Thirty screens measured against Android's renders (doc 04 §4.1).
 - `npm run smoke`: the probe's own checks (developer build).
 
 Only a TV can show the following, and none of it is claimed yet: AVPlay, the real remote and which

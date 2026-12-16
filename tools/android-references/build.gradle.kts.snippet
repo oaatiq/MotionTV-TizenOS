@@ -1,5 +1,9 @@
 // Added to app/build.gradle.kts in a scratch clone of FluxTV at 69d97c83 (never committed there).
 
+// At the top of android { ... }: the unit tests, and so the references, run on the play build
+// (MotionTV, as the Tizen app; AGP 9 builds unit tests for one build type only).
+    testBuildType = "play"
+
 // Inside android { testOptions { ... } }:
         unitTests.isIncludeAndroidResources = true
         unitTests.all {

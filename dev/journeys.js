@@ -259,6 +259,15 @@ async function main() {
       return page.waitForFunction(function (p) { return new RegExp(p).test(document.body.innerText); }, pattern.source, { timeout: ms || 10000, polling: 100 });
     };
     var hasText = async function (pattern) { return pattern.test(await text()); };
+    // Where the elements a selector finds are on screen: [left, top, right, bottom] each, rounded.
+    var boxes = function (sel) {
+      return page.evaluate(function (q) {
+        return Array.prototype.map.call(document.querySelectorAll(q), function (e) {
+          var b = e.getBoundingClientRect();
+          return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)];
+        });
+      }, sel);
+    };
 
     // ---- J-01: first launch, no playlist: the quick setup ----
     console.log('J-01  First launch with no playlist: the quick setup');
@@ -276,6 +285,9 @@ async function main() {
     check(await hasText(/Back: leave MotionTV/), 'CHOOSE is the first page: Back leaves MotionTV');
     check(!(await hasText(/MotionTV Probe|Phase 0|Phase 1/)), 'none of the probe\'s screens in the viewer build');
     await shot('tizen-D12-quick-setup-choose.png');
+    var stepAt = await boxes('.mtv-ws-step');
+    check(stepAt.length === 1 && Math.abs(stepAt[0][2] - 1411) <= 2,
+      '"Step 1 of 3" ends where Android\'s Header Row puts it, 1411 px (half of what is left after the name: ' + JSON.stringify(stepAt) + ')');
     await key('Enter', 400);
     check(await hasText(/Your provider's sign-in/) && await hasText(/Server address/) && await hasText(/Show the password/), 'A user name and password: the sign-in page');
     await shot('tizen-D13-quick-setup-sign-in.png');
@@ -289,6 +301,9 @@ async function main() {
     check(await hasText(/MotionTV Settings/), 'Back: the Settings menu');
     check(/mtv-menu-row focus[^]*?Playlists/.test(await html()), 'the focus on Playlists');
     await shot('tizen-B03-settings-menu.png');
+    var menuRows = await boxes('.mtv-menu-row');
+    check(menuRows.length > 2 && menuRows[1][1] - menuRows[0][1] === 108 && menuRows[0][3] - menuRows[0][1] === 100,
+      'the menu\'s rows as Android\'s: 100 px, 108 apart, the focus border drawn inside (' + JSON.stringify(menuRows.slice(0, 2)) + ')');
     await remote(KEY.back, 400);
     check(await hasText(/What did your provider send you\?/), 'Back again, with still no playlist: the quick setup (exitAdmin)');
 
@@ -523,6 +538,9 @@ async function main() {
     await key('ArrowRight', 300);
     check(/mtv-set-row focus[^]*?Large/.test(await html()) && await hasText(/◀︎ ▶︎ or OK: change\s+•\s+Back: Settings/), '▶: Large, the panel\'s preview at that size');
     await shot('tizen-D07-preferences-text-size.png');
+    var preview = await boxes('.mtv-set-preview');
+    check(preview.length === 1 && preview[0][3] - preview[0][1] > 24 + 2 * 60,
+      'the text size preview wraps as Android\'s BasicText, every line shown (' + JSON.stringify(preview) + ')');
     await remote(KEY.back, 300);
     await remote(KEY.back, 600);
     await key('Enter', 600);
@@ -621,6 +639,8 @@ async function main() {
     check(await hasText(/How the channel played/), 'the menu\'s panel on Diagnostics');
     await key('Enter', 400);
     check(await hasText(/Diagnostics/) && await hasText(/Check this channel/) && await hasText(/Video codec/) && await hasText(/History/), 'Diagnostics: Check this channel, the figures, the history');
+    await shot('tizen-D11-diagnostics-open.png');
+    check(/mtv-btn focus" id="mtv-focus">Check this channel/.test(await html()), 'Diagnostics opens on Check this channel, drawn focused');
     await key('Enter', 1200);
     check(await hasText(/Reachability\s+(Reachable|Not reachable)/), 'Check this channel: Reachable or Not reachable');
     await key('ArrowDown', 300);

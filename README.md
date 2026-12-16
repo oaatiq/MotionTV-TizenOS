@@ -8,7 +8,7 @@ Free, lightweight, senior-friendly IPTV player for Samsung Smart TVs running Tiz
   parity specification in [`docs/parity/`](docs/parity). Phases B to D are done in code: Android's
   start-up screen, the quick setup, Live TV with its remote rules, the channel list, More, the
   banner, saved playlists, favorites, the TV guide and the Settings sections. Phase E measured the
-  Live TV screens against Android's own (Roboto bundled). None of it has been checked on a TV yet
+  Live TV screens, Settings and the quick setup against Android's own (Roboto bundled). None of it has been checked on a TV yet
   (phase F).
 - **MotionTV Probe (the developer build)** holds the probe's test screens. It answers one question:
   can Samsung TVs reach IPTV providers directly and play their streams through AVPlay? It covers

@@ -105,9 +105,10 @@ export class PinGate implements Page {
     var self = this;
     var f = this.form;
     f.begin();
+    // Android draws PinGate before Settings' overscan padding: its field is 35 % of the whole screen.
     var html = '<div class="mtv-pin"><div class="mtv-section-title">Enter settings PIN</div>' +
       f.field({
-        id: 'pin', label: 'PIN', value: this.pin, password: true, digits: true, max: 8, width: Math.round(WIDTH * 0.35),
+        id: 'pin', label: 'PIN', value: this.pin, password: true, digits: true, max: 8, width: Math.round(1920 * 0.35),
         set: function (v) { self.pin = v; self.wrong = false; },
         done: function () { self.tryPin(); }
       });
@@ -759,7 +760,8 @@ export class DiagnosticsPage implements Page {
     this.reachability = null;
     this.historyFocus = -1;
     this.historyScroll = 0;
-    this.form.focus = '';
+    // As Android's first.requestFocus(): drawn focused from the start, not after the first key.
+    this.form.focus = 'check';
   }
 
   private history(): HistoryEntry[] {
@@ -872,7 +874,9 @@ export class DiagnosticsPage implements Page {
       ['Playback state', 'Stopped while Settings is open']
     );
     f.begin();
-    var html = crumb(['Settings']) + '<div class="mtv-section-title">Diagnostics</div><div class="mtv-diag" id="mtv-diag"><div class="mtv-diag-inner" style="top:' + -this.historyScroll + 'px">' +
+    // The title is the list's first item, as in Android's LazyColumn: it goes up with the history.
+    var html = crumb(['Settings']) + '<div class="mtv-diag" id="mtv-diag"><div class="mtv-diag-inner" style="top:' + -this.historyScroll + 'px">' +
+      '<div class="mtv-section-title mtv-diag-title">Diagnostics</div>' +
       '<div class="mtv-btn-row mtv-diag-buttons">' + f.button('check', 'Check this channel', function () { self.check(); }) +
       f.button('clear', 'Clear history', function () { records.clearAll(); self.historyFocus = -1; refresh(); }, true) + '</div>';
     f.end();

@@ -179,17 +179,80 @@ What is left:
 - the hint strips are 0.5–0.8 % narrower on Tizen (0.6 % wider at 125 %), 3 to 12 px: the two
   Roboto versions' advance widths, a limit of the JVM reference, to check on an Android TV;
 - the sliding line, compared only at rest: the render is taken before the 1 s rest;
-- not drawn on Android yet: the quick setup, Settings and its pages, the PIN gate and the
-  start-up screen (they need the app's view model: R-01..R-05, R-14..R-18), the reconnecting
-  screens (rendered, R-07, but the journeys have no Tizen capture of them), and the slide as a
-  video (R-21);
+- Settings, the PIN gate, the quick setup and the start-up screen: measured next (below);
+- not compared yet: the reconnecting screens (rendered, R-07, but the journeys have no Tizen
+  capture of them) and the slide as a video (R-21);
 - the captures are desktop Chromium's: Chromium 47–76 on the TVs may lay text out differently
   (phase F, LIM-02). The mock's empty plug-in shows "Couldn't load plugin" faintly through the
   95 % panel; a TV has its video plane there.
 
+### Phase E: Settings and the quick setup, measured against Android
+
+**The references.** The same JVM render, now with the app's own screens: `AdminScreen` and
+`WelcomeScreen` with a real `AppViewModel`, the journeys' settings and channels passed in as the
+state, and the remote's keys sent to the activity (▼, ▶, OK, Back, digits) to reach each page as
+the journeys do. They are the `play` build's (MotionTV, Google Play's Updates wording, no
+self-update): `testBuildType = "play"`. Two things the device would give are set: keys, not touch,
+before the first screen is composed (each page asks for its first focus as it opens), and
+"Display over other apps" granted, as on a TV where Start with the TV works. Preferences asks the
+app for its Shizuku helper, which the play build never runs; the render hands it one that does
+nothing, as the app's own `Application` would start WorkManager. Side by side:
+[`screenshots/phase-e/`](screenshots/phase-e), `cmp-R01-B01.jpg` to `cmp-R04-D16.jpg`.
+
+| Image | Android | Tizen | Texts | Largest difference (x, top, height, width) | Beyond 4 px, and why |
+|---|---|---|---|---|---|
+| `cmp-R01-B01.jpg` | R-01 starting | B01 | 2 | 1, 0, 0, 2 px | none |
+| `cmp-R15-B02.jpg` | R-15 Settings on Playlists, nothing saved | B02 | 13 | 2, 0, 0, 4 px | the tiles: Android has three (phone, link, login), Tizen two (LIM-01), and Android's "Got both?" line (D-05); the demo button sits 62 px higher for both |
+| `cmp-A09-B03.jpg` | A-09 the menu | B03 | 17 | 1, 0, 0, 2 px | the panel's facts 50 px higher: its description is a line shorter, with no phone (LIM-01) |
+| `cmp-A09-B11.jpg` | Updates | B11 | 4 | 0, 0, 1, 2 px | none; Tizen has Samsung's wording and no store button (D-06, UX-46) |
+| `cmp-R14-D10.jpg` | R-14 PIN, Incorrect PIN | D10 | 6 | 0, 0, 0, 2 px | none |
+| `cmp-R16-D06.jpg` | R-16 Channels & favorites | D06 | 16 | 1, 1, 1, 4 px | its first line 7 px narrower (1 %) |
+| `cmp-R17-D07.jpg` | R-17 Preferences, Text size at Large | D07 | 18 | 1, 0, 1, 3 px | no Even volume or Match refresh rate (D-04): the rows under them 2 rows higher |
+| `cmp-R17-D09-start-with-tv.jpg` | R-17 Start with the TV | D09 | 11 | 0, 1, 1, 3 px | as above, and the guidance in place of the switch (D-04, LIM-16) |
+| `cmp-R17-D09-start-channel.jpg` | R-17 the channel it opens on, 7 typed | D09 | 19 | 1, 0, 0, 4 px | the first row, cut by the list's top in both, measured on different slices |
+| `cmp-R18-D11.jpg` | R-18 Diagnostics as it opens | D11 | 14 | 1, 0, 1, 3 px | the figures AVPlay does not give are left out (UX-45), so the rows under Audio codec are higher; Tizen's are a played channel's |
+| `cmp-R02-D12.jpg` | R-02 What did your provider send you? | D12 | 12 | 1, 1, 1, 3 px | no "Use my phone instead" (LIM-01): More options in Settings centred alone; the login card says "Brings live TV." (D-05) |
+| `cmp-R02-D13.jpg` | R-02 the sign-in | D13 | 11 | 1, 1, 1, 3 px | none |
+| `cmp-R05-D14.jpg` | R-05 the link, not added | D14 | 10 | 1, 1, 1, 4 px | none (the link's box in the render takes in the field's icon: 67 px is the tool's) |
+| `cmp-R03-D15.jpg` | R-03 Loading your channels | D15 | 6 | 3, 1, 1, 2 px | its line 9 px narrower (0.6 %) |
+| `cmp-R04-D16.jpg` | R-04 All set | D16 | 10 | 4, 1, 1, 2 px | none |
+
+Colours, on the same pixels: focused fills #29b0da and #29b0db, their border 229 and 230 (the
+state layer of phase E); fields, cards and panels the same values.
+
+What the measurements changed (each fixed, then measured again):
+
+- **Borders take no room.** Compose draws `Modifier.border` over a control, inside its size; the
+  Tizen controls had CSS borders, 6 px on each side, which made every menu row, button, toggle,
+  field, card and saved playlist 12 px larger, and moved their text 6 px. They are inset shadows
+  now, as the channel rows already were, with Android's paddings (the quick setup's cards had
+  theirs cut to make up for the border, and two pages kept 6 px of room for it). Compose draws a
+  border after what it holds, so a saved playlist's in-use ring lies over its focused row's edge.
+- **The quick setup's header.** In Android's `Header` Row the name weighs 1 without filling and the
+  space after it weighs 1, so the space is half of what the fixed parts leave and the rest stays
+  empty after "Step 1 of 3", which ends at 1 411 px, not at the right edge. A hidden copy of the
+  name and a last fill make CSS share it the same way.
+- **Text with a line height.** Compose trims the extra line height above a paragraph's first line
+  and below its last (`TvPanelText`, 18 sp on 25 sp); CSS keeps half of it at each end: the panels'
+  text sat 4 px low and their options 8 px. Playlists' texts have no line height on Android:
+  Roboto's own, not 1.3.
+- **Sizes and gaps from the source:** the menu's divider (8 dp and spacedBy, 50 px), the PIN field
+  at 35 % of the whole screen (Android draws the PIN gate outside Settings' frame), the text field's
+  103 px, the loading line's 72 px (a 4 dp spacer between two 16 dp gaps), the start channel
+  page's 8 dp and 12 dp, the 10 dp above every hint, the 64 dp number column of Settings' channel
+  lists (only TV's list narrows it to 58), the failure card's 14 dp.
+- **Diagnostics' figures** are 18 sp with 6 dp above and below, as Android's `InfoRow`: Tizen had
+  them at 17 sp and 3 dp, smaller and closer than Android's, which spec §4.2 does not allow. Its title scrolls with the history, as the first
+  item of Android's list, and the page opens with Check this channel drawn focused.
+- **The text size preview** wraps as Android's: every line shown, not cut with an ellipsis.
+- **The typed number** on the start channel page is at the end of the title's line.
+
+What is left: the differences above that come from D-04, D-05, D-06 and LIM-01, each recorded;
+widths 0.5–1 % apart (the two Roboto versions); and the captures being desktop Chromium's (phase F).
+
 ### Recapture list (from commit `69d97c83`, Play AVD: `hw.screen=no-touch`, 1920 × 1080, density 320, D-pad)
 
-Rendered in phase E (above): R-06 to R-13, R-19 and R-20, from the source on the JVM rather than the AVD.
+Rendered in phase E (above): R-01 to R-20, from the source on the JVM rather than the AVD (R-07's reconnecting screens without a Tizen capture to compare yet; R-21 is a video).
 
 | R | Screen | R | Screen |
 |---|---|---|---|
@@ -254,10 +317,11 @@ following:
 - checks each step's words, focus and the stream the mock player was asked to open;
 - saves the captures listed in §4.1.
 
-Last run (phase E): **144 of 144 checks passed** (137 after phase D; phase E added the
+Last run (phase E): **148 of 148 checks passed** (137 after phase D; phase E added the
 categories' and 150 % captures with the 150 % row and text sizes, Favorites' count after a
-favorite made in Settings, the programme resting whole once More is open, and the Start with the
-TV guidance), over J-01 (as far as D-01 allows), J-04, J-05,
+favorite made in Settings, the programme resting whole once More is open, the Start with the
+TV guidance, and, from the Settings measurements, the menu's rows (100 px, 108 apart), "Step 1 of
+3" at 1 411 px, the text size preview wrapped, and Diagnostics opening on Check this channel), over J-01 (as far as D-01 allows), J-04, J-05,
 J-06, J-07, J-08, J-10, J-11, J-12, J-14, J-15 and J-16 (through the quick setup), with J-02, J-03
 and J-09 partly; and the phase D sections: a cut name that keeps its "…" while the focus has just come, then slides leftwards at 40 dp a second (UX-33, measured in the browser), what is on in the list, its clock at the time service's time (the
 service answered by the runner, an hour ahead of the browser's UTC), the connection badge, Playlists (Settings' switch, the rail, the chooser, a switch and back), More, Find a channel, the banner's
