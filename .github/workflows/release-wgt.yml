@@ -193,7 +193,10 @@ jobs:
           ### Status
 
           MotionTV's screens and remote follow Android MotionTV's (docs/parity). They have been checked
-          with unit tests and desktop journeys only, not yet on a Samsung TV: please report what you see.
+          with unit tests, desktop journeys and on a Samsung TV (2021, Tizen 6.0): please report what you see.
+
+          If MotionTV later comes to your TV from the Samsung TV store, uninstall this copy first: the
+          two are signed differently, so the store version cannot install over it.
           EOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/* --clobber
