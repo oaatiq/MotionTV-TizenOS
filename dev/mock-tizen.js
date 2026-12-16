@@ -171,7 +171,7 @@
     },
     application: {
       getCurrentApplication: function () {
-        return { appInfo: { id: 'MTvProbe01.MotionTVProbe', version: '0.1.0' }, exit: function () { mock.exited = true; } };
+        return { appInfo: { id: 'MoTVIptv01.MotionTV', version: '1.0.0' }, exit: function () { mock.exited = true; } };
       }
     }
   };
