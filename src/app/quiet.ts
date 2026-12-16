@@ -31,17 +31,30 @@ export function starting(): boolean {
   return false;
 }
 
-/** Runs [fn] at once when no channel is starting; else once none is, or after [maxWaitMs] whatever. */
-export function whenQuiet(fn: () => void, maxWaitMs?: number): void {
+/**
+ * Runs [fn] at once when no channel is starting; else once none is, or after [maxWaitMs] whatever.
+ * Returns what cancels the wait: [fn] then never runs (nothing, once it has run).
+ */
+export function whenQuiet(fn: () => void, maxWaitMs?: number): () => void {
   var until = now() + (maxWaitMs === undefined ? QUIET_MAX_WAIT_MS : maxWaitMs);
+  var timer: any = null;
+  var over = false;
   function attempt(): void {
+    timer = null;
+    if (over) return;
     if (starting() && now() < until) {
-      setTimeout(attempt, QUIET_POLL_MS);
+      timer = setTimeout(attempt, QUIET_POLL_MS);
       return;
     }
+    over = true;
     fn();
   }
   attempt();
+  return function (): void {
+    over = true;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+  };
 }
 
 /** The same, as a promise. */

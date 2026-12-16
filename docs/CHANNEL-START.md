@@ -366,11 +366,28 @@ Node runs this code faster than the TV; the one figure from the TV is the full s
 The work goes ahead once the channel plays, fails or is given up, 5 s at most for a slice or a
 parse, and 10 s for a save. The saves made on hiding or closing the app are made at once, as before.
 
+Two things keep the waits from adding work of their own (review of 65ca973):
+- **One records save waits at most.** Records made while it waits are written by it; it is called
+  off when the app is hidden or closed, which writes at once.
+- **The channel list is written one at a time, the newest last.** The TV keeps one list; a list
+  loaded while an older one waits replaces it, so an older list never overwrites a newer one and
+  turns the next start into a download. A background refresh that ends after another playlist came
+  into use writes nothing.
+
 **What a start now records.** `timing.mainThreadLateMs` is the longest a 50 ms timer ran late
-between the handover and the first report. It bounds how long any AVPlay callback could have waited
-for the app. The summary gives it, P50 and P95, for each kind of change (*Thread late*). Values of a
-few milliseconds mean the work around AVPlay no longer matters, and what is left is AVPlay's and the
-provider's. Larger values point to work still to find.
+between the handover and the first report (or the failure, or leaving the channel). The probe stops
+there: the work held back by the start runs once the channel plays, and none of its lateness is
+counted. The summary gives it, P50 and P95, for each kind of change (*Thread late*).
+
+It is a rough sign, not a bound on how long AVPlay's callbacks waited:
+- it looks only after the handover: the time from the key to the handover is `selectionToTuneMs`;
+- it reads up to 50 ms short of the longest piece of work, by when in the timer's 50 ms that work
+  began, and two pieces of work one after the other count as one;
+- a callback queued behind several pieces of work waits for them all;
+- it says nothing of AVPlay's own work, off the page's thread.
+
+Large values point to work still to find. Small ones do not show that JavaScript no longer delays the
+picture: only the filmed times, read beside it, can.
 
 **Not changed, on purpose:** the buffers, the retry policy, the players' stop and close, and when the
 next channel starts loading.

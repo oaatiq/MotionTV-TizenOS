@@ -199,8 +199,9 @@ def print_tune_tables(tunes, watched, calibration):
         if k:
             by_kind[k].append(t)
     print("\n**Times to AVPlay's first playback report, P50 / P95 in ms.** Steps are counted from the tune "
-          "(the channel handed to AVPlay); the selection is the key press. *Thread late* is the longest the page's "
-          "thread ran a timer late while the channel started: how long an AVPlay callback could have waited for the app.\n")
+          "(the channel handed to AVPlay); the selection is the key press. *Thread late* is the longest a 50 ms timer "
+          "ran late from the tune to the first report: a rough sign of the app's own work in the way, not how long "
+          "AVPlay's callbacks waited. Read it beside the filmed times, never alone.\n")
     print("| Kind | n | Selection → first report | Close previous | prepareAsync done | First report | Play time moving | Thread late |")
     print("|---|---|---|---|---|---|---|---|")
     for k, rows in by_kind.items():

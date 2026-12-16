@@ -329,9 +329,20 @@ export function updatedAt(playlistId: string): number {
   return loadedAt[playlistId] || 0;
 }
 
-function keep(playlist: SavedPlaylist, channels: Channel[], guideUrls: string[], message: string): void {
-  loadedAt[playlist.id] = Date.now();
+/**
+ * The newest channel list not yet written to the TV's one saved slot, and whether a write of a list is
+ * waiting or under way. Lists are written one at a time, the newest last: a list kept while an older
+ * one waits for a channel to start replaces it, so an older list never overwrites a newer one.
+ */
+var listToSave: saved.SavedList | null = null;
+var writingList = false;
+
+function keep(playlist: SavedPlaylist, channels: Channel[], guideUrls: string[], message: string, saveIf?: () => boolean): void {
+  var at = Date.now();
+  loadedAt[playlist.id] = at;
   namedGuides[playlist.id] = guideUrls;
+  // A background refresh that ends after another playlist came into use: its list is not the one to keep.
+  if (saveIf && !saveIf()) return;
   var entries: M3uEntry[] = [];
   var ids: string[] = [];
   var numbers: number[] = [];
@@ -340,11 +351,22 @@ function keep(playlist: SavedPlaylist, channels: Channel[], guideUrls: string[],
     ids.push(channels[i].stableId);
     numbers.push(channels[i].number);
   }
-  // IndexedDB copies the whole list on the page's thread as it is written: not while a channel starts.
+  listToSave = { source: playlist.id, savedAt: at, message: message, entries: entries, stableIds: ids, numbers: numbers, guideUrls: guideUrls };
+  writeNewestList();
+}
+
+/** Writes the newest list kept, once no channel is starting (IndexedDB copies it on the page's thread). */
+function writeNewestList(): void {
+  if (writingList) return; // the write waiting or under way takes, or is followed by, the newest list
+  writingList = true;
   quiet().then(function () {
-    return saved.save({ source: playlist.id, savedAt: Date.now(), message: message, entries: entries, stableIds: ids, numbers: numbers, guideUrls: guideUrls });
-  }).then(function (ok) {
+    var list = listToSave;
+    listToSave = null;
+    return list ? saved.save(list) : true;
+  }).then(null, function () { return false; }).then(function (ok) {
+    writingList = false;
     if (!ok) records.warn('Channel list not saved on the TV: it will be downloaded again next time');
+    if (listToSave) writeNewestList();
   });
 }
 
@@ -356,6 +378,8 @@ export interface LoadOptions {
   /** Whether channels are on screen now: a failure then keeps them (Failed.keptExisting). */
   loadedNow: boolean;
   onStep: (text: string) => void;
+  /** Whether the list loaded is still the one to save on the TV when it comes: false for a stale refresh. */
+  saveIf?: () => boolean;
 }
 
 /**
@@ -378,7 +402,7 @@ export function loadPlaylist(playlist: SavedPlaylist, options: LoadOptions): Pro
     options.onStep('Putting the channels in order…');
     var lineup = merge(options.old, f.entries, !!options.renumberIfMostlyNew);
     var channels = sortedByNumber(lineup).map(toChannel);
-    keep(playlist, channels, f.guideUrls, f.message);
+    keep(playlist, channels, f.guideUrls, f.message, options.saveIf);
     return { ok: true, channels: channels, message: f.message, playlistId: playlist.id, failure: null, account: f.account, guideUrls: f.guideUrls } as LoadResult;
   });
 }
@@ -446,7 +470,11 @@ function refreshLater(playlist: SavedPlaylist, delayMs: number, current: () => C
     var active = activePlaylist();
     if (round !== refreshRound || !active || active.id !== playlist.id) return; // another playlist meanwhile
     var p = active;
-    loadPlaylist(p, { old: current(), loadedNow: true, onStep: function () { /* nothing to show */ } }).then(function (fresh) {
+    var stillInUse = function (): boolean {
+      var inUse = activePlaylist();
+      return round === refreshRound && !!inUse && inUse.id === p.id;
+    };
+    loadPlaylist(p, { old: current(), loadedNow: true, onStep: function () { /* nothing to show */ }, saveIf: stillInUse }).then(function (fresh) {
       if (round !== refreshRound) return;
       var still = activePlaylist();
       if (!still || still.id !== p.id) return;

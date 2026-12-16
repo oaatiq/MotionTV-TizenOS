@@ -683,6 +683,45 @@ test('a try of the same channel keeps the next one to load, so the zap after a r
   } finally { done(); }
 });
 
+test('the thread\'s lateness is counted up to the first report, not after it', function () {
+  var s = setup();
+  var realNow = global.performance.now;
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, null);
+    advance(30);
+    // The first report comes before the probe's next timer; then the work held back by the start
+    // runs (quiet.ts) and makes every later timer 300 ms late: none of it is the start's.
+    say(s.player, 'playtime', 0);
+    s.player.tunes[s.player.tunes.length - 1].playtime = 0;
+    global.performance.now = function () { return clock.t + 300; };
+    advance(200);
+    global.performance.now = realNow;
+    plays(s.player, 1000);
+    assert.equal(tuneRecords().pop().timing.mainThreadLateMs, 0);
+  } finally {
+    global.performance.now = realNow;
+    done();
+  }
+  s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, null);
+    advance(40);
+    // The thread is held from here: the probe's timer, due in 10 ms, has not run when the first report
+    // comes, 80 ms on. It counts as 70 ms late, the time it waited up to that report, and no more.
+    var tune = s.player.tunes[s.player.tunes.length - 1];
+    tune.sink({ tune: tune.id, at: clock.t + 80, name: 'playtime', state: 'PLAYING', data: 0 });
+    tune.playtime = 0;
+    global.performance.now = function () { return clock.t + 300; };
+    advance(200);
+    global.performance.now = realNow;
+    plays(s.player, 1000);
+    assert.equal(tuneRecords().pop().timing.mainThreadLateMs, 70);
+  } finally {
+    global.performance.now = realNow;
+    done();
+  }
+});
+
 test('a channel counts as starting from its handover until it plays or fails; the thread\'s lateness meanwhile is recorded', function () {
   var s = setup();
   try {

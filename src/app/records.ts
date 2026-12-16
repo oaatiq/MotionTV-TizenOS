@@ -99,6 +99,8 @@ var SAVE_MAX_WAIT_MS = 30000;
 var SAVE_HOLD_MAX_MS = 10000;
 var saveTimer: any = null;
 var firstUnsavedAt = 0;
+/** Cancels the timed save waiting for a channel to start (quiet.ts): one waits at most, null if none. */
+var cancelWaitingSave: (() => void) | null = null;
 
 function load(key: string): any[] {
   try {
@@ -119,6 +121,8 @@ function store(): void {
 function save(): void {
   clearTimeout(saveTimer);
   saveTimer = null;
+  if (cancelWaitingSave) cancelWaitingSave();
+  cancelWaitingSave = null;
   firstUnsavedAt = 0;
   if (!resultsDirty && !logDirty) return;
   try {
@@ -138,6 +142,8 @@ function save(): void {
 }
 
 function scheduleSave(): void {
+  // A save already waiting for a channel to start writes this change too, when it runs.
+  if (cancelWaitingSave) return;
   var t = Date.now();
   if (!firstUnsavedAt) firstUnsavedAt = t;
   clearTimeout(saveTimer);
@@ -147,7 +153,13 @@ function scheduleSave(): void {
 /** The timed save, kept out of a channel's start; the saves on hiding and closing are made at once. */
 function saveWhenQuiet(): void {
   saveTimer = null;
-  whenQuiet(save, SAVE_HOLD_MAX_MS);
+  var ran = false;
+  var cancel = whenQuiet(function () {
+    ran = true;
+    cancelWaitingSave = null;
+    save();
+  }, SAVE_HOLD_MAX_MS);
+  if (!ran) cancelWaitingSave = cancel;
 }
 
 document.addEventListener('visibilitychange', save);

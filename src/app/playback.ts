@@ -57,12 +57,20 @@ import * as records from './records';
 var CONFIRM_WITHIN_MS = 3000;
 var TICK_MS = 1000;
 /**
- * While a channel starts, a timer this often measures how late the page's thread runs it: the longest
- * delay is what any AVPlay callback could have waited then (timing.mainThreadLateMs).
+ * While a channel starts, a timer this often measures how late the page's thread runs it
+ * (timing.mainThreadLateMs). A rough sign of JavaScript work in the way, not a bound on how long an
+ * AVPlay callback waited: it looks from the handover to the first playback report only, reads up to
+ * 50 ms short of the longest piece of work, and says nothing of AVPlay's own work.
  */
 var LATE_PROBE_MS = 50;
 /** A channel counts as starting, and background work waits for it (quiet.ts), this long at most. */
 var STARTING_HOLD_MS = 10000;
+
+/** How late, at [at], the lateness probe's timer due at tune.lateDue is: the longest so far is kept. */
+function noteLate(tune: Tune, at: number): void {
+  var late = Math.max(0, at - tune.lateDue);
+  if (tune.lateMaxMs === null || late > tune.lateMaxMs) tune.lateMaxMs = late;
+}
 
 /**
  * A stall of the channel on that begins this soon after the next channel started loading is put down to
@@ -220,6 +228,8 @@ interface Tune {
   /** The longest the page's thread was late, between the handover and the first report or failure. */
   lateMaxMs: number | null;
   lateTimer: any;
+  /** When the lateness probe's timer is due (now()). */
+  lateDue: number;
   /** The start and resume buffers handed to AVPlay; null: the TV's own. */
   buffer: BufferPlan | null;
   /** Every track AVPlay listed at play(); the audio playing then, now, and its changes; AVPlay's events. */
@@ -421,7 +431,7 @@ export class Playback {
       // AVPlay says, as the channel is handed to it, when a preload was ready, loading or missed.
       inAdvance: { state: 'none', why: this.nothingLoaded(before, channel), heldMs: null },
       atStep: extras && extras.atStep ? extras.atStep : null,
-      selectionNo: extras && typeof extras.selection === 'number' ? extras.selection : null, lateMaxMs: null, lateTimer: null, buffer: buffer,
+      selectionNo: extras && typeof extras.selection === 'number' ? extras.selection : null, lateMaxMs: null, lateTimer: null, lateDue: 0, buffer: buffer,
       tracks: null, audioAtStart: null, audio: null, audioKnown: false, audioFirstReadMs: null, audioCheckedAt: null, audioCheckTimer: null, audioChanges: [], events: [], eventCount: 0, preload: null,
       preparedAt: null, playCalledAt: null, closeMs: null, buffering: 0, rebuffers: 0, rebufferMs: 0,
       codec: null, streams: null, errorCode: null, errorDetail: null, recorded: false, left: false, outcome: null,
@@ -452,21 +462,37 @@ export class Playback {
     return !!tune && !tune.left && tune.firstPlaytimeAt === null && tune.errorCode === null && now() - tune.tuneAt < STARTING_HOLD_MS;
   }
 
-  /** Measures how late the page's thread runs a timer, every LATE_PROBE_MS, until [tune] plays or fails. */
+  /**
+   * Measures how late the page's thread runs a timer, every LATE_PROBE_MS, from the handover until
+   * [tune] plays, fails or is left (endLateness), 10 s at most.
+   */
   private probeLateness(tune: Tune): void {
     var self = this;
-    var due = now() + LATE_PROBE_MS;
     tune.lateMaxMs = 0;
+    tune.lateDue = now() + LATE_PROBE_MS;
     function check(): void {
       tune.lateTimer = null;
+      // Ended without endLateness (should not happen): nothing after the end is counted.
+      if (self.tune !== tune || tune.left || tune.firstPlaytimeAt !== null || tune.errorCode !== null) return;
       var t = now();
-      var late = Math.max(0, t - due);
-      if (tune.lateMaxMs === null || late > tune.lateMaxMs) tune.lateMaxMs = late;
-      if (self.tune !== tune || tune.left || tune.firstPlaytimeAt !== null || tune.errorCode !== null || t - tune.tuneAt >= STARTING_HOLD_MS) return;
-      due = t + LATE_PROBE_MS;
+      noteLate(tune, t);
+      if (t - tune.tuneAt >= STARTING_HOLD_MS) return;
+      tune.lateDue = t + LATE_PROBE_MS;
       tune.lateTimer = setTimeout(check, LATE_PROBE_MS);
     }
     tune.lateTimer = setTimeout(check, LATE_PROBE_MS);
+  }
+
+  /**
+   * The start is over at [at] (the first playback report, a failure, leaving): the probe stops, and a
+   * timer due before [at] that has not run yet counts as late up to [at], not up to whenever the work
+   * released by the start (quiet.ts) lets it run.
+   */
+  private endLateness(tune: Tune, at: number): void {
+    if (tune.lateTimer === null) return;
+    clearTimeout(tune.lateTimer);
+    tune.lateTimer = null;
+    noteLate(tune, at);
   }
 
   /** Stops playing (leaving Watch, the app hidden): every timer ends, and the player is released. */
@@ -651,6 +677,7 @@ export class Playback {
     if (tune.firstPlaytimeAt === null) {
       tune.firstPlaytimeAt = s.at;
       tune.firstPlaytime = s.data;
+      this.endLateness(tune, s.at);
       tune.steadySince = s.at;
       this.status = 'playing';
       this.problem = null;
@@ -919,6 +946,7 @@ export class Playback {
   private fail(tune: Tune, code: string, detail: string): void {
     if (tune.errorCode || this.tune !== tune) return;
     var t = now();
+    this.endLateness(tune, t);
     tune.errorCode = code;
     tune.errorDetail = detail;
     clearTimeout(this.busyTimer);
@@ -1071,10 +1099,7 @@ export class Playback {
       clearTimeout(tune.audioCheckTimer);
       tune.audioCheckTimer = null;
     }
-    if (tune && tune.lateTimer !== null) {
-      clearTimeout(tune.lateTimer);
-      tune.lateTimer = null;
-    }
+    if (tune) this.endLateness(tune, now());
     if (!tune || tune.left) return;
     tune.left = true;
     if (!tune.recorded) {
@@ -1150,7 +1175,7 @@ export class Playback {
         atStep: tune.atStep,
         // The number beside the calibration clock at the selection, for matching a film to this tune.
         selectionNo: tune.selectionNo,
-        // The longest the page's thread was late while the channel started: what an AVPlay callback could have waited.
+        // The longest a 50 ms timer ran late from the handover to the first report: a rough sign of work in the way.
         mainThreadLateMs: tune.lateMaxMs !== null ? Math.round(tune.lateMaxMs) : null,
         // When this tune started loading the next channel, if it had by the time of this record.
         nextLoadStartedMs: tune.preloadStartedAt !== null ? Math.round(tune.preloadStartedAt - tune.tuneAt) : null,
