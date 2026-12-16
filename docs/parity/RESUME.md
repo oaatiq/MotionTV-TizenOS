@@ -1,7 +1,8 @@
 # Where the parity work stands (resume here)
 
-Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/quirky-feynman-yi912u`.
-`main` has phases A–D: 311 unit tests, 137 journey checks and the smoke run pass.
+Last updated: 16 Dec 2026, after phase E for the Live TV screens. Work branch:
+`claude/quirky-feynman-yi912u`. `main` has phases A–E: 318 unit tests, 144 journey checks and the
+smoke run pass.
 
 ## Done
 
@@ -39,17 +40,33 @@ Last updated: 15 Dec 2026, after phase D (D1–D5 done). Work branch: `claude/qu
     guide has nothing on now for (D-02 b, `src/app/shortGuide.ts`, tizen-D20). Phase D is done in
     code, but for START (D-01, which needs the TV).
 
+- **Phase E** (visual refinement), for the Live TV screens. The full list is in
+  [README.md](README.md) under "Phase E: what changed":
+  - the references: FluxTV's composables at `69d97c83` drawn on the JVM with the journeys' data
+    (`tools/android-references`; no emulator runs here), R-06 to R-13, R-19, R-20;
+  - fifteen screens measured with `tools/parity-measure.py` (doc 04 §4.1, `screenshots/phase-e/`):
+    within 4 px but the hint strip's width (0.5–0.8 %) and a sliding line;
+  - fixed from them: Roboto and the symbol font (D-03), the hint strip's line, the focused state
+    layer, Compose's font scale tables, rows with no programme line at 150 %, the slide measured
+    again when its place changes, Favorites' count;
+  - Start with the TV: the guidance says what Samsung TVs do with apps installed from a computer
+    (LIM-16, after a tester's report).
+
 ## Next
 
-Phase E (visual refinement), which needs the Android references first:
-- recapture them on the Play AVD from `69d97c83` (D-08, the recapture list in doc 04 §4.1);
-- bundle Roboto after measuring its size (D-03, UX-50);
-- measure each screen against its capture and fix.
+Phase E, what is left:
+- Settings, its pages, the PIN gate, the quick setup and the start-up screen against Android: the
+  render needs the app's view model (`AdminScreen`, `WelcomeScreen` take `UiState`);
+- a Tizen capture of the reconnecting screens (the Android renders R-07 exist);
+- the slide as a video (R-21).
 
 Phase F, on the test TVs:
 - J-01..J-16 with the remote, then the final report (doc 04 §4.3);
 - the D-01 phone-setup spikes;
 - LIM-05 (keys), LIM-13 (Back and certification), LIM-14 (standby), LIM-17 (Opens on);
+- LIM-16 on the tester's TV: off by its power key with MotionTV on screen, then on, and read the
+  developer build's records ("Started", "App visible again" or neither), with the TV's model;
+- Roboto's first paint on a 2017–2019 TV (LIM-04);
 - the guide's memory and time gate on the lowest-memory TV;
 - whether `fetch` streams on each model year.
 

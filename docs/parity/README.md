@@ -4,11 +4,12 @@ The specification "100% Android TV UX and Navigation Parity" makes Android Motio
 the single source of truth for this app's screens, navigation and remote behaviour. Phase A
 (reverse engineering, parity matrix, limitations, plan) was reviewed and decisions D-01..D-08 were
 approved as recommended. Phases B (app shell and navigation), C (IPTV sources) and D (Android's
-screens) are done and checked on the desktop. None has been run on a TV.
+screens) are done and checked on the desktop; phase E (visual refinement) is done for the Live TV
+screens, measured against renders of Android's own composables. None has been run on a TV.
 
 - Android source read: `oaatiq/FluxTV` at `69d97c83` (MotionTV is its `play` build), TV layout,
   read only.
-- Tizen compared: this repository at `1a10f53` (phase A), then as changed by phases B, C and D.
+- Tizen compared: this repository at `1a10f53` (phase A), then as changed by phases B to E.
 
 ## Documents
 
@@ -18,13 +19,15 @@ screens) are done and checked on the desktop. None has been run on a TV.
 | 2 | [02-PARITY-MATRIX.md](02-PARITY-MATRIX.md) | 2 parity matrix (147 rows) · 3 screen hierarchy comparison · 4 remote-control behaviour matrix |
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
-| — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D |
-| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 137 checks) |
+| — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D; [screenshots/phase-e/](screenshots/phase-e) Android's renders beside the Tizen captures, as measured in phase E |
+| — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 144 checks) |
+| — | [`tools/android-references/`](../../tools/android-references) | draws Android's TV composables at `69d97c83` on the JVM, for the phase E references (D-08) |
+| — | [`tools/parity-measure.py`](../../tools/parity-measure.py) | measures each text's ink, size and colour between an Android render and a Tizen capture |
 | — | [`dev/parity-shots.js`](../../dev/parity-shots.js) | re-renders the phase A Tizen captures and measures the list (developer build) |
 
 Not yet producible, and why: journeys on a Samsung TV, and with them the final report (deliverable
-15), which comes after phase F on the test TVs; a screenshot comparison against Android captures of
-the baseline commit, because they are still to be recaptured on the Play AVD (D-08).
+15), which comes after phase F on the test TVs; a comparison of Settings and the quick setup with
+Android, which the phase E renders do not draw yet (they need the app's view model).
 
 ## Phase B: what changed
 
@@ -107,30 +110,57 @@ NAV-30, tizen-D18); the focused row's cut name and programme, which slide once t
 channels the TV guide lacks (D-02 b, `src/app/shortGuide.ts`, tizen-D20). LIM-17 records
 that every return to MotionTV counts as opening it, for Opens on.
 
+## Phase E: what changed
+
+Measured against FluxTV's own composables at `69d97c83`, drawn on the JVM at 1920 × 1080 (2 px per
+dp) with the journeys' data, as D-08's AVD capture would have drawn them (`tools/android-references`;
+the build machine cannot run an emulator). Fifteen screens, every text's ink position, size and
+colour (`tools/parity-measure.py`, doc 04 §4.1): all within 4 px but the hint strip's width
+(0.5–0.8 %, two versions of Roboto) and a sliding line.
+
+- **Typeface (D-03, UX-50).** Roboto 3.015 bundled (`app/fonts`, OFL), with the nine symbols
+  Android draws from Noto Sans Symbols (▶ ◀ ▲ ▼ ★ → ⏭ ⏮ ✓). The package grows by 231 KB.
+- **Hint strip.** Its line is 55 px as Android's, grown to the symbol font's ascent and descent;
+  the list's body 771 px.
+- **Focus.** Material's focused state layer (black at 10 %) over every focused control but text
+  fields and Diagnostics' entries.
+- **Larger text (UX-48).** Compose's non-linear font scale tables: at 125 % names are 49 px and
+  two-line rows 147 px; at 150 %, 54 px and 160 px (153 px with no programme line, as while no
+  guide has been read). No row or text made smaller (spec §4.2).
+- **The slide (UX-33)** is measured again when its place changes width: with More open, a
+  programme that fits rests whole.
+- **Favorites' count** follows a favorite made in Settings › Channels & favorites.
+- **Start with the TV (LIM-16).** A tester's TV has Autorun Last App on but does not reopen
+  MotionTV: many 2019–2020 Samsung TVs reopen only store and built-in apps that way, not apps
+  installed from a computer. The Preferences guidance now says so and offers the home screen's
+  first place; LIM-16 has the check to run on that TV.
+
 ## Where things stand
 
-| | Phase A | After phase B | After phase C | After phase D |
-|---|---|---|---|---|
-| Matrix rows | 147 | 147 | 147 | 147 |
-| IDENTICAL | 0 | 0 | 0 | 0 (no journey has been run on a TV) |
-| NOT TESTED (implemented, matches by code review; desktop journey where one exists) | 25 | 51 | 66 | 111 |
-| PARTIAL | 22 | 25 | 28 | 19 |
-| DIFFERENT | 30 | 13 | 5 | 1 (UX-50, the typeface: Roboto in phase E, D-03) |
-| NOT IMPLEMENTED | 62 | 51 | 41 | 9 |
-| PLATFORM BLOCKED | 8 | 7 | 7 | 7 (LIM-01, -08, -09, -16; see the register) |
+| | Phase A | After phase B | After phase C | After phase D | After phase E |
+|---|---|---|---|---|---|
+| Matrix rows | 147 | 147 | 147 | 147 | 147 |
+| IDENTICAL | 0 | 0 | 0 | 0 | 0 (no journey has been run on a TV) |
+| NOT TESTED (implemented, matches by code review; desktop journey where one exists) | 25 | 51 | 66 | 111 | 118 |
+| PARTIAL | 22 | 25 | 28 | 19 | 17 |
+| DIFFERENT | 30 | 13 | 5 | 1 | 0 |
+| NOT IMPLEMENTED | 62 | 51 | 41 | 9 | 5 |
+| PLATFORM BLOCKED | 8 | 7 | 7 | 7 | 7 (LIM-01, -08, -09, -16; see the register) |
 
-Since phase D, with the Playlists chooser (UX-47) and the sliding names (UX-33): 116 NOT TESTED,
-18 PARTIAL, 1 DIFFERENT, 5 NOT IMPLEMENTED, 7 PLATFORM BLOCKED (doc 02 §2.4).
+Between phases D and E, the Playlists chooser (UX-47) and the sliding names (UX-33) made it 116 /
+18 / 1 / 5 / 7; phase E's measurements moved UX-49 (colours) and UX-50 (typeface) to NOT TESTED
+(doc 02 §2.4).
 
 Remote-control matrix (doc 02 §2.3): 23 of 24 key/context pairs now behave as on Android, in code
 and in the desktop journeys; the other is Back on the quick setup's first page, CHOOSE while START
 is missing (LIM-01). None has been pressed on a Samsung TV yet.
 
-Phase D evidence:
+Evidence after phase E:
 
-- `npm test`: 311 unit tests.
-- `npm run journeys`: 137 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
-  phase D sections (viewer build, mock TV; doc 04 §4.2.1).
+- `npm test`: 318 unit tests.
+- `npm run journeys`: 144 checks over every journey but J-13, J-02, J-03 and J-09 partly, and the
+  phase D and E sections (viewer build, mock TV; doc 04 §4.2.1).
+- Fifteen screens measured against Android's renders (doc 04 §4.1).
 - `npm run smoke`: the probe's own checks (developer build).
 
 Only a TV can show the following, and none of it is claimed yet: AVPlay, the real remote and which

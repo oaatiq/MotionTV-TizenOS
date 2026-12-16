@@ -1,0 +1,14 @@
+// Added to app/build.gradle.kts in a scratch clone of FluxTV at 69d97c83 (never committed there).
+
+// Inside android { testOptions { ... } }:
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            // Where the PNG and JSON files go (default: app/build/render).
+            it.systemProperty("render.out", System.getenv("RENDER_OUT") ?: "build/render")
+            it.maxHeapSize = "3g"
+        }
+
+// Inside dependencies { ... }:
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    implementation("androidx.compose.ui:ui-test-manifest")

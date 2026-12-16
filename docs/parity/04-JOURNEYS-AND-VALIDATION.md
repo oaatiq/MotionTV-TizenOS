@@ -9,7 +9,8 @@
   an Android TV emulator at density 320 (1 dp = 2 px) or a MiniX box (`play/README.md`). They are
   **not from the baseline commit**: `tv-3-channels.jpg` has a 774 dp list panel where the source
   has 844 dp, and an older hint strip. They show the look; for geometry and words the source wins,
-  and they must be recaptured (R-list below, decision D-08).
+  and they must be recaptured (R-list below, decision D-08). Phase E draws them from the source
+  instead ("Phase E: measured against Android" below).
 - **Tizen captures.** `dev/parity-shots.js` renders the current build in Playwright's Chromium at
   1920 × 1080, device scale 1, with `dev/mock-tizen.js` and the same demo playlist
   (`play/demo-playlist.m3u`), and measures the list's boxes from the DOM. There is no video plane
@@ -75,7 +76,7 @@ Taken the same way, by the same run; copies in [`screenshots/phase-c/`](screensh
 [`screenshots/phase-d/`](screenshots/phase-d). The phase-b copies of B02, B03 and B05 are kept
 as they were; phase-d holds them again as the screens look after phase D. C01 and C02 (Not added and
 Added in Settings › Playlists › A link) are no longer taken: J-16 now goes through the quick setup
-(D14, D16). None of these is compared with Android yet (D-08).
+(D14, D16). Phase E compares fifteen of them with Android (below).
 
 | Capture | Screen | Compare with |
 |---|---|---|
@@ -111,7 +112,84 @@ Added in Settings › Playlists › A link) are no longer taken: J-16 now goes t
 | `tizen-B03-settings-menu.jpg` | "MotionTV Settings" menu in Android's order, Playlists focused | A-09 |
 | `tizen-B05-banner.jpg` | the TV started by itself after All set, banner | A-06 |
 
+### Phase E: measured against Android
+
+**The references.** D-08 planned a recapture on the Play AVD; the build machine has no KVM, so no
+Android emulator runs there. The references are drawn instead from FluxTV's own TV composables at
+`69d97c83` on the JVM (Robolectric, native graphics, 960 × 540 dp at xhdpi: 1920 × 1080 px, 2 px
+per dp), with the journeys' channels, programmes and states, over the same white picture
+(`tools/android-references`, which says how to make them again; FluxTV is not modified). They are
+the composables' own drawing; they lack the device around them (no system bars on the TV app
+anyway, no video plane), and Robolectric's Roboto is 2.138 where Android 12+ TVs have Roboto 3. A
+capture on an Android TV can confirm them later.
+
+**The measurement.** `tools/parity-measure.py` pairs each text of the Android picture with the
+Tizen one (both dump every text and its box: the render's semantics, `PARITY_DUMP=1` for the
+journeys) and measures its ink: left edge, top, height, width and colour against the box's
+background, flagging a difference over 4 px. The side-by-side images are in
+[`screenshots/phase-e/`](screenshots/phase-e) (Android left, Tizen right, half size).
+
+| Image | Android | Tizen | Texts | Largest difference (x, top, height, width) | Beyond 4 px, and why |
+|---|---|---|---|---|---|
+| `cmp-R19-D01.jpg` | R-19 two-line rows with programmes | D01 | 23 | 2, 2, 2 px; widths below | the focused programme, sliding in the Tizen capture (taken after the 1 s rest; the render at 0.6 s); the hint strip, 10 px of 1 270 |
+| `cmp-R19-B06.jpg` | R-19 rows with no guide | B06 | 23 | 1, 0, 1 px | the hint strip, 10 px of 1 270 |
+| `cmp-R19-E01.jpg` | R-19 the categories | E01 | 22 | 1, 1, 1 px | the hint strip, 7 px |
+| `cmp-R19-B07.jpg` | R-19 the rail | B07 | 23 | 1, 0, 1 px | none (the "4" box of the render takes in the "A" beside it: 93 px is the tool's) |
+| `cmp-R08-D17.jpg` | R-08 the list without network | D17 | 24 | 2, 2, 2 px | the focused programme sliding; the hint strip |
+| `cmp-R12-D02.jpg` | R-12 More, Now and Next | D02 | 22 | 1, 2, 2 px | More's hint strip, 11 px. The times under the bar move "40 min left": both lay the three out with equal gaps (Android's widths put Tizen's at 1 170.5 px, Android's is at 1 170) |
+| `cmp-R13-D05.jpg` | R-13 More with no guide | D05 | 21 | 1, 2, 1 px | More's hint strip, 11 px |
+| `cmp-R06-D04.jpg` | R-06 banner with Now and Next, clock card | D04 | 8 | 2, 0, 0, 2 px | none |
+| `cmp-R06-B05.jpg` | R-06 banner with no guide | B05 | 3 | 1, 0, 0, 1 px | none |
+| `cmp-R09-B08.jpg` | R-09 number entry "12" | B08 | 4 | 0, 2, 0, 1 px | none |
+| `cmp-R11-B09.jpg` | R-11 "No channel 99" | B09 | 1 | 0 px | none |
+| `cmp-R10-B10.jpg` | R-10 hold OK for Settings | B10 | 1 | 1, 0, 0, 4 px | none |
+| `cmp-R20-D18.jpg` | R-20 Playlists | D18 | 8 | 2, 0, 1, 3 px | none |
+| `cmp-R19-D08.jpg` | R-19 the list at 125 % | D08 | 24 | 1, 2, 1 px | the hint strip, 8 px wider |
+| `cmp-R19-E02.jpg` | R-19 the list at 150 % | E02 | 24 | 1, 3, 1 px | the hint strip, 12 px |
+
+Colours, measured on the same pixels: the focused row's fill #29b0da on Android, #29b0db on Tizen;
+its border 229 and 230; the list's panel over the white picture #14181f and #151820; the muted
+texts within 2 levels.
+
+What the measurements changed (each fixed, then measured again):
+
+- **Typeface (D-03).** Roboto 3.015 is bundled (`app/fonts`, OFL), with the nine symbols Android
+  draws from Noto Sans Symbols (▶ ◀ ▲ ▼ ★ → ⏭ ⏮ ✓), subset from Android's own font (1.3 KB). The
+  package grows by 231 KB (282 KB to 513 KB zipped). The first paint on a 2017–2019 TV is still
+  to measure (phase F).
+- **The hint strip's line** is 55 px, not 47: Android and Chromium both grow the line to the symbol
+  font's ascent and descent. The list's body is 771 px.
+- **Focus.** Every focused control carries Material's focused state layer, black at 10 % over the
+  fill and the border, as `brightness(0.9)`; not text fields or Diagnostics' entries, which have
+  no ripple on Android.
+- **Larger text.** Compose turns sp into dp by its non-linear tables from a scale of 1.03 on: at
+  125 % a 22 sp name is 24.5 sp (49 px), not 27.5; at 150 %, 27 sp (54 px). Rows, headers and
+  lines follow (`spToDp` in `src/app/textScale.ts`): two-line rows 142, 147 and 160 px.
+- **Rows with no programme line** while no guide has been read are 153 px at 150 % (160 with a
+  programme), as Android draws the second line only for a programme. In a guide, a row with nothing
+  on keeps the line's 160 px (Android 153), so that the list scrolls without measuring each row:
+  a difference at 150 % only, recorded in UX-27.
+- **The slide.** A focused line that slides is measured again when its place changes width, as
+  Android's: with More open, the programme fits and rests whole.
+- **Favorites' count** after a favorite made in Settings › Channels & favorites (it showed 0 beside
+  the row's ★).
+
+What is left:
+
+- the hint strips are 0.5–0.8 % narrower on Tizen (0.6 % wider at 125 %), 3 to 12 px: the two
+  Roboto versions' advance widths, a limit of the JVM reference, to check on an Android TV;
+- the sliding line, compared only at rest: the render is taken before the 1 s rest;
+- not drawn on Android yet: the quick setup, Settings and its pages, the PIN gate and the
+  start-up screen (they need the app's view model: R-01..R-05, R-14..R-18), the reconnecting
+  screens (rendered, R-07, but the journeys have no Tizen capture of them), and the slide as a
+  video (R-21);
+- the captures are desktop Chromium's: Chromium 47–76 on the TVs may lay text out differently
+  (phase F, LIM-02). The mock's empty plug-in shows "Couldn't load plugin" faintly through the
+  95 % panel; a TV has its video plane there.
+
 ### Recapture list (from commit `69d97c83`, Play AVD: `hw.screen=no-touch`, 1920 × 1080, density 320, D-pad)
+
+Rendered in phase E (above): R-06 to R-13, R-19 and R-20, from the source on the JVM rather than the AVD.
 
 | R | Screen | R | Screen |
 |---|---|---|---|
@@ -176,7 +254,10 @@ following:
 - checks each step's words, focus and the stream the mock player was asked to open;
 - saves the captures listed in §4.1.
 
-Last run (phase D): **137 of 137 checks passed**, over J-01 (as far as D-01 allows), J-04, J-05,
+Last run (phase E): **144 of 144 checks passed** (137 after phase D; phase E added the
+categories' and 150 % captures with the 150 % row and text sizes, Favorites' count after a
+favorite made in Settings, the programme resting whole once More is open, and the Start with the
+TV guidance), over J-01 (as far as D-01 allows), J-04, J-05,
 J-06, J-07, J-08, J-10, J-11, J-12, J-14, J-15 and J-16 (through the quick setup), with J-02, J-03
 and J-09 partly; and the phase D sections: a cut name that keeps its "…" while the focus has just come, then slides leftwards at 40 dp a second (UX-33, measured in the browser), what is on in the list, its clock at the time service's time (the
 service answered by the runner, an hour ahead of the browser's UTC), the connection badge, Playlists (Settings' switch, the rail, the chooser, a switch and back), More, Find a channel, the banner's
