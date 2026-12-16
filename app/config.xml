@@ -8,6 +8,7 @@
         id="https://github.com/oaatiq/MotionTV-TizenOS" version="1.2.0" viewmodes="maximized">
     <tizen:application id="MoTVIptv01.MotionTV" package="MoTVIptv01" required_version="3.0"/>
     <tizen:profile name="tv-samsung"/>
+    <feature name="http://tizen.org/feature/screen.size.all"/>
     <name>MotionTV</name>
     <icon src="icon.png"/>
     <content src="index.html"/>
