@@ -47,6 +47,20 @@ function run(lines, csv) {
 var ONE = { play: 1, resume: 3 };
 var TWO = { play: 2, resume: 3 };
 
+test('a tune whose play time never moved is told apart from those played, failed and left', { skip: skip }, function () {
+  var failed = tune(1, 'switch', 500, false, ONE);
+  failed.playbackSucceeded = false;
+  var left = tune(2, 'switch', 500, false, ONE);
+  left.playbackSucceeded = null;
+  left.outcome = 'left-before-picture';
+  var still = tune(3, 'switch', 500, false, ONE);
+  still.playbackSucceeded = null;
+  still.outcome = 'played';
+  var out = run([tune(0, 'switch', 500, false, ONE), failed, left, still]);
+  assert.match(out, /Tunes: 1 played, 1 failed, 1 left before a picture \(not counted\)\./);
+  assert.match(out, /1 more reported playing with a play time that never moved/);
+});
+
 test('tune times by kind of change, with P50 and P95 for each step', { skip: skip }, function () {
   var out = run([
     tune(0, 'start', 3100, false, ONE),

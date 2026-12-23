@@ -173,7 +173,8 @@ picture".
   (`firstPlaytimeMs`), and play time advancing (`playtimeAdvancedMs`). All are on the monotonic
   clock, measured from the tune.
 - **Failure rate:** failed tunes divided by all tunes. A channel left before playback was reported
-  is neither a success nor a failure, and is not counted.
+  is neither a success nor a failure, and is not counted. Nor is one whose play time never moved from
+  the first report, once it has been started again (`result` INCONCLUSIVE): the summary counts those apart.
 
 **Calibration (phase 2), the only measure of what the viewer sees.** Film the remote and the screen
 together at high frame rate, and count the frames from the key press to the first visible frame of
@@ -262,7 +263,8 @@ the app may load one channel in advance, on AVPlay's second player, only:
 - **While the playing channel holds (added 2026-12-15).** A stall of the playing channel that begins
   within 10 s of the preload's start lets the preload go at once. After two such stalls, or one freeze
   of the picture as a preload starts, nothing more is loaded in advance until the app starts again or
-  the setting is changed. Setup says so, and the log records each one.
+  the setting is changed. Setup says so, and the log records each one. Since 2026-12-23 a channel lost
+  within 45 s of the preload's start counts as such a stall, and is tried again without a preload.
 - **When Setup allows it.** Setup → *Next channel in advance* turns it off: one connection at a time.
 
 A tune that used it records `timing.preload` (how long it was held, and whether it was ready); a tune

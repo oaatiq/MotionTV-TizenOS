@@ -201,6 +201,18 @@ test('a stall whose buffer fills gets another 8 s, up to 30 s in all', function 
   assert.equal(recovery.watchVerdict(0, stall(10000, 34000, 70, 90), 40000), 'stall-timeout');
 });
 
+test('back from a stall, the play time has its 8 s from there; one that never moves is given up all the same', function () {
+  // Last moved at 10 s, a stall from then to 22 s: hung only 8 s after it, not as it ends.
+  assert.equal(recovery.watchVerdict(10000, null, 22500), 'frozen', 'what a stall of 12 s was taken for');
+  assert.equal(recovery.watchVerdict(10000, null, 22500, 22000), 'ok');
+  assert.equal(recovery.watchVerdict(10000, null, 29999, 22000), 'ok');
+  assert.equal(recovery.watchVerdict(10000, null, 30000, 22000), 'frozen');
+  assert.equal(recovery.watchVerdict(25000, null, 33000, 22000), 'frozen', 'moved on since: counted from there');
+  assert.equal(recovery.watchVerdict(10000, null, 41500, 41000), 'ok', 'the longest stall waited out, and the reports around it');
+  assert.equal(recovery.watchVerdict(10000, null, 48500, 48000), 'frozen', 'in and out of buffering, and never moving');
+  assert.equal(recovery.watchVerdict(10000, null, 12000, null), 'ok');
+});
+
 test('three stalls a viewer saw within two minutes make a slow connection; short ones do not count', function () {
   var slow = new recovery.SlowConnection();
   slow.stalled(0, 999);
