@@ -33,6 +33,12 @@ Not verified on the TV:
 
 Xtream's `JSON.parse` of the full channel list still runs in one go; removing that needs a Web Worker.
 
+## Update: Movies and Series, and a saved TV guide (2026-12-23)
+
+New in version 1.3.1. **Nothing of it has run on a TV:** it was checked with unit tests and in a desktop
+browser with a mock AVPlay only. What it does, and what to check on the TV, is in
+docs/parity/05-LIBRARY-AND-GUIDE.md.
+
 ## Update: three ways a channel stayed lost (2026-12-23)
 
 Found by an audit of `d5fd7b9` (version 1.2.0) and fixed with unit tests that fail without the fix. None
