@@ -139,6 +139,9 @@ each `.wgt` is signed and holds no `config.local.json`, and publishes the releas
 `main` that changes the app builds the packages too, without a release: they are on that run's
 page as an artifact for 30 days.
 
+The release's notes are the same text for every version, and claim no check on a TV. If you made one,
+add it to that release's notes.
+
 ## Install on a TV
 
 These are Samsung's documented steps for installing on a TV you own, without the store. Check them
