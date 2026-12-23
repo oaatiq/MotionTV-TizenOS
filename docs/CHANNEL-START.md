@@ -112,8 +112,11 @@ Closing without stopping first was no faster: 0.11 to 0.33 s against 0.12 to 0.3
 - **Banner and dots first.** On CH+, CH− or OK, the banner (number, name, group) and FluxTV's
   waiting dots, on its dark card in the middle, are drawn, and the channel is handed to AVPlay only
   after that frame. Before, the banner was drawn about 0.3 s later, after the close.
+  - Changed on 2026-12-15: the dots come only 1.5 s after the channel was chosen, as on Android, so
+    that a quick start shows the banner alone.
 - **The dots stay** until the first playback report, and through the automatic tries. A channel
-  that had played says "Reconnecting…" beside them.
+  that had played says "Reconnecting…" beside them. (Since 2026-12-23, a start still buffering at its
+  first report keeps them until that is over.)
 - **A stall shows nothing for 1.5 s,** then the dots. There AVPlay does keep the frozen picture.
 - **The dots live outside the page** that every refresh redraws, so that their animation never
   restarts. They animate opacity and scale only, which the TV composites without redrawing.

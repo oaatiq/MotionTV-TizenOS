@@ -141,7 +141,9 @@ class HoldHint {
     this.shownFull = null;
     clearTimeout(this.timer);
     var self = this;
-    this.timer = setTimeout(function () { self.frame(); }, HOLD_HINT_AFTER_MS);
+    // The ring comes with no draw of the page, which is what takes the waiting dots off (after()): dots
+    // on already would stay under it.
+    this.timer = setTimeout(function () { setBusy(false, ''); self.frame(); }, HOLD_HINT_AFTER_MS);
   }
 
   stop(): void {
@@ -754,6 +756,8 @@ export class WatchScreen implements Screen {
     var next = way && lineup.length > 1 ? stepInLineup(lineup, channel.stableId, way) : null;
     if (next === channel) next = null;
     this.pendingPlay = channel;
+    // Waited for from now, whatever wait it had before: a stall, or a start left for Settings.
+    this.waitKey = '';
     this.startBanner(false);
     drawNow();
     var self = this;
@@ -2105,7 +2109,7 @@ export class WatchScreen implements Screen {
     var retry = watching && !starting ? view.retry : null;
     var waiting = starting || view.busy;
     var waitedLong = false;
-    if (waiting) waitedLong = this.waitedLong(starting ? this.pendingPlay : view.channel);
+    if (waiting) waitedLong = this.waitedLong(starting ? this.pendingPlay : view.channel, !starting && view.status === 'stalled');
     else this.waitKey = '';
     var on = !!retry || (watching && waitedLong);
     setBusy(on, retry ? retry.message : on && !starting ? view.busyText : '', retry ? problemIcon(retry.problem) : '');
@@ -2136,15 +2140,20 @@ export class WatchScreen implements Screen {
     }
   }
 
-  /** Whether [channel]'s picture has been waited for [BUSY_GRACE_MS]; counted afresh for each channel. */
-  private waitedLong(channel: Channel | null): boolean {
+  /**
+   * Whether [channel]'s picture has been waited for [BUSY_GRACE_MS]; counted afresh for each channel, and
+   * each time one is chosen (tune). A wait that begins with a stall ([stalled]) is past it already: playback
+   * says that a channel stalled mid-play is waited for only once it has been for that long (Playback.view).
+   * A start still buffering at its first report is stalled too, but its wait began when it was chosen.
+   */
+  private waitedLong(channel: Channel | null, stalled: boolean): boolean {
     var key = channel ? channel.key : '';
     var t = now();
     if (key !== this.waitKey) {
       this.waitKey = key;
-      this.waitSince = t;
+      this.waitSince = stalled ? t - BUSY_GRACE_MS : t;
       clearTimeout(this.waitTimer);
-      this.waitTimer = setTimeout(refresh, BUSY_GRACE_MS + 20);
+      if (!stalled) this.waitTimer = setTimeout(refresh, BUSY_GRACE_MS + 20);
     }
     return t - this.waitSince >= BUSY_GRACE_MS;
   }
