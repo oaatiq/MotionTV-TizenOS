@@ -20,6 +20,7 @@ composables. None has been run on a TV.
 | 2 | [02-PARITY-MATRIX.md](02-PARITY-MATRIX.md) | 2 parity matrix (147 rows) · 3 screen hierarchy comparison · 4 remote-control behaviour matrix |
 | 3 | [03-GAPS-LIMITATIONS-ROADMAP.md](03-GAPS-LIMITATIONS-ROADMAP.md) | differences · 13 platform limitation register · decisions · 14 implementation roadmap |
 | 4 | [04-JOURNEYS-AND-VALIDATION.md](04-JOURNEYS-AND-VALIDATION.md) | 11 screenshot comparison report · 12 journey suite J-01..J-16 · 15 final report gate |
+| 5 | [05-LIBRARY-AND-GUIDE.md](05-LIBRARY-AND-GUIDE.md) | Movies, Series and the TV guide (after phase E; it supersedes what the phases below say of D-05 and of the saved guide) |
 | — | [screenshots/](screenshots) | phase A side-by-side captures (Android left, Tizen right); [screenshots/phase-b/](screenshots/phase-b), [screenshots/phase-c/](screenshots/phase-c) and [screenshots/phase-d/](screenshots/phase-d) the viewer build's screens after phases B, C and D; [screenshots/phase-e/](screenshots/phase-e) Android's renders beside the Tizen captures, as measured in phase E |
 | — | [`dev/journeys.js`](../../dev/journeys.js) | the journeys that run without a TV (`npm run journeys`: viewer build, mock TV, 148 checks) |
 | — | [`tools/android-references/`](../../tools/android-references) | draws Android's TV composables at `69d97c83` on the JVM, for the phase E references (D-08) |

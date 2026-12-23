@@ -6,7 +6,7 @@
 // held ▼ moves the focus as fast as the screen can show it, never faster, and stops where it is
 // seen to be when the key is let go. A fresh press always goes through.
 
-import { Key } from '../platform/keys';
+import { Key, liveKey } from '../platform/keys';
 import { utcClockText } from '../platform/clock';
 import { Playback } from './playback';
 import { scaleClass } from './textScale';
@@ -28,6 +28,11 @@ export interface Screen {
    * it is (a text field the TV's keyboard is typing in would lose the keyboard).
    */
   drawInPlace?(): boolean;
+  /** Takes the media keys as they are (a film); elsewhere they are what live TV makes of them (liveKey). */
+  mediaKeys?: boolean;
+  /** MotionTV leaves the TV's screen (Home, another app), and is back on it. */
+  appHidden?(): void;
+  appVisible?(): void;
 }
 
 export interface Deps {
@@ -192,6 +197,7 @@ function isArrow(k: Key): boolean {
 export function dispatch(k: Key, phase: 'down' | 'up', repeat: boolean, t: number, e: KeyboardEvent): boolean {
   if (phase === 'up') keyUpSeen = true;
   if (!current) return false;
+  if (!current.mediaKeys) k = liveKey(k);
   var arrow = phase === 'down' && isArrow(k);
   if (arrow) {
     // Dropped, but taken: nothing else is to act on it either.

@@ -25,6 +25,9 @@
   var playtime = 0;
   var prepareTimer = null;
 
+  var FILM_MS = 600000;
+  function film() { return /\/(movie|series)\//.test(url || ''); }
+
   function call(name, args) {
     mock.avplayCalls.push({ name: name, args: args, state: state, at: performance.now() });
   }
@@ -34,6 +37,7 @@
       call('open', [u]);
       if (state !== 'NONE') invalidState('open');
       url = u;
+      playtime = 0;
       state = 'IDLE';
       mock.opened.push(u);
     },
@@ -74,14 +78,38 @@
       call('play', []);
       if (state !== 'READY' && state !== 'PAUSED') invalidState('play');
       state = 'PLAYING';
-      playtime = 0;
       clearInterval(ticker);
       ticker = setInterval(function () {
         if (state !== 'PLAYING') return;
         playtime += 250;
         if (listener.oncurrentplaytime) listener.oncurrentplaytime(playtime);
+        if (film() && playtime >= FILM_MS) {
+          clearInterval(ticker);
+          if (listener.onstreamcompleted) listener.onstreamcompleted();
+        }
       }, 250);
     },
+    // A film's or an episode's address is a ten-minute film with two sounds and one subtitles; any other
+    // is a live channel, with no length.
+    getDuration: function () { return film() ? FILM_MS : 0; },
+    getCurrentTime: function () { return playtime; },
+    seekTo: function (ms, success, error) {
+      call('seekTo', [ms]);
+      if (state === 'NONE' || state === 'IDLE') invalidState('seekTo');
+      setTimeout(function () {
+        if (!film()) { if (error) error({ name: 'InvalidStateError' }); return; }
+        playtime = ms;
+        if (success) success();
+      }, 60);
+    },
+    getTotalTrackInfo: function () {
+      return film() ? [
+        { index: 1, type: 'AUDIO', extra_info: JSON.stringify({ fourCC: 'AAC', language: 'eng', channels: '2' }) },
+        { index: 2, type: 'AUDIO', extra_info: JSON.stringify({ fourCC: 'AAC', language: 'fre', channels: '6' }) },
+        { index: 3, type: 'TEXT', extra_info: JSON.stringify({ track_lang: 'ara' }) }
+      ] : avplay.getCurrentStreamInfo();
+    },
+    setSelectTrack: function (type, index) { call('setSelectTrack', [type, index]); },
     pause: function () { call('pause', []); state = 'PAUSED'; },
     stop: function () {
       call('stop', []);
@@ -107,6 +135,8 @@
     // A standard Samsung remote's other keys, as getSupportedKeys reports them.
     { name: 'Guide', code: 458 }, { name: 'PreviousChannel', code: 10190 }, { name: 'Menu', code: 18 },
     { name: 'MediaTrackNext', code: 10233 }, { name: 'MediaTrackPrevious', code: 10232 },
+    { name: 'MediaPlayPause', code: 10252 }, { name: 'MediaPlay', code: 415 }, { name: 'MediaPause', code: 19 },
+    { name: 'MediaFastForward', code: 417 }, { name: 'MediaRewind', code: 412 },
     { name: '0', code: 48 }, { name: '1', code: 49 }, { name: '2', code: 50 }, { name: '3', code: 51 }, { name: '4', code: 52 },
     { name: '5', code: 53 }, { name: '6', code: 54 }, { name: '7', code: 55 }, { name: '8', code: 56 }, { name: '9', code: 57 }
   ];

@@ -50,7 +50,7 @@ Abbreviations in the Android source column: `MA` `MainActivity.kt`, `VM` `ui/App
 | EASY › PLAYLISTS chooser | Playlists over the picture, from the rail when Settings lets viewers switch playlists (tizen-D18) | NOT TESTED |
 | ADMIN: PIN gate, MotionTV Settings menu and its 10 sections | PIN gate; menu with Playlists, Channels & favorites, Preferences (and its start-channel page), Diagnostics, Updates; Back to TV, Exit MotionTV | PARTIAL |
 | — | probe *Phase 0/1 tests*, *Setup*, *Results and export*, *Device inventory*, *Diagnostic log* | developer build only (D-07); the viewer build has none |
-| LIBRARY (Movies / Series) | none | out of scope (LIM-11) |
+| LIBRARY (Movies / Series) | `src/app/libraryScreen.ts` ([05](05-LIBRARY-AND-GUIDE.md)) | NOT TESTED |
 
 ## 2.2 Matrix
 

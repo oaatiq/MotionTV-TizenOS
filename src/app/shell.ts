@@ -3,6 +3,7 @@
 //   WELCOME   the quick setup of a first start (welcome.ts), while there is no playlist and no PIN
 //   EASY      TV: the picture and what goes over it (live.ts)
 //   ADMIN     Settings (admin.ts)
+//   LIBRARY   Movies and Series of an account with a provider (libraryScreen.ts), TV stopped meanwhile
 //
 // The way in: no playlist, the quick setup (or Settings on Playlists once a Settings PIN is set, as
 // Android's welcomeFits); a playlist with channels saved on the TV, TV on the
@@ -11,14 +12,18 @@
 // the channel again (requestAdmin, exitAdmin).
 
 import * as records from './records';
-import { show, currentScreen } from './screen';
+import { show, currentScreen, refresh } from './screen';
 import { WatchScreen } from './live';
 import { AdminScreen, installedVersion } from './admin';
 import { StartingScreen } from './starting';
 import { WelcomeScreen } from './welcome';
 import { App } from './boot';
 import { hasSource, guideUrlsOf, Channel } from './sources';
-import { playlists, adminPin } from './playlists';
+import { playlists, adminPin, activePlaylist } from './playlists';
+import { LibraryScreen } from './libraryScreen';
+import { LibraryKind } from '../core/library';
+import { loginFromLink, serverLabel } from '../core/xtream';
+import * as flows from './playlistFlows';
 import { keepGuideCurrent } from './guide';
 import { GuideEntry } from '../core/xmltv';
 import * as quiet from './quiet';
@@ -28,6 +33,7 @@ export interface Shell {
   admin: AdminScreen;
   starting: StartingScreen;
   welcome: WelcomeScreen;
+  library: LibraryScreen;
   /** Settings, from TV (AppViewModel.requestAdmin). */
   requestAdmin: () => void;
   /** TV, from Settings (AppViewModel.exitAdmin). */
@@ -37,11 +43,12 @@ export interface Shell {
 }
 
 export function makeShell(app: App, options: { backWithoutChannels?: () => void }): Shell {
-  var watch = new WatchScreen({ openSettings: requestAdmin, backWithoutChannels: options.backWithoutChannels });
+  var watch = new WatchScreen({ openSettings: requestAdmin, openLibrary: openLibrary, backWithoutChannels: options.backWithoutChannels });
   // Background work waits while a change is on its way to AVPlay (quiet.ts).
   quiet.holdWhile(function () { return watch.handingOver(); });
   var admin = new AdminScreen({
     exitToTv: exitAdmin,
+    openLibrary: openLibrary,
     exitApp: function () {
       records.info('Leaving: Exit MotionTV in Settings');
       app.exit();
@@ -70,7 +77,33 @@ export function makeShell(app: App, options: { backWithoutChannels?: () => void 
     flow: flowHooks,
     finish: startWatching,
     openSettings: requestAdmin,
+    openLibrary: openLibrary,
+    offers: function (playlistId, kind) {
+      var offered = library.model.offered;
+      return offered && offered.playlistId === playlistId ? offered[kind] : null;
+    },
     exitApp: function () { app.exit(); }
+  });
+  var library = new LibraryScreen({ close: function () { show(watch); }, player: app.player, screensaver: app.screensaver });
+  // An account just added: the categories of its films and series are read once its channels are in, for
+  // the quick setup's All set, and for Movies and Series to open on them at once.
+  var early: string | null = null;
+  flows.onFlowChange(function () {
+    var status = flows.flowState().addStatus;
+    if (!status || status.kind !== 'added' || status.playlistId === early) return;
+    early = status.playlistId;
+    var added = playlists().filter(function (p) { return p.id === early; })[0];
+    var login = added ? loginFromLink(added.url) : null;
+    if (login) library.model.prefetchAll(login, added.id);
+  });
+  library.onEarlyRead = function () { if (currentScreen() === welcome) refresh(); };
+  flows.onDeleted(function (deleted) {
+    var login = loginFromLink(deleted.url);
+    var same = login && playlists().some(function (p) {
+      var other = loginFromLink(p.url);
+      return !!other && serverLabel(other) === serverLabel(login!) && other.username === login!.username;
+    });
+    library.model.forgetPlaylist(deleted.id, same ? null : login);
   });
   // The programme guide of the playlist in use: the link set for it in Settings, else the ones it names.
   var guideChannels: Channel[] | null = null;
@@ -98,6 +131,17 @@ export function makeShell(app: App, options: { backWithoutChannels?: () => void 
     records.info('Settings opened');
     admin.opening();
     show(admin);
+  }
+
+  /** Movies or Series of the account in use (AppViewModel.openLibrary): TV stops, and its connection with it. */
+  function openLibrary(kind: LibraryKind): void {
+    var p = activePlaylist();
+    var login = p ? loginFromLink(p.url) : null;
+    if (!p || !login) return;
+    if (admin.takeChange()) watch.invalidate();
+    records.info((kind === 'movies' ? 'Movies' : 'Series') + ' opened');
+    library.opening(login, p.id, kind);
+    show(library);
   }
 
   /**
@@ -145,5 +189,5 @@ export function makeShell(app: App, options: { backWithoutChannels?: () => void 
     starting.begin();
   }
 
-  return { watch: watch, admin: admin, starting: starting, welcome: welcome, requestAdmin: requestAdmin, exitAdmin: exitAdmin, route: route };
+  return { watch: watch, admin: admin, starting: starting, welcome: welcome, library: library, requestAdmin: requestAdmin, exitAdmin: exitAdmin, route: route };
 }

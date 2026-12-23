@@ -9,8 +9,8 @@
 // unpacked when gzipped and read in slices of a few milliseconds, so the remote keeps answering and
 // nothing but the kept programmes stays in memory (D-02, LIM-06). Where it cannot be Android's:
 //
-// - No guide is saved on the TV: after a restart the banner waits for the first download, 20 s
-//   after the first channel plays (Android starts from its saved guide_cache.json).
+// - The guide saved on the TV (guideCache.ts) is read back once the first channel plays, in pieces,
+//   where Android reads its own before: the start of the picture waits for nothing here.
 // - A guide's address cannot be sent the player's User-Agent from a web page.
 
 import {
@@ -21,7 +21,8 @@ import { now } from '../platform/clock';
 import * as records from './records';
 import { channelsText } from './words';
 import { exactNow } from './netTime';
-import { whenQuiet } from './quiet';
+import { sliced } from './quiet';
+import * as cache from './guideCache';
 
 /** How old the guide may get before it is fetched again (GuideRepository.MAX_AGE_MS). */
 export var MAX_AGE_MS = 12 * 3600000;
@@ -41,8 +42,6 @@ var NETWORK_SETTLE_MS = 3000;
 
 /** A guide may take this long to download and read, as Android's call timeout. */
 var GUIDE_TIMEOUT_MS = 10 * 60000;
-/** Reading gives way to the screen and the remote this often. */
-var SLICE_MS = 15;
 /**
  * Where the TV cannot read a download as it comes (no fetch stream), the whole answer is in memory
  * at once: past this, the guide is refused as too large. Unpacked, a guide may be any size: it is
@@ -53,6 +52,8 @@ var MAX_UNPACKED_BYTES = 4096 * 1024 * 1024;
 
 export var NOT_A_GUIDE = 'The programme guide link opened, but what it sent is not a programme guide.';
 export var COULD_NOT_OPEN = 'The TV could not open the programme guide. Check its link and the internet connection.';
+export var PARTLY_READ = 'The programme guide could only partly be read just now; the one there is stays.';
+export var MORE_THAN_KEPT = 'The programme guide holds more than the TV keeps; the one there is stays.';
 export var TOO_LARGE = 'The programme guide is too large for this TV\'s memory.';
 
 export function httpProblem(code: number): string {
@@ -76,6 +77,15 @@ var listeners: (() => void)[] = [];
 
 export function currentGuide(): Guide {
   return guide;
+}
+
+/**
+ * The guide while it was made for [playlistId], and none while it is another playlist's: during a
+ * switch the new playlist's channels are on TV before its guide has come, and a channel of the same name
+ * must not show the other provider's programmes (GuideRepository.guideFor).
+ */
+export function guideFor(playlistId: string | null): Guide {
+  return playlistId !== null && guide.playlistId === playlistId ? guide : EMPTY_GUIDE;
 }
 
 export function isLoading(): boolean {
@@ -117,31 +127,6 @@ function clear(): void {
 }
 
 // ---- reading a guide as it arrives ----
-
-/**
- * Runs [step] until it returns false, giving way to the screen every SLICE_MS, and to a channel that is
- * starting (quiet.ts): its slices wait until it plays.
- */
-function sliced(step: () => boolean): Promise<void> {
-  return new Promise<void>(function (resolve, reject) {
-    function run(): void {
-      var start = now();
-      try {
-        while (step()) {
-          if (now() - start >= SLICE_MS) {
-            setTimeout(function () { whenQuiet(run); }, 0);
-            return;
-          }
-        }
-      } catch (e) {
-        reject(e);
-        return;
-      }
-      resolve();
-    }
-    whenQuiet(run);
-  });
-}
 
 /** Bytes as they arrive, to the reader: unpacked when gzipped, as text in the guide's encoding. */
 class GuidePipe {
@@ -267,6 +252,7 @@ function download(url: string, pipe: GuidePipe, deadline: number): Promise<void>
   // At the deadline the reading stops too: a whole answer still being read, slice by slice, would
   // otherwise go on taking the page's thread for a guide no one will use.
   var giveUp: GiveUp = { over: false, stops: [function () { pipe.cancel(); }] };
+  if (refresh && refresh.over) return Promise.reject(new Error('stopped'));
   var work: Promise<void>;
   try {
     work = startDownload(url, pipe, deadline, giveUp);
@@ -274,13 +260,16 @@ function download(url: string, pipe: GuidePipe, deadline: number): Promise<void>
     work = Promise.reject(e);
   }
   return new Promise<void>(function (resolve, reject) {
-    var timer = setTimeout(function () {
+    function stop(why: string): void {
+      clearTimeout(timer);
       giveUp.over = true;
       for (var i = 0; i < giveUp.stops.length; i++) {
         try { giveUp.stops[i](); } catch (e) { /* nothing more to do */ }
       }
-      reject(new Error('timeout after ' + GUIDE_TIMEOUT_MS + ' ms'));
-    }, Math.max(0, deadline - now()));
+      reject(new Error(why));
+    }
+    if (refresh) refresh.stop = function () { stop('stopped'); };
+    var timer = setTimeout(function () { stop('timeout after ' + GUIDE_TIMEOUT_MS + ' ms'); }, Math.max(0, deadline - now()));
     work.then(function () {
       clearTimeout(timer);
       resolve();
@@ -368,9 +357,21 @@ function language(): string {
   return lang.split('-')[0].toLowerCase();
 }
 
+/** The refresh under way: [over] once the playlist or its guide link changed, and it is not wanted. */
+interface Refresh { over: boolean; stop: () => void; }
+var refresh: Refresh | null = null;
+
+/** Stops the refresh under way: neither the guide there is nor what was said of it is touched. */
+function cancelRefresh(): void {
+  if (!refresh || refresh.over) return;
+  refresh.over = true;
+  refresh.stop();
+}
+
 /** Loads the guide from [sources] for [channels] (GuideRepository.refresh); true when one loaded. */
 function refreshGuide(sources: string[], playlistId: string | null, channels: GuideEntry[]): Promise<boolean> {
   loading = true;
+  var mine: Refresh = refresh = { over: false, stop: function () { /* set by each download */ } };
   changed();
   var started = now();
   var wanted = wantedKeys(channels);
@@ -380,6 +381,7 @@ function refreshGuide(sources: string[], playlistId: string | null, channels: Gu
   var lang = language();
   var all: GuideChannel[] = [];
   var brokenOff = false;
+  var truncated = false;
   var failure: Failed | null = null;
   var list = sources.slice(0, MAX_SOURCES);
   var index = 0;
@@ -394,9 +396,11 @@ function refreshGuide(sources: string[], playlistId: string | null, channels: Gu
       } else {
         all = all.concat(result.channels);
         brokenOff = brokenOff || result.brokenOff;
+        truncated = truncated || result.truncated;
       }
       return next();
     }, function (e: any) {
+      if (mine.over) return undefined;
       if (isHttpError(e)) {
         failure = failure || { problem: httpProblem(e.http), reason: 'HTTP ' + e.http };
         return next();
@@ -414,6 +418,12 @@ function refreshGuide(sources: string[], playlistId: string | null, channels: Gu
   return next().then(function () {
     var ms = Math.round(now() - started);
     loading = false;
+    refresh = null;
+    if (mine.over) {
+      records.info('Programme guide: stopped, the playlist or its guide changed', { ms: ms });
+      changed();
+      return false;
+    }
     if (!all.length && failure) {
       // Every guide failed: the one there is stays, unless it was another playlist's.
       if (guide.playlistId !== playlistId) guide = EMPTY_GUIDE;
@@ -423,12 +433,20 @@ function refreshGuide(sources: string[], playlistId: string | null, channels: Gu
       changed();
       return false;
     }
+    if ((brokenOff || truncated) && !failure && guide.playlistId === playlistId && guide.updatedAtMs > 0 && guide.channelCount > all.length) {
+      // Read only part-way, or more than is kept: real, but less than the guide there is, which stays.
+      problem = truncated ? MORE_THAN_KEPT : PARTLY_READ;
+      records.warn('Programme guide kept as it was: the new one was ' + (truncated ? 'more than is kept' : 'partly read'), { ms: ms, channels: all.length });
+      changed();
+      return false;
+    }
     var made = guideOf(all, exactNow(), sources, playlistId, wanted);
     made.madeFor(channels);
     guide = made;
     problem = null;
-    records.info('Programme guide loaded: ' + channelsText(made.channelCount) + (brokenOff ? ' (the guide broke off part-way)' : ''), { ms: ms, sources: list.length });
+    records.info('Programme guide loaded: ' + channelsText(made.channelCount) + (brokenOff ? ' (the guide broke off part-way)' : truncated ? ' (more than is kept)' : ''), { ms: ms, sources: list.length });
     changed();
+    cache.save({ channels: all, at: made.updatedAtMs, sources: sources, playlistId: playlistId, wanted: wanted });
     return true;
   });
 }
@@ -454,6 +472,18 @@ var tickTimer: any = 0;
 function sameRequest(a: GuideRequest | null, b: GuideRequest | null): boolean {
   if (!a || !b) return a === b;
   return a.playlistId === b.playlistId && a.channels === b.channels && sameSources(a.sources, b.sources);
+}
+
+/** The guide saved on the TV, while there is none for the playlist in use. */
+function readSaved(request: GuideRequest): Promise<void> {
+  var wanted = wantedKeys(request.channels);
+  return cache.read(request.playlistId, request.sources, wanted, exactNow() - KEEP_BEFORE_MS).then(function (saved) {
+    // One downloaded meanwhile is newer.
+    if (!saved || guide.playlistId === request.playlistId) return;
+    guide = guideOf(saved.channels, saved.at, request.sources, request.playlistId, saved.covers ? wanted : {});
+    records.info('Programme guide: the one saved on the TV, ' + channelsText(guide.channelCount), { ageMin: Math.round((exactNow() - saved.at) / 60000) });
+    changed();
+  });
 }
 
 /** False when the guide was to be downloaded and could not be (AppViewModel.updateGuide). */
@@ -491,14 +521,32 @@ export function keepGuideCurrent(hooks: GuideHooks): void {
   var changedAt = -1;
   var nextLookAt = 0;
   var busy = false;
+  var savedFor: string | null = null;
 
   function tick(): void {
     var t = now();
+    if (busy) {
+      // The playlist or its guide link changed while a guide was on its way: it is not wanted any more.
+      if (!sameRequest(hooks.request(), seen)) cancelRefresh();
+      return;
+    }
+    if (hooks.playing()) {
+      // The guide saved on the TV does not wait for the first look at the provider's.
+      var asked = hooks.request();
+      if (asked && asked.playlistId !== null && asked.playlistId !== savedFor && asked.sources.length && asked.channels.length) {
+        savedFor = asked.playlistId;
+        if (guide.playlistId !== savedFor) {
+          busy = true;
+          readSaved(asked).then(function () { busy = false; }, function () { busy = false; });
+          return;
+        }
+      }
+    }
     if (!startAt) {
       if (!hooks.playing() && t - openedAt < FIRST_PLAY_WAIT_MS) return;
       startAt = t + GUIDE_START_DELAY_MS;
     }
-    if (t < startAt || busy) return;
+    if (t < startAt) return;
     var wanted = hooks.request();
     if (!sameRequest(wanted, seen)) {
       seen = wanted;
@@ -531,5 +579,6 @@ export function resetForTests(): void {
   guide = EMPTY_GUIDE;
   loading = false;
   problem = null;
+  refresh = null;
   listeners = [];
 }

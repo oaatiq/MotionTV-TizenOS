@@ -15,8 +15,7 @@
 //
 // Not here, in docs/parity: Android's first page, the phone's QR code (START) and "Use my phone
 // instead", as a Tizen web application cannot serve the phone's page (LIM-01, D-01): the quick setup
-// starts on CHOOSE, whose Back then leaves MotionTV. Films and series (D-05, LIM-11): the cards and All
-// set speak of live TV only.
+// starts on CHOOSE, whose Back then leaves MotionTV.
 
 import { Key } from '../platform/keys';
 import { esc, refresh, Screen } from './screen';
@@ -28,6 +27,9 @@ import {
   ICON_KEY, ICON_LINK, ICON_PLAY, ICON_LOGIN, ICON_CHECK, ICON_WARNING, ICON_LIVE_TV, ICON_DNS, ICON_PERSON, ICON_LOCK, AUTO_START_MS
 } from './playlistsUi';
 import { ICON_SETTINGS } from './admin';
+import { MOVIES_ICON, SERIES_ICON } from './icons';
+import { playlistById } from './playlists';
+import { LibraryKind } from '../core/library';
 
 /** The width the quick setup has (1920 less the overscan, 48 dp each side), which formWidth takes parts of. */
 var WIDTH = 1728;
@@ -43,6 +45,10 @@ export interface WelcomeHooks {
   finish: () => void;
   /** Settings, for what the quick setup leaves out (openSettingsFromWelcome). */
   openSettings: () => void;
+  /** Movies or Series, from All set (AppViewModel.openLibrary). */
+  openLibrary?: (kind: LibraryKind) => void;
+  /** Whether the provider of a playlist just added has films, or series: null until it has said (LibraryModel.offered). */
+  offers?: (playlistId: string, kind: LibraryKind) => boolean | null;
   /** Back on the first page. */
   exitApp: () => void;
 }
@@ -249,7 +255,7 @@ export class WelcomeScreen implements Screen {
     var self = this;
     var html = this.title('What did your provider send you?', true) + this.subtitle('You will type it with the remote.', true);
     html += '<div class="mtv-ws-cards">' +
-      this.card('signin', ICON_KEY, 'A user name and password', 'Brings live TV.', 'server · user · pass', false, function () { self.go('signin'); }) +
+      this.card('signin', ICON_KEY, 'A user name and password', 'Brings live TV, films and series.', 'server · user · pass', false, function () { self.go('signin'); }) +
       this.card('link', ICON_LINK, 'A link', 'Brings live TV.', 'http://…/list.m3u', true, function () { self.go('link'); }) +
       this.card('demo', ICON_PLAY, 'No provider yet', 'Free test channels, to see how MotionTV works.', null, true, function () {
         flows.addDemoPlaylist(self.hooks.flow);
@@ -305,10 +311,10 @@ export class WelcomeScreen implements Screen {
       id: 'link', label: 'Playlist link', value: this.link, placeholder: 'http://provider.example/list.m3u', icon: ICON_LINK,
       width: formWidth(0.9), set: function (v) { self.link = v; }
     });
-    // LinkKindHint, as Settings › Playlists has it on Samsung (D-05: no films and series).
+    // LinkKindHint, as Settings › Playlists has it.
     html += loginFromLink(this.link) !== null
-      ? '<div class="mtv-pl-hint accent">' + ICON_KEY + 'This link is a provider login.</div>'
-      : '<div class="mtv-pl-hint">A provider login\'s link (…/get.php?username=…) works too.</div>';
+      ? '<div class="mtv-pl-hint accent">' + ICON_KEY + 'This link is a provider login: films and series come with it.</div>'
+      : '<div class="mtv-pl-hint">A provider login\'s link (…/get.php?username=…) works too, and also brings films and series.</div>';
     html += this.failure();
     html += '<div class="mtv-btn-row">' + this.form.button('submit', 'Add the link', function () {
       flows.addTypedPlaylist(self.link, '', self.hooks.flow);
@@ -343,14 +349,33 @@ export class WelcomeScreen implements Screen {
     var auto = this.autoStart('added:' + status.playlistId, status.count > 0);
     var html = '<span class="mtv-ws-done">' + ICON_CHECK + '</span>' + this.title('All set!', true) + this.subtitle('Your TV service is ready.', true);
     html += '<div class="mtv-ws-counts"><div class="mtv-ws-count">' + ICON_LIVE_TV + '<div class="mtv-ws-count-value">' + esc(grouped(status.count)) + '</div>' +
-      '<div class="mtv-ws-count-label">' + (status.count === 1 ? 'Live channel' : 'Live channels') + '</div></div></div>';
+      '<div class="mtv-ws-count-label">' + (status.count === 1 ? 'Live channel' : 'Live channels') + '</div></div>';
+    var id = status.playlistId;
+    var saved = playlistById(id);
+    var login = !!this.hooks.openLibrary && !!saved && loginFromLink(saved.url) !== null;
+    var has = function (kind: LibraryKind): boolean | null { return self.hooks.offers ? self.hooks.offers(id, kind) : null; };
+    // Included once the provider has answered that it has them, greyed out once it has said it has none.
+    var tile = function (kind: LibraryKind, icon: string, name: string): string {
+      var there = has(kind);
+      return '<div class="mtv-ws-count' + (there === false ? ' greyed' : '') + '">' + icon + '<div class="mtv-ws-count-value">' + name + '</div>' +
+        '<div class="mtv-ws-count-label">' + (there === null ? '' : there ? 'Included' : 'Not included') + '</div></div>';
+    };
+    html += (login ? tile('movies', MOVIES_ICON, 'Films') + tile('series', SERIES_ICON, 'Series') : '') + '</div>';
     if (auto.active) {
       var seconds = Math.ceil(Math.max(0, auto.remainingMs) / 1000);
       var fraction = Math.max(0, Math.min(1, 1 - auto.remainingMs / AUTO_START_MS));
       html += '<div class="mtv-ws-soon"><div class="mtv-soon-text" id="mtv-soon-text">' + (seconds <= 0 ? 'Starting TV…' : 'TV starts in ' + seconds + ' s') + '</div>' +
         '<div class="mtv-soon-bar"><div class="mtv-soon-fill" id="mtv-soon-fill" style="width:' + Math.round(fraction * 1000) / 10 + '%"></div></div></div>';
     }
-    html += '<div class="mtv-ws-buttons">' + this.form.button('watch', auto.active ? 'Watch live TV now' : 'Watch live TV', function () { self.finish(); }, false, ICON_PLAY) + '</div>';
+    var open = function (kind: LibraryKind, icon: string, name: string): string {
+      if (has(kind) === false) return '<span class="mtv-btn greyed"><span class="mtv-btn-icon">' + icon + '</span>' + name + '</span>';
+      return self.form.button(kind, name, function () {
+        self.stopAuto();
+        self.hooks.openLibrary!(kind);
+      }, true, icon);
+    };
+    html += '<div class="mtv-ws-buttons">' + this.form.button('watch', auto.active ? 'Watch live TV now' : 'Watch live TV', function () { self.finish(); }, false, ICON_PLAY) +
+      (login ? open('movies', MOVIES_ICON, 'Films') + open('series', SERIES_ICON, 'Series') : '') + '</div>';
     html += '<div class="mtv-ws-small">Favorites, categories and preferences are in Settings, whenever you want them.</div>';
     return html;
   }

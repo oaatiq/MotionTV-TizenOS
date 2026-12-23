@@ -3,7 +3,8 @@
 // Home and Exit are never registered: they stay the TV's own, as Android MotionTV never takes them
 // either (MainActivity.handleRemoteKey). Every other key Android MotionTV answers is registered where
 // the TV has it: the digits, PRE-CH (Android's LAST_CHANNEL), Guide, Menu (Android's MENU, which opens
-// MotionTV's Settings), and the media keys ⏭ ⏮, which Android treats as CH+ and CH−. A remote
+// MotionTV's Settings), and the media keys: ⏭ ⏮, which Android treats as CH+ and CH− on TV (liveKey) and
+// as the next and previous episode in a film, and play, pause, ⏩ and ⏪, for films alone. A remote
 // without them (the Smart Remote has no digits) simply sends none; registerKeys says which the TV
 // offered (docs/parity, LIM-05).
 
@@ -11,6 +12,7 @@ export type Key =
   | 'up' | 'down' | 'left' | 'right' | 'ok' | 'back'
   | 'chup' | 'chdown' | 'red' | 'green' | 'yellow' | 'blue' | 'info' | 'guide' | 'prech' | 'menu'
   | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
+  | 'play' | 'pause' | 'playpause' | 'ff' | 'rew' | 'next' | 'prev'
   | 'done' | 'cancel' | 'other';
 
 var codes: { [code: number]: Key } = {
@@ -31,7 +33,8 @@ var desktop: { [code: number]: Key } = {
 var WANTED: { [name: string]: Key } = {
   ChannelUp: 'chup', ChannelDown: 'chdown', ColorF0Red: 'red', ColorF1Green: 'green',
   ColorF2Yellow: 'yellow', ColorF3Blue: 'blue', Info: 'info', Guide: 'guide', PreviousChannel: 'prech', Menu: 'menu',
-  MediaTrackNext: 'chup', MediaTrackPrevious: 'chdown',
+  MediaTrackNext: 'next', MediaTrackPrevious: 'prev',
+  MediaPlay: 'play', MediaPause: 'pause', MediaPlayPause: 'playpause', MediaFastForward: 'ff', MediaRewind: 'rew',
   '0': '0', '1': '1', '2': '2', '3': '3', '4': '4', '5': '5', '6': '6', '7': '7', '8': '8', '9': '9'
 };
 
@@ -39,6 +42,13 @@ var WANTED: { [name: string]: Key } = {
 export function digitOf(k: Key): number {
   var d = '0123456789'.indexOf(k);
   return k.length === 1 && d >= 0 ? d : -1;
+}
+
+/** What a key is everywhere but in a film: ⏭ and ⏮ are CH+ and CH−, and a film's other keys are none. */
+export function liveKey(k: Key): Key {
+  if (k === 'next') return 'chup';
+  if (k === 'prev') return 'chdown';
+  return k === 'play' || k === 'pause' || k === 'playpause' || k === 'ff' || k === 'rew' ? 'other' : k;
 }
 
 export interface KeyRegistration {

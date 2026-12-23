@@ -101,7 +101,7 @@ test('the rail has Playlists under Settings only when Settings allows it, with t
 
     s = await setup({ switching: true });
     toRail();
-    var rail = /<div class="mtv-rail">([^]*?)<div class="mtv-cats">/.exec(s.html())[1];
+    var rail = /<div class="mtv-rail"[^>]*>([^]*?)<div class="mtv-cats">/.exec(s.html())[1];
     assert.match(rail, /mtv-tile focus[^]*?>Settings<[^]*?mtv-tile"[^]*?>Playlists</, 'Settings focused, Playlists under it');
     assert.match(s.html(), /OK: open  •  ▲ ▼: move  •  ▶: categories  •  Back: exit/);
     press('down');

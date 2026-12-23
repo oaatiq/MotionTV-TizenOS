@@ -62,6 +62,34 @@ export function quiet(maxWaitMs?: number): Promise<void> {
   return new Promise<void>(function (resolve) { whenQuiet(resolve, maxWaitMs); });
 }
 
+/** Long work gives way to the screen and the remote this often. */
+var SLICE_MS = 15;
+
+/**
+ * Runs [step] until it returns false, giving way to the screen every SLICE_MS, and to a channel that is
+ * starting: its slices wait until it plays.
+ */
+export function sliced(step: () => boolean): Promise<void> {
+  return new Promise<void>(function (resolve, reject) {
+    function run(): void {
+      var start = now();
+      try {
+        while (step()) {
+          if (now() - start >= SLICE_MS) {
+            setTimeout(function () { whenQuiet(run); }, 0);
+            return;
+          }
+        }
+      } catch (e) {
+        reject(e);
+        return;
+      }
+      resolve();
+    }
+    whenQuiet(run);
+  });
+}
+
 /** Forgets every check: tests only. */
 export function resetForTests(): void {
   checks = [];

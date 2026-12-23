@@ -12,6 +12,7 @@
 import { setSecretGroup } from '../core/redact';
 import { loginFromLink, linkOf, XtreamLogin } from '../core/xtream';
 import { parseHttpUrl } from '../core/url';
+import { GridOrder, GRID_ORDERS } from '../core/library';
 import { settings, xtreamLogin, accountInLink } from './settings';
 
 /** The name a playlist gets when it is given none and its link names no server. */
@@ -64,6 +65,9 @@ interface Store {
   tidyNames: boolean;
   /** Settings › Playlists: the viewer may put another saved playlist on from the channel list. */
   viewerSwitching: boolean;
+  /** Movies and Series: the languages left out ("FR"), and the order of a category's posters. */
+  hiddenLanguages: string[];
+  gridOrder: GridOrder;
   /**
    * The last channel as the single-provider app kept it ("name#group"), until the first load of the
    * migrated playlist finds its channel (see takeLegacyLastChannel).
@@ -81,6 +85,7 @@ function empty(): Store {
   return {
     playlists: [], activePlaylistId: null, favoritesOnly: false, refreshIntervalHours: DEFAULT_REFRESH_HOURS, adminPin: '',
     openOnChosenChannel: false, textSizePercent: 100, programmeInList: true, tidyNames: true, viewerSwitching: false,
+    hiddenLanguages: [], gridOrder: 'PROVIDER',
     legacyLastChannelKey: null
   };
 }
@@ -125,6 +130,10 @@ function read(): Store {
     s.programmeInList = stored.programmeInList !== false;
     s.tidyNames = stored.tidyNames !== false;
     s.viewerSwitching = stored.viewerSwitching === true;
+    if (Object.prototype.toString.call(stored.hiddenLanguages) === '[object Array]') {
+      s.hiddenLanguages = stored.hiddenLanguages.filter(function (l: any) { return typeof l === 'string'; });
+    }
+    s.gridOrder = GRID_ORDERS.indexOf(stored.gridOrder) >= 0 ? stored.gridOrder : 'PROVIDER';
     s.legacyLastChannelKey = typeof stored.legacyLastChannelKey === 'string' ? stored.legacyLastChannelKey : null;
     return s;
   } catch (e) {
@@ -301,6 +310,8 @@ export function textSizePercent(): number { return current.textSizePercent; }
 export function programmeInList(): boolean { return current.programmeInList; }
 export function tidyNames(): boolean { return current.tidyNames; }
 export function viewerSwitching(): boolean { return current.viewerSwitching; }
+export function hiddenLanguages(): string[] { return current.hiddenLanguages; }
+export function gridOrder(): GridOrder { return current.gridOrder; }
 
 /** Settings › Settings PIN: digits only, up to 8 (the field keeps no others), or "" to take it away. */
 export function setAdminPin(pin: string): void {
@@ -313,6 +324,8 @@ export function setTextSizePercent(value: number): void { if (TEXT_SIZES.indexOf
 export function setProgrammeInList(value: boolean): void { current.programmeInList = value; store(); }
 export function setTidyNames(value: boolean): void { current.tidyNames = value; store(); }
 export function setViewerSwitching(value: boolean): void { current.viewerSwitching = value; store(); }
+export function setHiddenLanguages(value: string[]): void { current.hiddenLanguages = value; store(); }
+export function setGridOrder(value: GridOrder): void { current.gridOrder = value; store(); }
 
 // ---- words and checks (ui/Accounts.kt, AppViewModel.defaultName / sameLink) ----
 

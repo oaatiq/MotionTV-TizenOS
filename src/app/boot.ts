@@ -17,9 +17,13 @@ import { flavour } from './flavour';
 import { timeZoneFacts } from '../platform/timeFormat';
 import * as netTime from './netTime';
 import * as quiet from './quiet';
+import * as connection from './connection';
 
 export interface App {
   playback: Playback;
+  /** The TV's player, for films: live TV's playback is stopped while one plays. */
+  player: AvPlayer;
+  screensaver: (on: boolean) => void;
   keys: KeyRegistration;
   exit: () => void;
   inventory: () => Inventory | null;
@@ -112,9 +116,13 @@ export function boot(): App {
         watch.suspend();
         playback.stop('app hidden');
       }
+      var hiding = screen.currentScreen();
+      if (hiding && hiding.appHidden) hiding.appHidden();
     } else {
       records.info('App visible again');
       if (watch && screen.currentScreen() === watch) watch.resume();
+      var showing = screen.currentScreen();
+      if (showing && showing.appVisible) showing.appVisible();
       netTime.appVisible();
     }
   });
@@ -130,8 +138,11 @@ export function boot(): App {
         records.info('Network: ' + name, { state: state, t: Math.round(now()) });
         // Only the gateway events say whether the internet is reachable: a cable pulled from a TV on
         // Wi-Fi changes nothing.
-        if (name === 'GATEWAY_DISCONNECTED') playback.networkChanged(false);
-        else if (name === 'GATEWAY_CONNECTED') {
+        if (name === 'GATEWAY_DISCONNECTED') {
+          playback.networkChanged(false);
+          connection.tell(false);
+        } else if (name === 'GATEWAY_CONNECTED') {
+          connection.tell(true);
           playback.networkChanged(true);
           if (watch) watch.networkBack();
           netTime.networkBack();
@@ -148,6 +159,7 @@ export function boot(): App {
     if (gateway && gateway.isConnectedToGateway && gateway.isConnectedToGateway() === false) {
       records.info('Network: no gateway at start', { t: Math.round(now()) });
       playback.networkChanged(false);
+      connection.tell(false);
     }
   } catch (e) {
     records.warn('Network state at start not read', { error: String(e) });
@@ -190,6 +202,8 @@ export function boot(): App {
 
   return {
     playback: playback,
+    player: player,
+    screensaver: screensaver,
     keys: keys,
     exit: exit,
     inventory: function () { return inventory; },

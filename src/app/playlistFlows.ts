@@ -337,12 +337,20 @@ export function setGuideUrl(id: string, url: string): void {
   changed();
 }
 
+var deletedListeners: ((p: SavedPlaylist) => void)[] = [];
+
+/** Hears of each playlist deleted, for what else is kept of it (films watched, its catalogue). */
+export function onDeleted(listener: (p: SavedPlaylist) => void): void {
+  deletedListeners.push(listener);
+}
+
 /** Deletes a saved playlist that is not in use; true when it is gone. */
 export function deletePlaylist(id: string): boolean {
   var playlist = playlistById(id);
   if (!playlist || !deleteSaved(id)) return false;
   records.info('Deleted “' + playlist.name + '”');
   state.lastRefreshMessage = 'Deleted “' + playlist.name + '”.';
+  for (var i = 0; i < deletedListeners.length; i++) deletedListeners[i](playlist);
   changed();
   return true;
 }

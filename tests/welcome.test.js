@@ -67,10 +67,10 @@ test('CHOOSE: three cards on a line, the sign-in first; the demo needs no provid
     var html = s.root.innerHTML;
     assert.match(html, /Welcome|What did your provider send you\?/);
     assert.match(html, /You will type it with the remote\./);
-    assert.match(html, /A user name and password[\s\S]*Brings live TV\.[\s\S]*server · user · pass/);
+    assert.match(html, /A user name and password[\s\S]*Brings live TV, films and series\.[\s\S]*server · user · pass/);
     assert.match(html, /A link[\s\S]*http:\/\/…\/list\.m3u/);
     assert.match(html, /No provider yet[\s\S]*Free test channels, to see how MotionTV works\./);
-    assert.doesNotMatch(html, /films|series/i, 'no films or series on Samsung (D-05)');
+    assert.match(html, /A link<\/div><div class="mtv-ws-card-text">Brings live TV\.</, 'a link brings live TV alone');
     press('right');
     assert.match(focused(s.root.innerHTML), /A link/);
     press('right');
