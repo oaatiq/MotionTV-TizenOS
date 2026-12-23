@@ -45,9 +45,9 @@ export var HEAL_ROUND_MS = 30000;
 export var NETWORK_LOSS_GRACE_MS = 3000;
 
 /**
- * A stall shorter than this shows nothing; longer, the waiting dots (FluxTV BUSY_GRACE_MS). A channel
- * change shows them at once on this TV: AVPlay clears the picture as it lets the last channel go (seen
- * on the test TV, docs/CHANNEL-START.md), where Android keeps the last picture on screen.
+ * A wait shorter than this shows nothing; longer, the waiting dots (FluxTV BUSY_GRACE_MS). Each wait has
+ * it counted once: a stall mid-play from when it began, by Playback.view(); a channel that is starting from
+ * when it was chosen, by WatchScreen.waitedLong().
  */
 export var BUSY_GRACE_MS = 1500;
 
