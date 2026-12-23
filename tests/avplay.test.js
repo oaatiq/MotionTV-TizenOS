@@ -107,6 +107,32 @@ test('a change to the loaded channel stops the first player and plays the second
   } finally { done(); }
 });
 
+test('a play time or an end said before this channel is played is the channel before\'s: it is dropped', function () {
+  var s = setup();
+  try {
+    s.player.tune(settings('http://x/one.m3u8'), s.sink);
+    s.a.prepared();
+    s.a.listener.oncurrentplaytime(5000);
+    var tune = s.player.tune(settings('http://x/two.m3u8'), s.sink);
+    // The same player, the new channel's listener in its place: what was on its way for the first one.
+    s.a.listener.oncurrentplaytime(5500);
+    s.a.listener.onstreamcompleted();
+    assert.deepEqual(names(s.signals, tune).filter(function (n) { return n === 'playtime' || n === 'stream-completed'; }), []);
+    s.a.prepared();
+    s.a.listener.oncurrentplaytime(0);
+    s.a.listener.onstreamcompleted();
+    assert.deepEqual(names(s.signals, tune).slice(-2), ['playtime', 'stream-completed'], 'once it plays, both are its own');
+    // The same on the player a channel was loaded in advance on, taken before it is ready.
+    s.player.preload(settings('http://x/three.m3u8'));
+    tune = s.player.tune(settings('http://x/three.m3u8'), s.sink);
+    s.b.listener.oncurrentplaytime(9000);
+    assert.equal(names(s.signals, tune).indexOf('playtime'), -1);
+    s.b.prepared();
+    s.b.listener.oncurrentplaytime(0);
+    assert.equal(names(s.signals, tune).pop(), 'playtime');
+  } finally { done(); }
+});
+
 test('a channel still preparing when chosen plays as soon as it is ready; the old one stops at once', function () {
   var s = setup();
   try {

@@ -33,6 +33,29 @@ Not verified on the TV:
 
 Xtream's `JSON.parse` of the full channel list still runs in one go; removing that needs a Web Worker.
 
+## Update: three ways a channel stayed lost (2026-12-23)
+
+Found by an audit of `d5fd7b9` (version 1.2.0) and fixed with unit tests that fail without the fix. None
+has been seen or checked on a TV: they were reproduced against stand-ins for AVPlay.
+
+- **Preloading could keep cutting the channel on**, on a provider that allows one stream and ends the
+  older one. The rules, and what is left, are in CHANNEL-START.md ("Losing a channel to the preload").
+- **A long stall that refilled was often taken for a hung player.** The watchdog counted from the last
+  time the play time moved, before the stall. After 7 s or more of buffering, the channel was started
+  again if the play time had not moved by the next second. It now has its 8 s from the end of the stall;
+  one that goes in and out of buffering without ever moving is given up after about 45 s.
+- **AVPlay's first report was taken for a picture.**
+  - A play time that never moved left a black screen with no dots and no try, recorded as a pass. The
+    channel is now started again after 8 s, once. Should it stay put again it is left as it is, since a
+    stream can report it so with its picture fine, and it is recorded as INCONCLUSIVE.
+  - Buffering not over by the first report was not watched. It is now, as a stall is: the dots stay, and
+    8 s with no refill start the channel again.
+  - A play time still on its way from the channel before could be taken for the new one's, and ended the
+    15 s watch on its start. What AVPlay says of playing before `play()` is now dropped.
+
+**To check on the TV:** channels whose tune records have `firstPlaytimeMs` and no `playtimeAdvancedMs`.
+Each gets one restart it may not need, if its picture was fine.
+
 ## Update: quicker first zaps, and the visible picture measured (2026-12-15)
 
 After an assessment of the switch times against the code, three changes, none yet measured on the TV

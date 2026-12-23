@@ -208,6 +208,58 @@ test('a stall whose buffer keeps filling is waited out, up to 30 s', function ()
   } finally { done(); }
 });
 
+test('a long stall that refills is not taken for a hung player as it ends, wherever the second falls', function () {
+  [7000, 8500, 12000, 20000].forEach(function (ms) {
+    for (var into = 0; into < 1000; into += 100) {
+      var s = setup();
+      try {
+        s.playback.play(CHANNEL, 1000, 'switch', null);
+        plays(s.player, 5000);
+        advance(into);
+        say(s.player, 'buffering-start');
+        for (var at = 500; at <= ms; at += 500) {
+          advance(500);
+          say(s.player, 'buffering-progress', Math.round(99 * at / ms));
+        }
+        say(s.player, 'buffering-complete');
+        advance(900); // the play time takes a moment to move on
+        plays(s.player, 5000);
+        assert.equal(s.playback.view().status, 'playing', ms + ' ms, ' + into + ' ms into the second');
+        assert.equal(s.player.tunes.length, 1, 'never started again');
+      } finally { done(); }
+    }
+  });
+});
+
+test('a player that hangs as a stall ends is still found, 8 s later; so is one that buffers on and off and never moves', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    plays(s.player, 5000);
+    say(s.player, 'buffering-start');
+    advance(6000);
+    say(s.player, 'buffering-complete');
+    advance(7000);
+    assert.equal(s.playback.view().errorCode, null);
+    advance(1500);
+    assert.equal(s.playback.view().errorCode, 'FROZEN');
+  } finally { done(); }
+  s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null);
+    plays(s.player, 5000);
+    for (var ms = 0; ms < 120000 && s.player.tunes.length === 1; ms += 5000) {
+      say(s.player, 'buffering-start');
+      advance(3000);
+      say(s.player, 'buffering-complete');
+      advance(2000);
+    }
+    assert.equal(s.player.tunes.length, 2, 'started again');
+    assert.equal(records.allResults().filter(function (r) { return r.kind === 'playback-error'; }).pop().code, 'FROZEN');
+    assert.ok(ms <= 50000, 'given up after ' + ms + ' ms');
+  } finally { done(); }
+});
+
 test('a stall that ends counts towards "Slow connection", said after three in two minutes', function () {
   var s = setup();
   try {
@@ -234,6 +286,111 @@ test('a play time that stops moving for 8 s without buffering is a hung player',
     assert.equal(s.playback.view().errorCode, null);
     advance(1500);
     assert.equal(s.playback.view().errorCode, 'FROZEN');
+  } finally { done(); }
+});
+
+function tuneRecords() {
+  return records.allResults().filter(function (r) { return r.kind === 'tune'; });
+}
+
+test('a play time that never moves from the first report: the channel is started again once, then left as it is', function () {
+  var s = setup();
+  try {
+    var still = Object.assign({}, CHANNEL, { key: 'still' });
+    var before = tuneRecords().length;
+    s.playback.play(still, 1000, 'switch', null);
+    say(s.player, 'playtime', 0);
+    advance(7000);
+    say(s.player, 'playtime', 0);
+    assert.equal(tuneRecords().length, before, 'not said to play: nothing shows that it does');
+    advance(1500);
+    assert.equal(s.playback.view().errorCode, 'FROZEN');
+    var first = tuneRecords().pop();
+    assert.deepEqual([first.outcome, first.result, first.playbackSucceeded], ['failed', 'FAIL', false]);
+    advance(1000);
+    assert.equal(s.player.tunes.length, 2, 'started again');
+
+    // The same again: a stream that reports it so, perhaps, its picture fine. It is not restarted for ever.
+    say(s.player, 'playtime', 0);
+    advance(5 * 60000);
+    assert.equal(s.player.tunes.length, 2);
+    assert.equal(s.playback.view().status, 'playing');
+    var second = tuneRecords().pop();
+    assert.deepEqual([second.outcome, second.result, second.playbackSucceeded], ['played', 'INCONCLUSIVE', null], 'neither a success nor a failure');
+
+    // Chosen again, it is left alone; once it has been seen to move, one that stays put is a fault again.
+    s.playback.play(still, clock.t, 'list', null);
+    say(s.player, 'playtime', 0);
+    advance(20000);
+    assert.equal(s.player.tunes.length, 3);
+    plays(s.player, 2000);
+    assert.equal(tuneRecords().pop().result, 'INCONCLUSIVE', 'as it was recorded');
+    s.playback.play(still, clock.t, 'list', null);
+    say(s.player, 'playtime', 0);
+    advance(10000);
+    assert.equal(s.player.tunes.length, 5, 'started again');
+  } finally { done(); }
+});
+
+test('a play time that never moves as the next channel loads: tried again alone, and it takes two to stop loading in advance', function () {
+  var s = setup();
+  try {
+    s.playback.play(Object.assign({}, CHANNEL, { key: 'still-1' }), 1000, 'switch', null, NEXT);
+    say(s.player, 'playtime', 0);
+    advance(10000);
+    assert.equal(s.player.tunes.length, 2);
+    plays(s.player, 3000);
+    assert.equal(s.player.preloads.length, 1, 'the next channel is not loaded again with it');
+    assert.equal(s.playback.preloadPaused(), null, 'the stream may be at fault as well as the second player');
+    s.playback.play(Object.assign({}, CHANNEL, { key: 'still-2' }), clock.t, 'switch', null, NEXT);
+    say(s.player, 'playtime', 0);
+    advance(10000);
+    assert.match(s.playback.preloadPaused(), /was lost 2 times/);
+  } finally { done(); }
+});
+
+test('a test tune whose play time never moves has failed, each time', function () {
+  var s = setup();
+  try {
+    for (var i = 0; i < 2; i++) {
+      s.playback.play(CHANNEL, clock.t, 'reference', 'P0-03');
+      say(s.player, 'playtime', 0);
+      advance(9000);
+      assert.equal(s.playback.view().errorCode, 'FROZEN');
+      assert.equal(tuneRecords().pop().result, 'FAIL');
+    }
+  } finally { done(); }
+});
+
+test('a start still buffering at its first report goes on: the dots stay, the next channel waits, and 8 s with no refill start it again', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    say(s.player, 'buffering-start');
+    advance(2000);
+    assert.equal(s.playback.view().busy, true);
+    say(s.player, 'playtime', 0);
+    assert.equal(s.playback.view().status, 'stalled');
+    assert.equal(s.playback.view().busy, true, 'no picture yet: the dots do not go and come back');
+    advance(5000);
+    assert.deepEqual(s.player.preloads, [], 'the channel on needs the connection');
+    advance(3500);
+    assert.equal(s.playback.view().errorCode, 'STALL_TIMEOUT');
+    advance(1000);
+    assert.equal(s.player.tunes.length, 2);
+
+    // This time the buffer fills: it plays, the next one is loaded, and no stall is counted.
+    say(s.player, 'buffering-start');
+    say(s.player, 'playtime', 0);
+    advance(3000);
+    say(s.player, 'buffering-complete');
+    assert.equal(s.playback.view().status, 'playing');
+    assert.equal(s.playback.view().busy, false);
+    plays(s.player, 2000);
+    assert.equal(s.player.preloads.length, 1);
+    s.playback.play(NEXT, clock.t, 'list', null);
+    var watched = records.allResults().filter(function (r) { return r.kind === 'watched'; }).pop();
+    assert.deepEqual([watched.rebuffers, watched.rebufferMs, watched.stallsWhileLoadingNext], [0, 0, 0], 'a slow start is no stall');
   } finally { done(); }
 });
 
@@ -359,6 +516,7 @@ test('while zapping, the next channel is loaded in advance at the first playback
     s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
     say(s.player, 'buffering-start');
     advance(2000);
+    say(s.player, 'buffering-complete');
     assert.deepEqual(s.player.preloads, [], 'not before the first report');
     say(s.player, 'playtime', 0);
     assert.deepEqual(s.player.preloads, [], "not from inside AVPlay's own callback");
@@ -457,6 +615,31 @@ test('a stall long after the next channel started loading is not put down to it'
     assert.equal(watched.nextLoaded, true);
     assert.equal(watched.rebuffers, 1);
     assert.equal(watched.stallsWhileLoadingNext, 0);
+  } finally { done(); }
+});
+
+test('a channel lost long after the next one loaded, or with no network, is not put down to it', function () {
+  var s = setup();
+  try {
+    s.playback.play(CHANNEL, 1000, 'switch', null, NEXT);
+    plays(s.player, 60000);
+    say(s.player, 'stream-completed');
+    advance(1000);
+    plays(s.player, 3000);
+    assert.equal(s.player.preloads.length, 2, 'loaded again, for the next zap to be quick');
+  } finally { done(); }
+  s = setup();
+  try {
+    for (var i = 0; i < 2; i++) {
+      s.playback.play(CHANNEL, clock.t, 'switch', null, NEXT);
+      plays(s.player, 3000);
+      s.playback.networkChanged(false);
+      say(s.player, 'error', { stage: 'playback', code: 'PLAYER_ERROR_CONNECTION_FAILED', detail: 'x' });
+      advance(5000);
+      s.playback.networkChanged(true);
+      plays(s.player, 3000);
+    }
+    assert.equal(s.playback.preloadPaused(), null);
   } finally { done(); }
 });
 

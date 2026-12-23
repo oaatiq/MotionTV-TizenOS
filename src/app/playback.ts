@@ -10,6 +10,8 @@
 //     it is tried again the screen says so, with the reason's icon, in FluxTV's words;
 //   - a start with no picture after 15 s is started again; buffering after the picture came gets 8 s,
 //     and more while the buffer fills (up to 30 s); a play time that stops moving for 8 s is a hung player;
+//   - AVPlay's first playback report is not a picture: buffering not over by then is watched as a stall is,
+//     and a play time that never moves from there gets the channel started again, once;
 //   - a live stream that ends after 10 s of play is connected again at once;
 //   - once the tries are used up the problem is shown, and the channel is tried again every 30 s;
 //   - a channel lost while the TV has no network waits for it, and plays again as soon as it is back;
@@ -18,8 +20,9 @@
 // While the viewer zaps with CH+ or CH−, the next channel in the same direction is loaded in advance on
 // AVPlay's second player as soon as the channel on reports playback (platform/avplay.ts), where the
 // provider allows a second connection; that channel then shows in about 1 s instead of about 3. Should
-// the channel on stall while the next one loads, the next one is let go; after two such stalls, or one
-// freeze, nothing more is loaded in advance until the app starts again: the channel on comes first.
+// the channel on stall while the next one loads, or be lost soon after, the next one is let go, and not
+// loaded again with this channel's tries; after two such stalls or losses, or one freeze, nothing more is
+// loaded in advance until the app starts again: the channel on comes first.
 // A test tune (Phase 0's AVPlay check) is never retried, and waits for AVPlay's own verdict.
 //
 // Every tune makes one record in the test plan's format: whether it played, how long from the person's
@@ -39,7 +42,7 @@
 // until a filmed calibration (TEST-PROTOCOL.md) these are "time to first playback report", not
 // "time to first picture".
 
-import { AvPlayer, PlayerSignal, StreamEntry, codecName, audioTracks, audioNow } from '../platform/avplay';
+import { AvPlayer, PlayerSignal, StreamEntry, PRELOAD_MAX_AGE_MS, codecName, audioTracks, audioNow } from '../platform/avplay';
 import { now, wallTime, wallMsAt, sinceNavigationStart } from '../platform/clock';
 import { streamRequestFor } from '../core/streamRequest';
 import { safeTarget } from '../core/redact';
@@ -54,7 +57,6 @@ import { Channel } from './sources';
 import { settings } from './settings';
 import * as records from './records';
 
-var CONFIRM_WITHIN_MS = 3000;
 var TICK_MS = 1000;
 /**
  * While a channel starts, a timer this often measures how late the page's thread runs it
@@ -78,7 +80,15 @@ function noteLate(tune: Tune, at: number): void {
  * take seconds. A judgment, not a measurement: no stall has yet been seen during a preload.
  */
 export var PRELOAD_BURST_MS = 10000;
-/** Stalls put down to the preload before nothing more is loaded in advance; a freeze needs only one. */
+/**
+ * A channel lost (it ended, failed, or stalled for good) is put down to the preload when its trouble began
+ * this soon after the next one started loading: a provider that allows one stream may end the one on for
+ * the second. It shows late: the next one is held 15 s at most, and AVPlay first plays out what it has
+ * buffered (19 s were seen on the test TV). Without this, each try loaded the next channel again, and the
+ * channel on was cut again, for as long as the viewer watched. The 30 s allowed are a judgment.
+ */
+export var PRELOAD_LOSS_MS = PRELOAD_MAX_AGE_MS + 30000;
+/** Stalls and losses put down to the preload before nothing more is loaded in advance; a freeze needs only one. */
 export var PRELOAD_STALLS_TO_PAUSE = 2;
 
 /** The audio playing is read again this long after the first playback report, then every AUDIO_CHECK_EVERY_MS. */
@@ -186,6 +196,8 @@ interface Launch {
 
 interface Stall {
   since: number;
+  /** The start's own buffering, not over at the first playback report: watched as a stall, not counted as one. */
+  start: boolean;
   /** The current window of STALL_TIMEOUT_MS, and AVPlay's buffering percentage when it opened. */
   windowStart: number;
   percentAtWindowStart: number;
@@ -202,11 +214,15 @@ interface Tune {
   attempt: number;
   signals: string[];
   firstPlaytimeAt: number | null;
-  firstPlaytime: number | null;
   /** The latest play time AVPlay reported, and when it last moved on: the watchdog's evidence. */
   lastPlaytime: number | null;
   lastProgressAt: number | null;
+  /** When the play time first moved on: until then, nothing shows that the channel plays. */
   advancedAt: number | null;
+  /** AVPlay said buffering-start, and not yet buffering-complete. */
+  buffersNow: boolean;
+  /** When the last stall ended: the play time has its while to move on from there (core/recovery, watchVerdict). */
+  resumedAt: number | null;
   /** Since when it has played without a stall (null while stalled). */
   steadySince: number | null;
   /** The channel to load in advance once this one plays (the next one while zapping), and whether it was asked. */
@@ -215,7 +231,7 @@ interface Tune {
   /** When the next channel started loading, if it did; and the stalls of this one that began meanwhile. */
   preloadStartedAt: number | null;
   stallsWhileLoadingNext: number;
-  /** The next channel was let go because this one stalled or froze while it loaded. */
+  /** The next channel was let go because this one stalled, froze or was lost while it loaded, or soon after. */
   preloadLetGo: boolean;
   /** Why the next channel was not loaded when it was asked for, if it was not. */
   nextSkipped: string | null;
@@ -326,9 +342,18 @@ export class Playback {
   private waitingForNetwork = false;
   private waiters: ((r: Tune | null) => void)[] = [];
   private screensaver: (on: boolean) => void;
-  /** Stalls of the channel on put down to a preload, in this run of the app; and why preloading stopped, if it did. */
+  /**
+   * Stalls and losses of the channel on put down to a preload, in this run of the app, and whether any was
+   * a loss; and why preloading stopped, if it did.
+   */
   private preloadStalls = 0;
+  private preloadLost = false;
   private preloadStopped: string | null = null;
+  /**
+   * Channels started again because their play time never moved from the first report (tick), by key: once
+   * each in this run of the app, until it is seen to move.
+   */
+  private stillRestarted: { [key: string]: boolean } = {};
   /** No channel chosen yet in this run of the app: the next is the launch's. */
   private firstOfRun = true;
   private launch: Launch | null = null;
@@ -347,7 +372,8 @@ export class Playback {
   view(): PlaybackView {
     var t = now();
     var tune = this.tune;
-    var longStall = this.status === 'stalled' && !!tune && !!tune.stall && t - tune.stall.since >= BUSY_GRACE_MS;
+    // A start still buffering at its first report is waited for as before it: its dots do not go and come back.
+    var longStall = this.status === 'stalled' && !!tune && !!tune.stall && (tune.stall.start || t - tune.stall.since >= BUSY_GRACE_MS);
     var busy = this.status === 'connecting' || longStall;
     var p = this.problem;
     var text = p ? PROBLEMS[p] : null;
@@ -388,6 +414,7 @@ export class Playback {
     if (this.preloadStopped) records.info('Next channel in advance: allowed again from Setup');
     this.preloadStopped = null;
     this.preloadStalls = 0;
+    this.preloadLost = false;
   }
 
   /** The next tune is the first after entering Watch: its time is a start-up time. */
@@ -425,8 +452,8 @@ export class Playback {
     var buffer = bufferPlan(s.startBufferSeconds);
     var tune: Tune = {
       id: 0, channel: channel, reason: reason, testId: testId, selectedAt: selectedAt, tuneAt: now(),
-      attempt: this.attempts[channel.key], signals: [], firstPlaytimeAt: null, firstPlaytime: null,
-      lastPlaytime: null, lastProgressAt: null, advancedAt: null, steadySince: null, stall: null,
+      attempt: this.attempts[channel.key], signals: [], firstPlaytimeAt: null,
+      lastPlaytime: null, lastProgressAt: null, advancedAt: null, buffersNow: false, resumedAt: null, steadySince: null, stall: null,
       next: next || null, preloadAsked: false, preloadStartedAt: null, stallsWhileLoadingNext: 0, preloadLetGo: false, nextSkipped: null,
       // AVPlay says, as the channel is handed to it, when a preload was ready, loading or missed.
       inAdvance: { state: 'none', why: this.nothingLoaded(before, channel), heldMs: null },
@@ -613,13 +640,15 @@ export class Playback {
         break;
       case 'buffering-start':
         tune.buffering++;
+        tune.buffersNow = true;
         // Before the picture, buffering is the start itself; after it, a stall.
-        if (tune.firstPlaytimeAt !== null && !tune.stall) this.stallBegan(tune, s.at);
+        if (tune.firstPlaytimeAt !== null && !tune.stall) this.stallBegan(tune, s.at, false);
         break;
       case 'buffering-progress':
         if (tune.stall && typeof s.data === 'number') tune.stall.percent = s.data;
         break;
       case 'buffering-complete':
+        tune.buffersNow = false;
         if (tune.stall) this.stallEnded(tune, s.at);
         break;
       case 'playtime':
@@ -639,13 +668,14 @@ export class Playback {
     }
   }
 
-  private stallBegan(tune: Tune, at: number): void {
-    tune.rebuffers++;
-    tune.stall = { since: at, windowStart: at, percentAtWindowStart: 0, percent: 0 };
+  /** AVPlay buffers since [at]; [start]: it did before the first report too, and the start goes on (Stall.start). */
+  private stallBegan(tune: Tune, at: number, start: boolean): void {
+    if (!start) tune.rebuffers++;
+    tune.stall = { since: at, start: start, windowStart: at, percentAtWindowStart: 0, percent: 0 };
     tune.steadySince = null;
     this.status = 'stalled';
-    records.warn('Rebuffering on ' + tune.channel.name);
-    if (this.loadingNext(tune, at)) {
+    if (!start) records.warn('Rebuffering on ' + tune.channel.name);
+    if (this.loadingNext(tune, at, PRELOAD_BURST_MS)) {
       tune.stallsWhileLoadingNext++;
       this.preloadHurt(tune, 'stall');
     }
@@ -659,15 +689,20 @@ export class Playback {
     var stall = tune.stall;
     if (!stall) return;
     tune.stall = null;
-    tune.rebufferMs += at - stall.since;
     tune.steadySince = at;
-    this.slow.stalled(stall.since, at - stall.since);
+    tune.resumedAt = at;
+    if (!stall.start) {
+      tune.rebufferMs += at - stall.since;
+      this.slow.stalled(stall.since, at - stall.since);
+    }
     clearTimeout(this.busyTimer);
     if (this.status === 'stalled') this.status = 'playing';
     this.onChange();
+    if (stall.start) this.preloadSoon(tune);
   }
 
   private playtime(tune: Tune, s: PlayerSignal): void {
+    var movedOn = tune.lastPlaytime !== null && s.data > tune.lastPlaytime;
     if (tune.lastPlaytime === null || s.data !== tune.lastPlaytime) {
       tune.lastProgressAt = s.at;
       // Playing on is the end of a stall, even should AVPlay never say buffering-complete.
@@ -676,7 +711,6 @@ export class Playback {
     tune.lastPlaytime = s.data;
     if (tune.firstPlaytimeAt === null) {
       tune.firstPlaytimeAt = s.at;
-      tune.firstPlaytime = s.data;
       this.endLateness(tune, s.at);
       tune.steadySince = s.at;
       this.status = 'playing';
@@ -690,27 +724,34 @@ export class Playback {
       this.lostPicture = false;
       this.screensaver(false);
       if (this.launch && this.launch.key === tune.channel.key) this.endLaunch(s.at, null);
+      if (tune.buffersNow) this.stallBegan(tune, s.at, true);
       this.onChange();
-      // The next channel starts loading now, on the next turn: not from inside AVPlay's own callback.
-      if (tune.next) {
-        var self = this;
-        setTimeout(function () { self.preloadNext(tune); }, 0);
-      }
+      this.preloadSoon(tune);
       return;
     }
-    if (tune.advancedAt === null && tune.firstPlaytime !== null && s.data > tune.firstPlaytime) {
+    if (tune.advancedAt === null && movedOn) {
       tune.advancedAt = s.at;
+      this.stillRestarted[tune.channel.key] = false;
       if (!tune.recorded) this.record(tune, 'played', 'PASS', null);
     }
+  }
+
+  /** The next channel, if there is one, starts loading on the next turn: not from inside AVPlay's own callback. */
+  private preloadSoon(tune: Tune): void {
+    if (!tune.next) return;
+    var self = this;
+    setTimeout(function () { self.preloadNext(tune); }, 0);
   }
 
   /**
    * Once the channel on has reported playback, the next one in the zap's direction is loaded in advance,
    * once per change. Earlier versions waited for the play time to move, about 0.5 s later, or a second.
+   * Not while the channel on still buffers its start: it needs the connection, and the next one waits.
    */
   private preloadNext(tune: Tune): void {
     var next = tune.next;
     if (!next || tune.preloadAsked || this.tune !== tune || tune.errorCode !== null) return;
+    if (tune.stall && tune.stall.start) return; // asked again once that is over (stallEnded)
     tune.preloadAsked = true;
     if (this.preloadStopped) {
       tune.nextSkipped = 'paused: ' + this.preloadStopped;
@@ -740,15 +781,16 @@ export class Playback {
     if (before.next.key !== channel.key) return 'another channel was to load';
     if (!before.preloadAsked) return before.errorCode !== null ? 'the channel before failed' : 'the channel before had not played yet';
     if (before.nextSkipped) return before.nextSkipped;
-    if (before.preloadLetGo) return 'let go: the channel before stalled while it loaded';
+    if (before.preloadLetGo) return 'let go: the channel before stalled, froze or was lost while it loaded';
     var why = this.player.letGoReason();
     return why ? 'let go: ' + why : 'let go';
   }
 
   /**
    * The channel to load in advance once a try of [tune]'s own channel plays: the one it had, so that the
-   * next zap after a recovery is not cold. Not when loading it made this channel stall or freeze. The
-   * rules are checked again before it is loaded: the setting, the provider, a pause, the memory free.
+   * next zap after a recovery is not cold. Not when loading it made this channel stall or freeze, or may
+   * have cost it its stream: that would happen again at each try. The rules are checked again before it is
+   * loaded: the setting, the provider, a pause, the memory free.
    */
   private nextAfterTry(tune: Tune): Channel | null {
     return tune.preloadLetGo ? null : tune.next;
@@ -821,27 +863,31 @@ export class Playback {
     });
   }
 
-  /** Whether [tune]'s next channel was loading at [at]: started, within PRELOAD_BURST_MS, and not let go. */
-  private loadingNext(tune: Tune, at: number): boolean {
-    return tune.preloadStartedAt !== null && !tune.preloadLetGo && at >= tune.preloadStartedAt && at - tune.preloadStartedAt <= PRELOAD_BURST_MS;
+  /** Whether [tune]'s next channel started loading at most [within] ms before [at], and was not let go for this one since. */
+  private loadingNext(tune: Tune, at: number, within: number): boolean {
+    return tune.preloadStartedAt !== null && !tune.preloadLetGo && at >= tune.preloadStartedAt && at - tune.preloadStartedAt <= within;
   }
 
   /**
-   * The channel on stalled, or froze, while the next one loaded: the next one is let go at once, so that
-   * the channel on has the connection to itself. Two such stalls in this run of the app, or one freeze,
-   * and nothing more is loaded in advance until it starts again or the setting is changed in Setup.
+   * The channel on stalled or froze while the next one loaded, or was lost then or soon after: the next one
+   * is let go at once, so that the channel on has the connection to itself. Two such stalls or losses in
+   * this run of the app, or one freeze, and nothing more is loaded in advance until it starts again or the
+   * setting is changed in Setup.
    */
-  private preloadHurt(tune: Tune, how: 'stall' | 'freeze'): void {
+  private preloadHurt(tune: Tune, how: 'stall' | 'freeze' | 'loss'): void {
+    var what = how === 'stall' ? 'stalled' : how === 'freeze' ? 'froze' : 'was lost';
     tune.preloadLetGo = true;
-    this.player.cancelPreload(how === 'stall' ? 'the channel on stalled while it loaded' : 'the channel on froze while it loaded');
-    if (how === 'stall') this.preloadStalls++;
-    records.warn('The channel on ' + (how === 'stall' ? 'stalled' : 'froze') + ' while the next one loaded', {
+    // A lost channel's players are both let go on the next turn (release): not from inside AVPlay's own callback.
+    if (how !== 'loss') this.player.cancelPreload('the channel on ' + what + ' while it loaded');
+    if (how !== 'freeze') this.preloadStalls++;
+    if (how === 'loss') this.preloadLost = true;
+    records.warn('The channel on ' + what + ' while the next one loaded', {
       channel: tune.channel.name, stalls: this.preloadStalls, sinceLoadMs: tune.preloadStartedAt !== null ? Math.round(now() - tune.preloadStartedAt) : null
     });
     if (this.preloadStopped) return;
     if (how === 'freeze' || this.preloadStalls >= PRELOAD_STALLS_TO_PAUSE) {
       this.preloadStopped = how === 'freeze' ? 'the channel on froze while the next one loaded'
-        : 'the channel on stalled ' + this.preloadStalls + ' times while the next one loaded';
+        : 'the channel on ' + (this.preloadLost ? 'stalled or was lost ' : 'stalled ') + this.preloadStalls + ' times while the next one loaded';
       records.warn('Next channel no longer loaded in advance until the app starts again: ' + this.preloadStopped);
     }
   }
@@ -939,7 +985,6 @@ export class Playback {
       }
       return;
     }
-    if (!tune.recorded && t - tune.firstPlaytimeAt >= CONFIRM_WITHIN_MS) this.record(tune, 'played', 'PASS', null);
     if (tune.audioCheckedAt === null ? t - tune.firstPlaytimeAt >= AUDIO_FIRST_CHECK_MS : t - tune.audioCheckedAt >= AUDIO_CHECK_EVERY_MS) {
       this.checkAudio(tune, 'timer');
     }
@@ -947,10 +992,19 @@ export class Playback {
       records.info('Steady again after ' + this.policy.attempt + ' tries: ' + tune.channel.name);
       this.policy.reset();
     }
-    var verdict = watchVerdict(tune.lastProgressAt !== null ? tune.lastProgressAt : tune.firstPlaytimeAt, tune.stall, t);
-    // A stream whose play time has never moved, picture or not, cannot be judged frozen by it: only its
-    // stalls are watched. (Some live streams report a play time that stays put.)
-    if (verdict === 'frozen' && tune.advancedAt === null) verdict = 'ok';
+    var verdict = watchVerdict(tune.lastProgressAt !== null ? tune.lastProgressAt : tune.firstPlaytimeAt, tune.stall, t, tune.resumedAt);
+    // A play time that never moved from the first report: a picture that never came, or a stream that
+    // reports it so with its picture fine. Nothing here tells which, so the channel is started again once.
+    // Should it stay put again, it is left as it is, and recorded as neither played nor failed. (A test
+    // tune is there to say whether it plays: that one failed.)
+    if (verdict === 'frozen' && tune.advancedAt === null && !tune.testId) {
+      if (this.stillRestarted[tune.channel.key]) {
+        verdict = 'ok';
+        if (!tune.recorded) this.record(tune, 'played', 'INCONCLUSIVE', null);
+      } else {
+        this.stillRestarted[tune.channel.key] = true;
+      }
+    }
     var stall = tune.stall;
     if (verdict === 'stall-extend' && stall) {
       records.info('Still buffering, and filling: waiting on', { channel: tune.channel.name, ms: Math.round(t - stall.since), percent: stall.percent });
@@ -963,9 +1017,10 @@ export class Playback {
       // A play time that stopped as the next channel began to load: the second player took the first's
       // picture, as it did on the test TV without PREBUFFER_MODE.
       // AVPlay reports the play time about twice a second, so the last report can come just before.
+      // One that never moved may be the stream's own doing: a loss (fail), of which it takes two.
       var stoppedAt = tune.lastProgressAt || t;
       var loadAt = tune.preloadStartedAt;
-      if (loadAt !== null && !tune.preloadLetGo && stoppedAt >= loadAt - TICK_MS && stoppedAt - loadAt <= PRELOAD_BURST_MS) this.preloadHurt(tune, 'freeze');
+      if (loadAt !== null && !tune.preloadLetGo && tune.advancedAt !== null && stoppedAt >= loadAt - TICK_MS && stoppedAt - loadAt <= PRELOAD_BURST_MS) this.preloadHurt(tune, 'freeze');
       this.fail(tune, 'FROZEN', 'play time stuck at ' + tune.lastPlaytime + ' ms for ' + Math.round(t - stoppedAt) + ' ms');
       return;
     }
@@ -979,8 +1034,10 @@ export class Playback {
     tune.errorCode = code;
     tune.errorDetail = detail;
     clearTimeout(this.busyTimer);
+    // Its trouble began now, or with the stall it did not come out of.
+    var began = tune.stall ? tune.stall.since : t;
     if (tune.stall) {
-      tune.rebufferMs += t - tune.stall.since;
+      if (!tune.stall.start) tune.rebufferMs += t - tune.stall.since;
       tune.stall = null;
     }
     var hadPicture = tune.firstPlaytimeAt !== null;
@@ -995,6 +1052,8 @@ export class Playback {
       if (!tune.recorded) this.record(tune, 'failed', 'FAIL', code);
       else records.addRaw({ kind: 'playback-error', at: wallTime(), channel: tune.channel.name, code: code, detail: detail, afterMs: Math.round(t - tune.tuneAt) });
     }
+    // With no network, every channel is lost: that says nothing of the preload.
+    if (hadPicture && this.online && this.loadingNext(tune, began, PRELOAD_LOSS_MS)) this.preloadHurt(tune, 'loss');
     if (hadPicture || !this.online || !asksProvider(code)) {
       this.release(tune);
       this.decide(tune, code, null, t);
@@ -1138,7 +1197,7 @@ export class Playback {
       records.addRaw({
         kind: 'watched', at: wallTime(), tvModel: records.deviceSummary().tvModel, channel: tune.channel.name, reason: tune.reason,
         watchedMs: Math.round(t - tune.firstPlaytimeAt), startBufferS: tune.buffer ? tune.buffer.play : null,
-        rebuffers: tune.rebuffers, rebufferMs: Math.round(tune.rebufferMs + (tune.stall ? t - tune.stall.since : 0)),
+        rebuffers: tune.rebuffers, rebufferMs: Math.round(tune.rebufferMs + (tune.stall && !tune.stall.start ? t - tune.stall.since : 0)),
         // Whether the next channel was loaded in advance meanwhile, and the stalls that began while it loaded.
         nextLoaded: tune.preloadStartedAt !== null, stallsWhileLoadingNext: tune.stallsWhileLoadingNext,
         // The audio: as it started, as it ended, every audio track the stream had, and each change seen.
@@ -1177,7 +1236,8 @@ export class Playback {
       startupMs: first && !automatic(tune.reason) ? fromSelection : null,
       channelSwitchMs: first || automatic(tune.reason) ? null : fromSelection,
       firstReportFromTuneMs: picture !== null ? Math.round(picture - tune.tuneAt) : null,
-      playbackSucceeded: outcome === 'played' ? true : outcome === 'failed' ? false : null,
+      // Reported as playing, its play time never moving, says neither (tick).
+      playbackSucceeded: outcome === 'played' && result === 'PASS' ? true : outcome === 'failed' ? false : null,
       errorCode: errorCode,
       result: result,
       outcome: outcome,

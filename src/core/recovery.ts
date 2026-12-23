@@ -316,12 +316,17 @@ export type Watch = 'ok' | 'frozen' | 'stall-timeout' | 'stall-extend';
  * Whether a channel that has played is still alive at [nowMs].
  * [lastProgressAt]: when its play time last moved on. [stall]: the buffering in progress, or null:
  * since when, when its current window began, and AVPlay's percentage then and now.
+ * [resumedAt]: when the last stall ended, if there was one. The play time stood still for as long as that
+ * buffered, so it is given its FROZEN_MS from there: counted from its last move, a channel back from a
+ * stall of some 8 s was taken for a hung one, and started again as its picture returned. Not without end:
+ * a stream that goes in and out of buffering and never moves is given up a stall and a hang after its last move.
  * 'stall-extend': the buffer is filling, so the caller opens a new window from now.
  */
 export function watchVerdict(
   lastProgressAt: number,
   stall: { since: number; windowStart: number; percentAtWindowStart: number; percent: number } | null,
-  nowMs: number
+  nowMs: number,
+  resumedAt?: number | null
 ): Watch {
   if (stall) {
     if (nowMs - stall.since >= STALL_MAX_WAIT_MS) return 'stall-timeout';
@@ -329,7 +334,9 @@ export function watchVerdict(
     var filling = stall.percent - stall.percentAtWindowStart >= STALL_REFILL_MIN_PERCENT;
     return filling ? 'stall-extend' : 'stall-timeout';
   }
-  return nowMs - lastProgressAt >= FROZEN_MS ? 'frozen' : 'ok';
+  var from = lastProgressAt;
+  if (typeof resumedAt === 'number' && resumedAt > from && resumedAt - from < STALL_MAX_WAIT_MS + FROZEN_MS) from = resumedAt;
+  return nowMs - from >= FROZEN_MS ? 'frozen' : 'ok';
 }
 
 /** Counts the stalls a viewer saw, to say "Slow connection" while they keep coming (FluxTV SLOW_STALLS). */

@@ -514,7 +514,10 @@ def main():
             starts = [t["startupMs"] for t in ok if t.get("startupMs") is not None]
             switches = [t["channelSwitchMs"] for t in ok if t.get("channelSwitchMs") is not None]
             pictures = [t["firstReportFromTuneMs"] for t in ok if t.get("firstReportFromTuneMs") is not None]
-            print("Tunes: %d played, %d failed, %d left before a picture (not counted)." % (len(ok), len(failed), len(tunes) - len(ok) - len(failed)))
+            still = [t for t in tunes if t.get("outcome") == "played" and t.get("playbackSucceeded") is None]
+            print("Tunes: %d played, %d failed, %d left before a picture (not counted)." % (len(ok), len(failed), len(tunes) - len(ok) - len(failed) - len(still)))
+            if still:
+                print("%d more reported playing with a play time that never moved: whether they had a picture is not known (not counted)." % len(still))
             print("Startup (selection to first playback report): median %s ms, P95 %s ms, n=%d." % (fmt(median(starts)), fmt(percentile(starts, 95)), len(starts)))
             print("Switch (selection to first playback report): median %s ms, P95 %s ms, n=%d." % (fmt(median(switches)), fmt(percentile(switches, 95)), len(switches)))
             print("Tune to first playback report (comparable with Android's \"Picture in\"): median %s ms, n=%d." % (fmt(median(pictures)), len(pictures)))

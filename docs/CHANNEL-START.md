@@ -219,6 +219,8 @@ step does what can be done without the TV. Every value below is a judgment until
     at once, freeing the connection;
   - after two such stalls, or one freeze of the picture as the preload starts, nothing more is loaded
     in advance until the app starts again, or until the setting is changed in Setup;
+  - since 2026-12-23, losing the playing channel counts as a stall does, and a start still buffering
+    holds the preload back ("Losing a channel to the preload" below);
   - Setup shows when that has happened.
 
   This is also the automatic fallback for older TVs. The second player froze the first on the test
@@ -315,7 +317,8 @@ measure that, and changes nothing the viewer sees.
   was cold. It is kept unless loading it made the channel stall or freeze, and the usual checks are
   made again before it loads: the setting, the provider's connections, a pause after stalls, the
   memory free. The preload is still let go while the channel is tried again, and loaded again once
-  it plays: the channel being recovered has the connection to itself.
+  it plays: the channel being recovered has the connection to itself. (Since 2026-12-23, not when the
+  channel was lost within 45 s of its preload: see "Losing a channel to the preload" below.)
 
 **What the code says to expect of quick runs.** The first press of a run tunes at once. The run then
 tunes the channel it stops on, 400 ms after its last press (700 ms for a key held down). Only the
@@ -414,6 +417,25 @@ Bugs found in reading the code, fixed with unit tests that fail without the fix:
 - **The screen's draw** asked for by a refresh 60 ms before a channel change is called off by the
   change's own draw: the page is no longer built twice as the channel is handed to AVPlay.
 - **A guide download given up on** stops its reading too: the slices waiting no longer run.
+
+### Losing a channel to the preload (2026-12-23, not measured on the TV)
+
+Some providers allow one stream, and end the older one when a second opens. A playlist that is not an
+account's own link does not say so, and the preload is a second stream: it can cost the channel on its
+own. Since step 4 each try of that channel loaded the next one again, so it was cut again, for as long
+as the viewer watched: 14 times in 5 minutes against a simulated provider.
+
+- **A channel lost within 45 s of its preload's start is tried again alone.** The preload is held 15 s
+  at most, and AVPlay plays out what it has buffered before it says that a stream ended (19 s were seen
+  on the test TV): 30 s are allowed for that. It is a judgment, to be checked on the TV.
+- **Two such losses stop the preload** until the app starts again, as two stalls do.
+- **Not with the network down:** every channel is lost then.
+- **What is left:** on such a provider, up to two cuts each time the app starts, one for each of the first
+  two channels stayed on.
+- **A start still buffering at its first report holds the preload back** until that is over. On a TV that
+  reports playback before it says its buffering is complete, the next channel starts loading when the
+  play time moves, about 0.5 s later than in step 3. The order of `buffering-complete` and the first
+  report is in each tune record (`timing.signals`, `timing.firstPlaytimeMs`).
 
 
 - A side-by-side figure for Android: its "Picture in" times were not measured on these channels.

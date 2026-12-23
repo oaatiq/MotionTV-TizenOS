@@ -79,6 +79,8 @@ interface Session {
   tune: number | null;
   /** Let go: its late callbacks are dropped. */
   ended: boolean;
+  /** Its play() has been called: what AVPlay says of playing before that is not of this session. */
+  played: boolean;
 }
 
 interface Preload {
@@ -210,8 +212,11 @@ export class AvPlayer {
       onbufferingstart: function () { to('buffering-start'); },
       onbufferingprogress: function (percent: number) { to('buffering-progress', percent); },
       onbufferingcomplete: function () { to('buffering-complete'); },
-      oncurrentplaytime: function (ms: number) { to('playtime', ms); },
-      onstreamcompleted: function () { to('stream-completed'); },
+      // The player is the one the channel before had. What AVPlay still had to say of that one can come
+      // once this listener is in its place: a play time taken for this channel's would end the watch on
+      // its start, and show it as playing while it had yet to be prepared.
+      oncurrentplaytime: function (ms: number) { if (session.played) to('playtime', ms); },
+      onstreamcompleted: function () { if (session.played) to('stream-completed'); },
       onevent: function (type: string, data: string) { to('event', { type: type, data: data }); },
       onerror: function (type: string) {
         if (session.tune !== null) to('error', { stage: 'playback', code: String(type), detail: 'onerror' });
@@ -303,7 +308,7 @@ export class AvPlayer {
     var av = this.active as AVPlay;
     var halted = this.halt(av);
     this.emit(tune, 'closed-previous', { ms: Math.round(halted.ms), detail: halted.detail });
-    var session: Session = { player: av, tune: tune, ended: false };
+    var session: Session = { player: av, tune: tune, ended: false, played: false };
     this.session = session;
     var self = this;
     var failure = this.open(session, settings, false, function (step, e) { self.emit(tune, 'warning', { step: step, detail: describe(e) }); });
@@ -330,6 +335,7 @@ export class AvPlayer {
   }
 
   private play(session: Session, tune: number): void {
+    session.played = true;
     try {
       session.player.play();
       this.emit(tune, 'play-called');
@@ -399,7 +405,7 @@ export class AvPlayer {
     }
     var idle = list[0] === this.active ? list[1] : list[0];
     this.halt(idle);
-    var session: Session = { player: idle, tune: null, ended: false };
+    var session: Session = { player: idle, tune: null, ended: false, played: false };
     var preload: Preload = { session: session, url: settings.url, startedAt: now(), preparedAt: null, failed: null, then: null };
     var self = this;
     var failure = this.open(session, settings, true, function (step, e) { self.note('Preload: ' + step + ' failed', { detail: describe(e) }); });
