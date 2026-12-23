@@ -164,6 +164,8 @@ jobs:
           TAG="v$FULL"
           SHORT="$(git rev-parse --short HEAD)"
           NOTES="$RUNNER_TEMP/notes.md"
+          # The same text goes out with every version, so it says only what holds for each of them. A check
+          # on a TV is one version's own: add it to that release's notes by hand.
           cat > "$NOTES" <<EOF
           MotionTV for Samsung TVs (Tizen), version $FULL, built from $SHORT.
 
@@ -192,9 +194,9 @@ jobs:
 
           ### Status
 
-          MotionTV's screens and remote follow Android MotionTV's (docs/parity). They have been checked
-          with unit tests, desktop journeys and on a Samsung TV (2021, Tizen 6.0), but for Movies and Series
-          and the saved TV guide, checked on a desktop only so far: please report what you see.
+          MotionTV's screens and remote follow Android MotionTV's (docs/parity). This version passed the
+          unit tests when it was built. For what has been checked on a TV so far, see
+          docs/PRODUCTION-READINESS.md, and please report what you see.
 
           If MotionTV later comes to your TV from the Samsung TV store, uninstall this copy first: the
           two are signed differently, so the store version cannot install over it.
