@@ -41,6 +41,9 @@ interface AVPlay {
   getCurrentStreamInfo?(): AVPlayStreamInfo[];
   getTotalTrackInfo?(): AVPlayStreamInfo[];
   getDuration?(): number;
+  getCurrentTime?(): number;
+  seekTo?(milliseconds: number, success?: () => void, error?: (e: WebApiError) => void): void;
+  setSelectTrack?(type: string, index: number): void;
   getVersion?(): string;
   suspend?(): void;
   restore?(url: string, resumeTimeMs?: number, prepare?: boolean): void;

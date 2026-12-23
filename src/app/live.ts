@@ -28,7 +28,7 @@ import { SavedPlaylist, playlists, viewerSwitching, activePlaylist, playlistById
 import { watchPlaylist as watchSavedPlaylist, flowState } from './playlistFlows';
 import { lineupOf, stepInLineup, startChannelOf } from '../core/startChannel';
 import { guideUrlsOf } from './sources';
-import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
+import { currentGuide, guideFor, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
 import { NameShower, withoutSharedStart } from '../core/names';
 import { GuideReadiness, MoreGuide, guideReadiness, moreGuideFor } from '../core/moreGuide';
 import { NowNext } from '../core/xmltv';
@@ -39,10 +39,12 @@ import { timeText } from '../platform/timeFormat';
 import {
   channelRow, categoryRow, searchField, morePanel, banner, clockCard, tagBadge, logoFailed, retryLogos, connectionBadge
 } from './listView';
-import { listLayout } from './textScale';
+import { listLayout, robotoLine, spPx } from './textScale';
 import { groupsOf } from '../core/lineup';
 import { PlaybackView, LineupFacts, AtStep } from './playback';
-import { problemIcon } from './icons';
+import { problemIcon, MOVIES_ICON, SERIES_ICON } from './icons';
+import { LibraryKind } from '../core/library';
+import { loginFromLink } from '../core/xtream';
 import { settings } from './settings';
 import * as records from './records';
 import { developerBuild } from './flavour';
@@ -102,6 +104,12 @@ var PRESS_FORGOTTEN_MS = 10000;
 export var GEAR = '<svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>';
 /** The rail's Playlists (Icons.AutoMirrored.Filled.List). */
 var LIST_ICON = '<svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>';
+
+/** The rail's buttons. */
+var RAIL: { [id: string]: { icon: string; label: string } } = {
+  settings: { icon: GEAR, label: 'Settings' }, playlists: { icon: LIST_ICON, label: 'Playlists' },
+  movies: { icon: MOVIES_ICON, label: 'Movies' }, series: { icon: SERIES_ICON, label: 'Series' }
+};
 
 /** A remote key and what it does, as Android MotionTV's KeyHint: "OK  Try again", "▲ ▼  Change channel". */
 function keyHint(key: string, label: string): string {
@@ -185,6 +193,8 @@ class HoldHint {
 export interface LiveHooks {
   /** Settings (Android requestAdmin): OK held, OK with no channels, the rail's Settings, Menu. */
   openSettings: () => void;
+  /** Movies or Series, from the rail, for an account with a provider (AppViewModel.openLibrary). */
+  openLibrary?: (kind: LibraryKind) => void;
   /**
    * Back on the picture with no channels. Android does nothing then (there is no list to open); the
    * developer build goes back to the probe's home.
@@ -976,9 +986,14 @@ export class WatchScreen implements Screen {
     return viewerSwitching() && saved.length >= 2 ? saved : [];
   }
 
-  /** The rail's buttons, from the top: Settings, then Playlists when the Viewer may choose one. */
+  /**
+   * The rail's buttons, from the top: Settings, then Playlists when the Viewer may choose one, then
+   * Movies and Series for an account with a provider. Nothing is asked of the provider to show them.
+   */
   private railEntries(): string[] {
-    return this.switchable().length ? ['settings', 'playlists'] : ['settings'];
+    var rail = this.switchable().length ? ['settings', 'playlists'] : ['settings'];
+    var active = activePlaylist();
+    return this.hooks.openLibrary && active && loginFromLink(active.url) ? rail.concat(['movies', 'series']) : rail;
   }
 
   /** The rail's Playlists (AppViewModel.openPlaylists): the list closes, the focus on the playlist on TV. */
@@ -1053,9 +1068,9 @@ export class WatchScreen implements Screen {
       var on = !!active && active.id === p.id;
       var focused = i === this.chooserFocus;
       var tag = loading === p.id ? 'Loading…' : on ? 'Watching now' : '';
-      // What it brings in plain words, never a link or "M3U": live TV only here (D-05, LIM-11).
+      // What it brings in plain words, never a link or "M3U".
       html += '<div class="mtv-choice' + (focused ? ' focus' : '') + (on ? ' active' : '') + '"' + (focused ? ' id="mtv-choice-focus"' : '') + '>' +
-        '<div class="mtv-choice-text"><div class="mtv-choice-name" dir="auto">' + esc(p.name) + '</div><div class="mtv-choice-brings">Live TV</div></div>' +
+        '<div class="mtv-choice-text"><div class="mtv-choice-name" dir="auto">' + esc(p.name) + '</div><div class="mtv-choice-brings">' + (loginFromLink(p.url) ? 'Live TV, films and series' : 'Live TV') + '</div></div>' +
         (tag ? '<div class="mtv-choice-tag">' + esc(tag) + '</div>' : '') + '</div>';
     }
     if (this.chooserFailed) html += '<div class="mtv-chooser-failed">' + esc(this.chooserFailed) + '</div>';
@@ -1161,7 +1176,7 @@ export class WatchScreen implements Screen {
    * either; here it keeps the line's height, so that 20 000 rows scroll without being measured.)
    */
   private twoLineHeight(): number {
-    return currentGuide().channelCount > 0 ? listLayout().twoLines : listLayout().twoLinesBare;
+    return guideFor(this.playlistId).channelCount > 0 ? listLayout().twoLines : listLayout().twoLinesBare;
   }
 
   /** The height of the channels' rows: all alike with the programme line; a logo makes a one-line row taller. */
@@ -1546,8 +1561,12 @@ export class WatchScreen implements Screen {
       if (k === 'right') this.toCategoriesFromRail();
       else if (step) this.railIndex = Math.max(0, Math.min(rail.length - 1, this.railIndex + step));
       else if (k === 'ok' && first) {
-        if (rail[Math.min(this.railIndex, rail.length - 1)] === 'playlists') this.openPlaylists();
-        else this.hooks.openSettings();
+        var chosen = rail[Math.min(this.railIndex, rail.length - 1)];
+        if (chosen === 'playlists') this.openPlaylists();
+        else if ((chosen === 'movies' || chosen === 'series') && this.hooks.openLibrary) {
+          this.hooks.openLibrary(chosen);
+          return true;
+        } else this.hooks.openSettings();
         refresh();
         return true;
       }
@@ -1754,7 +1773,7 @@ export class WatchScreen implements Screen {
    * (D-02 b), asked for once the channel is rested on when [ask].
    */
   private nowNextOf(entry: M3uEntry, nowMs: number, ask: boolean): NowNext | null {
-    var nn = currentGuide().nowAndNext(entry, nowMs);
+    var nn = guideFor(this.playlistId).nowAndNext(entry, nowMs);
     if (nn && nn.now) return nn;
     if (ask) shortGuide.want(entry, nowMs);
     var short = shortGuide.nowAndNext(entry, nowMs);
@@ -1829,7 +1848,7 @@ export class WatchScreen implements Screen {
     var names = this.namesOf(list);
     var shower = this.showerFor(list === this.searchCat || list.key === BROWSE_ALL || list.key === BROWSE_FAVORITES ? null : list.key);
     var two = programmeInList();
-    var g = currentGuide();
+    var g = guideFor(this.playlistId);
     var nowMs = two && g.channelCount > 0 ? exactNow() : 0;
     // The first row in sight, and where it starts.
     var first = 0;
@@ -1932,11 +1951,23 @@ export class WatchScreen implements Screen {
     if (more) {
       html += chans + divider + this.moreOf(list).replace('<div class="mtv-more">', '<div class="mtv-more"' + tall(L.bodyHeight) + '>');
     } else {
-      html += '<div class="mtv-rail">' + this.railButtons() + '</div>' +
+      html += this.railHtml(L.bodyHeight - b, b > 0) +
         '<div class="mtv-cats">' + searchField(this.query, this.column === 'categories' && this.onSearch, this.typing) +
         '<div class="mtv-kview" id="mtv-kview"' + tall(L.categoriesHeight) + '>' + this.categoryRows() + '</div></div>' + divider + chans;
     }
     return html + '</div><div class="mtv-foot"><div class="mtv-foot-line"></div><div class="mtv-hints" id="mtv-hints">' + esc(this.hints()) + '</div></div></div>';
+  }
+
+  /**
+   * The rail: its buttons stand closer once they are more than fill it (RailButton's railFull), and
+   * those that still do not fit, with larger text, are reached as the focus goes down to them.
+   */
+  private railHtml(height: number, underNotice: boolean): string {
+    var count = this.railEntries().length;
+    var full = count > (underNotice ? 3 : 4);
+    var row = (full ? 92 : 100) + 12 + robotoLine(spPx(32, listLayout().scale)) + (full ? 8 : 28);
+    var over = this.column === 'rail' ? Math.max(0, 4 + (Math.min(this.railIndex, count - 1) + 1) * row - height) : 0;
+    return '<div class="mtv-rail' + (full ? ' full' : '') + '" style="height:' + height + 'px"><div' + (over ? ' style="margin-top:-' + over + 'px"' : '') + '>' + this.railButtons() + '</div></div>';
   }
 
   /** The rail's buttons, each named under it: muted until the focus reaches it (RailButton). */
@@ -1946,9 +1977,9 @@ export class WatchScreen implements Screen {
     var html = '';
     for (var i = 0; i < rail.length; i++) {
       var focused = this.column === 'rail' && i === at;
-      var playlistsButton = rail[i] === 'playlists';
-      html += '<div class="mtv-rail-button"><div class="mtv-tile' + (focused ? ' focus' : '') + '">' + (playlistsButton ? LIST_ICON : GEAR) + '</div>' +
-        '<div class="mtv-tile-label' + (focused ? ' focus' : '') + '">' + (playlistsButton ? 'Playlists' : 'Settings') + '</div></div>';
+      var b = RAIL[rail[i]];
+      html += '<div class="mtv-rail-button"><div class="mtv-tile' + (focused ? ' focus' : '') + '">' + b.icon + '</div>' +
+        '<div class="mtv-tile-label' + (focused ? ' focus' : '') + '">' + b.label + '</div></div>';
     }
     return html;
   }

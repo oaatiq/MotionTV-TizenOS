@@ -41,6 +41,8 @@ export interface XmltvResult {
   channels: GuideChannel[];
   /** The guide ended early in an error (or was not one): what was read before is kept. */
   brokenOff: boolean;
+  /** Programmes were left out because a bound was reached: what was read is not the whole guide. */
+  truncated: boolean;
 }
 
 /** What the guide needs of a playlist channel (an M3U entry has all of it). */
@@ -56,6 +58,8 @@ export type KeySet = { [key: string]: boolean };
 
 /** Enough for a few thousand channels over a day and a half; a guide with more stops there. */
 export var MAX_PROGRAMMES = 250000;
+/** One channel stops here, so that it cannot take the room of the channels that follow it. */
+export var MAX_PER_CHANNEL = 1000;
 
 var HOUR_MS = 3600000;
 var UNKNOWN_END = -Infinity;
@@ -403,9 +407,12 @@ export class XmltvReader {
   private programmes: { [id: string]: Pending[] } = {};
   private titles: { [title: string]: string } = {};
   private total = 0;
+  private truncated = false;
   private language: string;
 
-  constructor(private wanted: KeySet, private fromMs: number, private toMs: number, language: string) {
+  /** The bounds are the tests' to make smaller. */
+  constructor(private wanted: KeySet, private fromMs: number, private toMs: number, language: string,
+    private maxProgrammes: number = MAX_PROGRAMMES, private maxPerChannel: number = MAX_PER_CHANNEL) {
     this.language = (language || '').toLowerCase();
   }
 
@@ -470,7 +477,7 @@ export class XmltvReader {
     }
     this.programmes = {};
     this.titles = {};
-    return { channels: channels, brokenOff: this.broken };
+    return { channels: channels, brokenOff: this.broken, truncated: this.truncated };
   }
 
   private breakOff(): void {
@@ -573,7 +580,13 @@ export class XmltvReader {
           var keys = idKeys(channel);
           if (this.anyWanted(keys)) this.kept['#' + channel] = keys;
         }
-        if (channel === undefined || !this.kept['#' + channel] || this.total >= MAX_PROGRAMMES) {
+        var known = channel !== undefined && !!this.kept['#' + channel];
+        this.start = known ? parseTime(a['start'] !== undefined ? a['start'] : null) : null;
+        this.stop = known ? parseTime(a['stop'] !== undefined ? a['stop'] : null) : null;
+        var full = known && this.isWanted(this.start, this.stop) &&
+          (this.total >= this.maxProgrammes || (this.programmes['#' + channel] || []).length >= this.maxPerChannel);
+        if (full) this.truncated = true;
+        if (!known || full) {
           if (!selfClosing) {
             this.mode = SKIP;
             this.modeDepth = this.depth;
@@ -583,8 +596,6 @@ export class XmltvReader {
         this.mode = PROGRAMME;
         this.modeDepth = this.depth;
         this.programmeId = '#' + channel;
-        this.start = parseTime(a['start'] !== undefined ? a['start'] : null);
-        this.stop = parseTime(a['stop'] !== undefined ? a['stop'] : null);
         this.first = null;
         this.inLanguage = null;
       }
@@ -639,11 +650,16 @@ export class XmltvReader {
     if (this.anyWanted(keys)) this.kept['#' + id] = keys;
   }
 
+  /** Whether a programme is on at some time from [fromMs] to [toMs]. */
+  private isWanted(start: number | null, stop: number | null): boolean {
+    return start !== null && start < this.toMs && (stop === null || stop > this.fromMs);
+  }
+
   private endProgramme(): void {
     var title = this.inLanguage !== null ? this.inLanguage : this.first;
     var start = this.start;
     var stop = this.stop;
-    if (start === null || title === null || start >= this.toMs || (stop !== null && stop <= this.fromMs)) return;
+    if (start === null || title === null || !this.isWanted(start, stop)) return;
     var shared = this.titles[title];
     if (shared === undefined) {
       shared = own(title);
@@ -696,6 +712,8 @@ function entryKey(c: GuideEntry): string {
  * [playlistId] say what it was made for, so that a changed link or another playlist loads it again.
  */
 export class Guide {
+  /** It was cut at what is kept (XmltvResult.truncated). */
+  truncated = false;
   private found: { [key: string]: Programme[] | null } = {};
   private foundCount = 0;
   private covered: GuideEntry[] | null = null;
@@ -707,8 +725,15 @@ export class Guide {
     public playlistId: string | null,
     /** How many of the guide's channels are this playlist's. */
     public channelCount: number,
-    private wanted: KeySet
+    private wanted: KeySet,
+    /** When the last programme of each of them ends. */
+    private ends: number[] = []
   ) {}
+
+  /** How many of its channels still have something on after [ms]. */
+  channelsOnAfter(ms: number): number {
+    return this.ends.filter(function (end) { return end > ms; }).length;
+  }
 
   /**
    * Whether the guide was cut down for every channel of [channels]: one the playlist has gained since
@@ -796,5 +821,6 @@ export function guideOf(channels: GuideChannel[], updatedAtMs: number, sources: 
       if (!Object.prototype.hasOwnProperty.call(byKey, keys[k])) byKey[keys[k]] = channels[i].programmes;
     }
   }
-  return new Guide(byKey, updatedAtMs, sources, playlistId, channels.length, wanted);
+  var ends = channels.map(function (c) { return c.programmes.length ? c.programmes[c.programmes.length - 1].e : 0; });
+  return new Guide(byKey, updatedAtMs, sources, playlistId, channels.length, wanted, ends);
 }

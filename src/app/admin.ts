@@ -7,6 +7,7 @@
 // Preferences (with the channels of When MotionTV opens) and Diagnostics since phase D
 // (settingsPages.ts). With a Settings PIN set, the PIN is asked each time Settings opens (PinGate).
 
+import { LibraryKind } from '../core/library';
 import { Key } from '../platform/keys';
 import { Channel, updatedAt } from './sources';
 import { playlists, activePlaylist, isConfigured, adminPin, favoritesOnly, textSizePercent, openOnChosenChannel, playlistById } from './playlists';
@@ -37,6 +38,8 @@ var STORE = 'Samsung Apps';
 export interface AdminHooks {
   /** Leaves Settings for TV (AppViewModel.exitAdmin). */
   exitToTv: () => void;
+  /** Movies or Series (AppViewModel.openLibrary). */
+  openLibrary?: (kind: LibraryKind) => void;
   /** Closes MotionTV. */
   exitApp: () => void;
   /** The channel on TV, if any. */
@@ -127,6 +130,7 @@ export class AdminScreen implements Screen {
     this.pages = new PlaylistPages({
       flow: hooks.flow,
       exitToTv: function () { self.hooks.exitToTv(); },
+      openLibrary: hooks.openLibrary,
       loadNote: hooks.loadNote,
       channelCount: function () { return hooks.channels().count; }
     });

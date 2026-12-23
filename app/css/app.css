@@ -163,7 +163,7 @@ html, body {
 .mtv-hints { font-size: 40px; line-height: normal; color: #b7c2d0; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .mtv-divider { flex: none; width: 4px; margin: 0 28px; background: rgba(255, 255, 255, 0.1); }
 
-.mtv-rail { flex: none; width: 160px; padding-top: 4px; text-align: center; }
+.mtv-rail { flex: none; width: 160px; padding-top: 4px; box-sizing: border-box; overflow: hidden; text-align: center; }
 .mtv-tile { width: 100px; height: 100px; margin: 0 auto; border-radius: 24px; background: #1e2a3a; display: flex; align-items: center; justify-content: center; }
 .mtv-tile svg { display: block; width: 52px; height: 52px; fill: #b7c2d0; }
 .mtv-tile.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; }
@@ -171,6 +171,8 @@ html, body {
 .mtv-tile-label { font-size: 32px; color: #b7c2d0; margin-top: 12px; white-space: nowrap; }
 .mtv-tile-label.focus { color: #ffffff; font-weight: bold; }
 .mtv-rail-button + .mtv-rail-button { margin-top: 28px; }
+.mtv-rail.full .mtv-tile { width: 92px; height: 92px; }
+.mtv-rail.full .mtv-rail-button + .mtv-rail-button { margin-top: 8px; }
 
 /* Playlists (PlaylistChooser): over the picture, the Viewer's choice of playlist in a panel at most 620 dp wide. */
 .mtv-chooser { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(0, 0, 0, 0.8); display: flex; align-items: center; justify-content: center; }
@@ -689,3 +691,187 @@ html, body {
 .mtv-ws-soon > *:first-child { margin-top: 0; }
 .mtv-ws-small { font-size: 30px; color: #b7c2d0; text-align: center; }
 .mtv-ws-hint { flex: none; margin-top: 16px; font-size: 32px; color: #b7c2d0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Movies and Series (browseView.ts, detailView.ts; Android's LibraryScreen.kt), at 2 px per dp and sp. */
+.lib-page { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; box-sizing: border-box; padding: 54px 96px; background: #080c14; /* FluxPage */ display: flex; flex-direction: column; overflow: hidden; }
+.lib-head { flex: none; display: flex; align-items: center; min-height: 96px; white-space: nowrap; }
+.lib-chip { display: inline-block; box-sizing: border-box; padding: 24px 48px; border-radius: 48px; background: #1e2a3a; font-size: 40px; font-weight: 600; line-height: 47px; white-space: nowrap; }
+.lib-chip + .lib-chip { margin-left: 20px; }
+.lib-chip.on { background: #2ec4f3; color: #00131c; }
+.lib-chip.focus { box-shadow: inset 0 0 0 6px #ffffff; }
+.lib-search { flex: none; position: relative; width: 640px; margin: 0 32px 0 48px; }
+.lib-field { display: flex; align-items: center; box-sizing: border-box; width: 640px; height: 96px; padding: 0 36px; border-radius: 48px; background: #121a26; box-shadow: inset 0 0 0 6px #1e2a3a; font-size: 40px; overflow: hidden; }
+.lib-field.focus, .lib-field.typing { box-shadow: inset 0 0 0 6px #2ec4f3; }
+.lib-hint { color: #b7c2d0; }
+.lib-query { flex: 1; min-width: 0; margin-right: 64px; overflow: hidden; text-overflow: ellipsis; }
+.lib-field input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: #ffffff; font-size: 40px; font-family: inherit; }
+.lib-clear { position: absolute; right: 24px; top: 12px; display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 36px; }
+.lib-clear svg { display: block; width: 40px; height: 40px; fill: #b7c2d0; }
+.lib-clear.focus { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; }
+.lib-clear.focus svg { fill: #00131c; }
+.lib-main { flex: 1; min-height: 0; display: flex; margin-top: 24px; }
+.lib-cats { flex: none; position: relative; width: 540px; overflow: hidden; }
+.lib-cat-rows { position: absolute; left: 0; top: 0; width: 540px; }
+.lib-cat { display: flex; align-items: center; box-sizing: border-box; padding: 24px 28px; border-radius: 20px; font-size: 40px; line-height: 47px; }
+.lib-cat.shown { background: #1e2a3a; font-weight: bold; }
+.lib-cat.focus { background: #2ec4f3; color: #00131c; font-weight: bold; box-shadow: inset 0 0 0 6px #ffffff; }
+.lib-cat .mtv-badge { margin-right: 16px; }
+.lib-cat-name { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-wrap: break-word; }
+.lib-cat-count { flex: none; margin-left: 20px; color: #b7c2d0; font-weight: normal; }
+.lib-cat.focus .lib-cat-count { color: #00131c; }
+.lib-divider { flex: none; width: 4px; margin: 0 36px 0 28px; background: rgba(255, 255, 255, 0.1); }
+.lib-side { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lib-heading { flex: none; display: flex; align-items: center; min-height: 62px; white-space: nowrap; }
+.lib-heading .mtv-badge { margin-right: 20px; }
+.lib-title { flex: 0 1 auto; min-width: 0; font-size: 48px; font-weight: bold; line-height: 56px; overflow: hidden; text-overflow: ellipsis; }
+.lib-count { flex: none; margin-left: 24px; font-size: 40px; color: #b7c2d0; }
+.lib-updated { flex: none; margin-left: 24px; font-size: 40px; font-weight: 600; color: #2ec4f3; }
+.lib-fill { flex: 1 0 32px; }
+.lib-order { flex: none; padding: 10px 32px; border-radius: 36px; background: #1e2a3a; font-size: 36px; font-weight: 600; line-height: 42px; }
+.lib-order.focus { background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; }
+.lib-grid { flex: 1; min-height: 0; position: relative; margin-top: 12px; overflow: hidden; }
+.lib-rows { position: absolute; left: 0; top: 0; }
+.lib-row { position: absolute; left: 12px; display: flex; }
+.lib-card { flex: none; margin-right: 28px; }
+.lib-card.focus { transform: scale(1.06); }
+.lib-poster { position: relative; border-radius: 16px; background: #1e2a3a; overflow: hidden; }
+.lib-poster img, .lib-page-poster img, .lib-backdrop img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.lib-poster img.on, .lib-page-poster img.on { opacity: 1; }
+.lib-poster.none img.on { opacity: 0.35; }
+.lib-card.focus .lib-poster:after { content: ""; position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 16px; box-shadow: inset 0 0 0 6px #ffffff; }
+.lib-no-poster { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; word-wrap: break-word; font-size: 30px; font-weight: 600; color: #b7c2d0; }
+.lib-badge { position: absolute; left: 10px; top: 10px; padding: 2px 12px; border-radius: 10px; background: rgba(11, 18, 32, 0.85); font-size: 24px; font-weight: bold; line-height: 28px; white-space: nowrap; }
+.lib-none { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 12px; border-radius: 10px; background: rgba(11, 18, 32, 0.9); font-size: 24px; font-weight: bold; white-space: nowrap; }
+.lib-bar { height: 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.6); overflow: hidden; }
+.lib-bar i { display: block; height: 100%; background: #2ec4f3; }
+.lib-poster .lib-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; }
+.lib-card-title { margin-top: 8px; font-size: 34px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lib-card.focus .lib-card-title { color: #2ec4f3; }
+.lib-message { position: absolute; left: 0; right: 0; top: 48px; font-size: 40px; color: #b7c2d0; }
+.lib-failed { display: flex; align-items: center; max-width: 1340px; color: #ffffff; }
+.lib-dots { flex: none; display: inline-flex; margin-right: 20px; }
+.lib-retry { margin-top: 32px; color: #ffffff; }
+.lib-line { flex: none; display: flex; align-items: center; min-height: 60px; margin-top: 16px; white-space: nowrap; }
+.lib-line .mtv-badge { margin-right: 20px; }
+.lib-line-title { flex: 0 1 auto; min-width: 0; font-size: 42px; font-weight: bold; overflow: hidden; text-overflow: ellipsis; }
+.lib-line-more { flex: none; margin-left: 28px; font-size: 36px; color: #b7c2d0; white-space: pre; }
+.lib-keys { font-size: 40px; color: #b7c2d0; white-space: pre; }
+.mtv-badge.b30 { font-size: 30px; }
+
+/* A film's page and a series' page. */
+.lib-detail { padding: 0; display: block; }
+.lib-backdrop, .lib-shade { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.of-film > .lib-backdrop img.on { opacity: 0.25; }
+.series > .lib-backdrop img.on { opacity: 0.2; }
+.of-film > .lib-shade { background: linear-gradient(to right, rgba(8, 12, 20, 0.95), rgba(8, 12, 20, 0.6)); }
+.series > .lib-shade { background: linear-gradient(to right, rgba(8, 12, 20, 0.95), rgba(8, 12, 20, 0.7)); }
+.lib-detail-in { position: absolute; left: 96px; top: 54px; width: 1728px; height: 972px; display: flex; overflow: hidden; }
+.lib-page-poster { flex: none; width: 480px; height: 720px; border-radius: 24px; background: #1e2a3a; overflow: hidden; }
+.lib-page-text { flex: 1; min-width: 0; margin-left: 72px; }
+.lib-page-title { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-wrap: break-word; font-size: 68px; font-weight: bold; line-height: 80px; }
+/* Each fact has its dot before it, and the first on each line has it cut off at the left. */
+.lib-facts { margin-top: 16px; overflow: hidden; font-size: 40px; line-height: 47px; color: #b7c2d0; }
+.lib-facts-in { margin-left: -58px; }
+.lib-fact { display: inline-block; max-width: 100%; box-sizing: border-box; padding-left: 58px; position: relative; }
+.lib-fact i { position: absolute; left: 24px; font-style: normal; }
+.lib-buttons { display: flex; flex-wrap: wrap; margin-top: 48px; }
+.lib-buttons > .mtv-btn { margin: 0 32px 32px 0; }
+.lib-page-text > #lib-about { margin-top: 16px; }
+.lib-plot { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; font-size: 38px; line-height: 54px; }
+.lib-credit { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 20px; font-size: 36px; color: #b7c2d0; }
+.lib-muted { font-size: 36px; line-height: 44px; color: #b7c2d0; }
+.lib-detail .lib-failed { font-size: 36px; }
+.lib-series-left { flex: none; width: 600px; }
+.series .lib-page-poster { width: 340px; height: 510px; margin-bottom: 28px; }
+.series .lib-facts { margin-top: 12px; font-size: 38px; line-height: 45px; }
+.series #lib-about { margin-top: 24px; }
+.series .lib-plot { -webkit-line-clamp: 7; font-size: 36px; line-height: 52px; }
+.lib-series-right { flex: 1; min-width: 0; margin-left: 64px; display: flex; flex-direction: column; }
+.lib-seasons { flex: none; overflow: hidden; margin-bottom: 32px; }
+.lib-season-row { position: relative; display: inline-block; white-space: nowrap; }
+.lib-episodes { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.lib-episode-rows { position: absolute; left: 0; right: 0; top: 0; }
+.lib-episode { position: absolute; left: 0; right: 0; box-sizing: border-box; padding: 28px 32px; border-radius: 20px; background: rgba(18, 26, 38, 0.7); }
+.lib-episode.focus { background: #2ec4f3; color: #00131c; }
+.lib-episode-line { display: flex; align-items: center; white-space: nowrap; font-size: 40px; line-height: 47px; }
+.lib-episode-n { flex: none; width: 120px; font-size: 38px; font-weight: bold; color: #2ec4f3; }
+.lib-episode-n.wide { flex: 1; width: auto; }
+.lib-episode-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lib-episode-note { flex: none; margin-left: 24px; font-size: 36px; color: #b7c2d0; }
+.lib-episode.focus .lib-episode-n, .lib-episode.focus .lib-episode-note { color: #00131c; }
+.lib-episode .lib-bar { margin-top: 16px; }
+.lib-episode.focus .lib-bar i { background: #00131c; }
+.lib-series-keys { flex: none; margin-top: 16px; }
+.lib-languages { width: 1168px; height: 972px; margin: 0 auto; display: flex; flex-direction: column; }
+.lib-languages-title { font-size: 56px; font-weight: bold; margin-bottom: 12px; }
+.lib-languages-none { margin-top: 28px; font-size: 40px; }
+.lib-languages-view { flex: 1; min-height: 0; position: relative; margin: 28px 0 16px; overflow: hidden; }
+.lib-languages-rows { position: absolute; left: 0; right: 0; top: 0; }
+.lib-languages-rows .mtv-toggle { margin-bottom: 16px; }
+
+/* The film player (filmView.ts; Android's FilmControls.kt), over the picture. */
+.film { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.film-top { position: absolute; left: 0; right: 0; top: 0; padding: 54px 96px; background: linear-gradient(rgba(0, 0, 0, 0.8), rgba(0, 0, 0, 0)); white-space: nowrap; }
+.film-title { font-size: 56px; font-weight: bold; overflow: hidden; text-overflow: ellipsis; }
+.film-sub { font-size: 40px; color: #b7c2d0; overflow: hidden; text-overflow: ellipsis; }
+.film-controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 112px 96px 54px; background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.9)); }
+.film-line { display: flex; align-items: center; }
+.film-time { flex: none; min-width: 208px; font-size: 48px; font-weight: 600; text-align: center; }
+.film-time.moving { color: #2ec4f3; }
+.film-bar { flex: 1; position: relative; height: 72px; margin: 0 40px; }
+.film-track { position: absolute; left: 0; right: 0; top: 30px; height: 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
+.film-track i { display: block; width: 0; height: 100%; background: #2ec4f3; }
+.film-bar b { display: none; position: absolute; top: 12px; width: 48px; height: 48px; margin-left: -24px; border-radius: 24px; background: #ffffff; }
+.film-bar.focus .film-track { top: 26px; height: 20px; }
+.film-bar.focus b { display: block; }
+.film-buttons { display: flex; justify-content: center; margin-top: 32px; }
+.film-button { flex: none; width: 224px; margin: 0 20px; display: flex; flex-direction: column; align-items: center; }
+.film-button.off { opacity: 0.35; }
+.film-round { display: flex; align-items: center; justify-content: center; width: 132px; height: 132px; border-radius: 84px; background: rgba(30, 42, 58, 0.7); }
+.film-round svg { display: block; width: 66px; height: 66px; fill: #ffffff; }
+.film-button.big .film-round { width: 168px; height: 168px; }
+.film-button.big .film-round svg { width: 84px; height: 84px; }
+.film-button.focus .film-round { background: #2ec4f3; box-shadow: inset 0 0 0 6px #ffffff; }
+.film-button.focus .film-round svg { fill: #00131c; }
+.film-label { margin-top: 12px; font-size: 36px; text-align: center; color: #b7c2d0; }
+.film-button.focus .film-label { color: #ffffff; font-weight: bold; }
+.film-text { position: absolute; left: 160px; right: 160px; bottom: 80px; text-align: center; font-size: 56px; line-height: 70px; text-shadow: 0 0 6px #000000, 0 2px 8px #000000; }
+.film-text.raised { bottom: 480px; }
+.film-next { position: absolute; right: 96px; bottom: 54px; max-width: 880px; box-sizing: border-box; padding: 40px 56px; border-radius: 32px; background: rgba(10, 15, 24, 0.9); }
+.film-next-small { font-size: 40px; color: #b7c2d0; }
+.film-next-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 8px 0 12px; font-size: 52px; font-weight: bold; }
+.film-next-when { margin-bottom: 12px; font-size: 44px; font-weight: 600; color: #2ec4f3; }
+.film-notice { position: absolute; left: 32px; right: 32px; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
+.film-notice.raised { bottom: 486px; }
+.film-card { display: flex; align-items: center; padding: 36px 56px; border-radius: 32px; background: rgba(10, 15, 24, 0.8); }
+.film-card-icon { flex: none; width: 88px; height: 88px; margin-right: 40px; }
+.film-card-icon svg { display: block; width: 100%; height: 100%; }
+.film-card-text { max-width: 1520px; margin-left: 16px; font-size: 48px; line-height: 60px; }
+.film-corner .mtv-conn { left: auto; right: 96px; margin-top: 54px; background: rgba(10, 15, 24, 0.8); }
+.film-error { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(0, 0, 0, 0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.film-error .lib-dots { margin: 0 0 48px; }
+.film-error-text { max-width: 1280px; font-size: 48px; line-height: 58px; text-align: center; }
+.film-error .lib-buttons > .mtv-btn:last-child { margin-right: 0; }
+.film-panel-shade { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(0, 0, 0, 0.6); }
+.film-panel { position: absolute; right: 0; top: 0; bottom: 0; width: 960px; background: rgba(8, 12, 20, 0.95); }
+.film-panel-scroll { position: absolute; left: 72px; right: 72px; top: 64px; bottom: 64px; overflow: hidden; }
+.film-panel-title { font-size: 56px; font-weight: bold; }
+.film-panel-head { margin: 44px 0 12px; font-size: 40px; color: #b7c2d0; }
+.film-choice { display: flex; align-items: center; box-sizing: border-box; min-height: 96px; padding: 24px 28px; border-radius: 20px; font-size: 44px; white-space: nowrap; }
+.film-choice.on { font-weight: bold; }
+.film-choice.focus { background: #2ec4f3; color: #00131c; box-shadow: inset 0 0 0 6px #ffffff; }
+.film-tick { flex: none; width: 64px; font-weight: bold; color: #2ec4f3; }
+.film-choice.focus .film-tick { color: #00131c; }
+.film-choice-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.film-panel-keys { margin-top: 44px; font-size: 40px; color: #b7c2d0; white-space: pre; }
+/* The focused state layer of Android's ripple, as on the other screens (not over posters, which have none). */
+.lib-chip.focus, .lib-clear.focus, .lib-cat.focus, .lib-order.focus, .lib-episode.focus, .film-button.focus .film-round, .film-choice.focus { -webkit-filter: brightness(0.9); filter: brightness(0.9); }
+
+/* All set's films and series, once the provider has said it has none; and the buttons that open them. */
+.mtv-ws-count + .mtv-ws-count { margin-left: 24px; }
+.mtv-ws-count.greyed, .mtv-ws-count.greyed .mtv-ws-count-label { color: #7d8794; }
+.mtv-ws-count.greyed svg { fill: #7d8794; }
+.mtv-ws-count-label { min-height: 33px; }
+.mtv-btn.greyed { background: #121a26; color: #7d8794; }
+.mtv-btn.greyed .mtv-btn-icon svg { fill: #7d8794; }
+.mtv-ws-buttons .mtv-btn + .mtv-btn { margin-left: 28px; }

@@ -8,7 +8,7 @@
 // ▲ ▼ leave the field with what was typed, as Android's FluxTextField does.
 //
 // Not here yet, in docs/parity: "Use your phone" (LIM-01, D-01), "Source is a local file" (LIM-10),
-// films and series (D-05), and "Let viewers switch playlists" (phase D, with the list's Playlists).
+// and "Let viewers switch playlists" (phase D, with the list's Playlists).
 
 import { Key } from '../platform/keys';
 import { loginFromLink, serverLabel } from '../core/xtream';
@@ -18,6 +18,8 @@ import { SavedPlaylist, playlists, activePlaylist, playlistById, isAccountLink, 
 import { updatedAt, guideUrlsOf } from './sources';
 import { currentGuide, isLoading as isGuideLoading, guideProblem, onGuideChange } from './guide';
 import * as flows from './playlistFlows';
+import { LibraryKind } from '../core/library';
+import { MOVIES_ICON, SERIES_ICON } from './icons';
 import { channelsText, kindText, accountLine, updatedText, whenText } from './words';
 import { exactNow } from './netTime';
 
@@ -55,6 +57,8 @@ export interface PlaylistPagesHooks {
   flow: flows.FlowHooks;
   /** Leaves Settings for TV (AppViewModel.exitAdmin). */
   exitToTv: () => void;
+  /** Movies or Series of the account in use (AppViewModel.openLibrary). */
+  openLibrary?: (kind: LibraryKind) => void;
   /** Why TV could not load its channels, while it tries again; or empty. */
   loadNote: () => string;
   /** How many channels TV has. */
@@ -433,7 +437,7 @@ export class PlaylistPages {
     }
     html += '<div class="mtv-pl-group"><div class="mtv-pl-heading">What did your provider give you?</div><div class="mtv-pl-tiles">' +
       this.tile(L, 'tile-link', ICON_LINK, 'A link', 'M3U', 'Live TV · type it with the remote', false, 'http://…/list.m3u', function () { self.go('link'); }, false) +
-      this.tile(L, 'tile-login', ICON_KEY, 'A login', 'XTREAM', 'Live TV', true, 'server · user · pass', function () { self.go('login'); }, true) +
+      this.tile(L, 'tile-login', ICON_KEY, 'A login', 'XTREAM', 'Live TV, films and series', true, 'server · user · pass', function () { self.go('login'); }, true) +
       '</div>';
     // No provider yet: the sample channels, in one press, so there is something to watch now.
     if (firstRun) {
@@ -530,8 +534,8 @@ export class PlaylistPages {
     });
     // A provider login's link brings more than a plain playlist link (LinkKindHint).
     html += loginLink
-      ? '<div class="mtv-pl-hint accent">' + ICON_KEY + 'This link is a provider login.</div>'
-      : '<div class="mtv-pl-hint">A provider login\'s link (…/get.php?username=…) works too.</div>';
+      ? '<div class="mtv-pl-hint accent">' + ICON_KEY + 'This link is a provider login: films and series come with it.</div>'
+      : '<div class="mtv-pl-hint">A provider login\'s link (…/get.php?username=…) works too, and also brings films and series.</div>';
     html += this.field(L, {
       id: 'name', label: 'Name (optional)', value: this.name, placeholder: 'For example: Sports package', icon: ICON_EDIT, width: 0.6, max: 60,
       set: function (v) { self.name = v; }
@@ -562,7 +566,7 @@ export class PlaylistPages {
       flows.addSignIn(self.server, self.user, self.pass, self.name, self.hooks.flow);
     }, false, ICON_LOGIN) + '</div>';
     html += this.addStatusCard(L, 'Signing in…', function () { self.go('list'); });
-    html += '<div class="mtv-pl-small"' + width(0.9) + '>TV loads the account\'s live channels. The password is never shown while watching.</div>';
+    html += '<div class="mtv-pl-small"' + width(0.9) + '>TV loads the account\'s live channels and their programme guide, and its films and series. The password is never shown while watching.</div>';
     return html;
   }
 
@@ -603,12 +607,13 @@ export class PlaylistPages {
     var inUse = !!active && active.id === status.playlistId;
     var switchedHere = !!state.switched && state.switched.playlistId === status.playlistId;
     var auto = this.autoStart('added:' + status.playlistId + ':' + switchedHere, inUse && status.count > 0 && (status.inUse || switchedHere), 'added-watch');
-    var html = this.resultHead('Added “' + status.name + '”', auto.active ? 'Your channels are ready.' : inUse ? 'In use: TV shows it when you leave Settings.' : 'Saved. It is not in use yet.', status.count);
+    var html = this.resultHead('Added “' + status.name + '”', auto.active ? 'Your channels are ready.' : inUse ? 'In use: TV shows it when you leave Settings.' : 'Saved. It is not in use yet.', status.count, status.playlistId);
     if (auto.active) html += this.startingSoon(auto.remainingMs);
     html += '<div class="mtv-btn-row">' + this.button(L, 'added-watch', auto.active ? 'Watch now' : inUse ? 'Watch TV' : 'Use this playlist', function () {
       if (inUse) self.hooks.exitToTv();
       else flows.usePlaylist(status.playlistId, self.hooks.flow);
     }, false, ICON_PLAY);
+    if (inUse) html += this.libraryButtons(L, status.playlistId);
     if (!inUse && onNotNow) html += this.button(L, 'not-now', 'Not now', onNotNow, true);
     html += '</div>';
     if (!inUse && active) html += '<div class="mtv-pl-small">TV keeps showing “' + esc(active.name) + '” until you choose Use this playlist.</div>';
@@ -622,17 +627,29 @@ export class PlaylistPages {
     var active = activePlaylist();
     if (!switched || !active || switched.playlistId !== active.id || this.addedCardFor(switched.playlistId)) return '';
     var auto = this.autoStart('switched:' + switched.playlistId, switched.count > 0, 'switched-watch');
-    var html = this.resultHead('Now using “' + switched.name + '”', auto.active ? 'Your channels are ready.' : 'TV shows it when you leave Settings.', switched.count);
+    var html = this.resultHead('Now using “' + switched.name + '”', auto.active ? 'Your channels are ready.' : 'TV shows it when you leave Settings.', switched.count, switched.playlistId);
     if (auto.active) html += this.startingSoon(auto.remainingMs);
-    html += '<div class="mtv-btn-row">' + this.button(L, 'switched-watch', auto.active ? 'Watch now' : 'Watch TV', function () { self.hooks.exitToTv(); }, false, ICON_PLAY) + '</div>';
+    html += '<div class="mtv-btn-row">' + this.button(L, 'switched-watch', auto.active ? 'Watch now' : 'Watch TV', function () { self.hooks.exitToTv(); }, false, ICON_PLAY) +
+      this.libraryButtons(L, switched.playlistId) + '</div>';
     return html + '</div>';
   }
 
+  /** A login brings films and series too: straight to them, from the card. */
+  private libraryButtons(L: Layout, playlistId: string): string {
+    var open = this.hooks.openLibrary;
+    var p = playlistById(playlistId);
+    if (!open || !p || !isLogin(p)) return '';
+    var go = open;
+    return this.button(L, 'films', 'Films', function () { go('movies'); }, true, MOVIES_ICON) + this.button(L, 'series', 'Series', function () { go('series'); }, true, SERIES_ICON);
+  }
+
   /** The card a result is said in, open for what follows: a tick, a title and a line, then what it brings. */
-  private resultHead(title: string, subtitle: string, count: number): string {
+  private resultHead(title: string, subtitle: string, count: number, playlistId: string): string {
+    var p = playlistById(playlistId);
+    var brings = p && isLogin(p) ? '<span class="mtv-chip">' + MOVIES_ICON + 'Films</span><span class="mtv-chip">' + SERIES_ICON + 'Series</span>' : '';
     return '<div class="mtv-result"' + width(0.7) + '><div class="mtv-result-head"><span class="mtv-result-tick">' + ICON_CHECK_CIRCLE + '</span>' +
       '<div><div class="mtv-result-title">' + esc(title) + '</div><div class="mtv-result-sub">' + esc(subtitle) + '</div></div></div>' +
-      '<div class="mtv-chips"><span class="mtv-chip">' + ICON_LIVE_TV + esc(channelsText(count)) + '</span></div>';
+      '<div class="mtv-chips"><span class="mtv-chip">' + ICON_LIVE_TV + esc(channelsText(count)) + '</span>' + brings + '</div>';
   }
 
   private notice(icon: string, title: string, text: string, warning: boolean): string {

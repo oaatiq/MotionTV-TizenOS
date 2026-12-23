@@ -22,6 +22,8 @@ export interface TuneSettings {
   userAgent: string | null;
   /** PLAYER_BUFFER_FOR_PLAY and FOR_RESUME in seconds; null leaves AVPlay's defaults. */
   buffer: BufferPlan | null;
+  /** A film or an episode, with where it starts: null for a live channel. */
+  film?: { startAtMs: number } | null;
 }
 
 /** One thing AVPlay did or said, [at] on the monotonic clock. */
@@ -46,6 +48,9 @@ export var PRELOAD_MIN_FREE_BYTES = 120 * 1024 * 1024;
 
 /** A failed or replaced player is closed this long after the switch, once the new one has started. */
 var CLOSE_OLD_AFTER_MS = 2000;
+
+/** A film's seek at its start that says nothing this long is not waited for. */
+var FILM_SEEK_GUARD_MS = 8000;
 
 function describe(e: any): string {
   if (!e) return 'unknown';
@@ -104,6 +109,8 @@ export class AvPlayer {
   private preloaded: Preload | null = null;
   private preloadTimer: any = null;
   private preloadOk = false;
+  /** The player a film was shown whole on, until a live channel on it has the whole screen again. */
+  private boxed: AVPlay | null = null;
   /** Why the last preload was let go, if it was let go before a tune asked for it. */
   private letGo: string | null = null;
   private setup = '';
@@ -223,7 +230,7 @@ export class AvPlayer {
         else self.preloadFailed(session, String(type));
       },
       onerrormsg: function (type: string, detail: string) { to('error-message', { code: String(type), detail: detail }); },
-      onsubtitlechange: function () { to('subtitle'); },
+      onsubtitlechange: function (duration: number, text: string) { to('subtitle', { ms: duration, text: text }); },
       ondrmevent: function (type: string) { to('drm', String(type)); }
     };
   }
@@ -248,6 +255,17 @@ export class AvPlayer {
       av.setDisplayRect(0, 0, 1920, 1080);
     } catch (e) {
       warn('setDisplayRect', e);
+    }
+    // A film is shown whole, with bars where its shape is not the TV's (Android's RESIZE_MODE_FIT). Whether
+    // a player forgets that once closed is not said: the live channel after it asks for the whole screen,
+    // which is what AVPlay does when nothing is asked (Samsung's "Playback Using AVPlay").
+    if (settings.film || this.boxed === av) {
+      try {
+        if (av.setDisplayMethod) av.setDisplayMethod(settings.film ? 'PLAYER_DISPLAY_MODE_LETTER_BOX' : 'PLAYER_DISPLAY_MODE_FULL_SCREEN');
+        this.boxed = settings.film ? av : null;
+      } catch (e) {
+        warn('setDisplayMethod', e);
+      }
     }
     if (preload) {
       try {
@@ -324,7 +342,8 @@ export class AvPlayer {
       av.prepareAsync(function () {
         if (tune !== self.current || session.ended) return;
         self.emit(tune, 'prepared');
-        self.play(session, tune);
+        if (settings.film) self.startFilm(session, tune, settings.film.startAtMs);
+        else self.play(session, tune);
       }, function (e: WebApiError) {
         if (!session.ended) self.emit(tune, 'error', { stage: 'prepare', code: codeOf(e, 'PREPARE_FAILED'), detail: describe(e) });
       });
@@ -347,6 +366,94 @@ export class AvPlayer {
     // Every track the stream has, not only those playing: a second audio track is the first thing to
     // look for when a channel plays with no sound.
     this.emit(tune, 'track-info', this.trackInfo());
+  }
+
+  // ---- films and episodes (filmPlayer.ts); live channels use none of this ----
+
+  /** Plays a prepared film from [startAtMs]; from its beginning where the TV will not go there. */
+  private startFilm(session: Session, tune: number, startAtMs: number): void {
+    var self = this;
+    if (startAtMs <= 0) { this.play(session, tune); return; }
+    var started = false;
+    var go = function (): void {
+      if (started) return;
+      started = true;
+      clearTimeout(guard);
+      if (tune === self.current && !session.ended) self.play(session, tune);
+    };
+    // A seek that never says it is done must not keep the film from starting.
+    var guard = setTimeout(function () {
+      self.emit(tune, 'warning', { step: 'seekTo at start', detail: 'no answer' });
+      go();
+    }, FILM_SEEK_GUARD_MS);
+    this.seek(startAtMs, function (error) {
+      if (error !== null && !started) self.emit(tune, 'warning', { step: 'seekTo at start', detail: error });
+      go();
+    });
+  }
+
+  /** Goes to [ms] in the film open; [done] hears why it could not, or null, unless another took its place. */
+  seek(ms: number, done: (error: string | null) => void): void {
+    var tune = this.current;
+    var session = this.session;
+    var self = this;
+    var end = function (error: string | null): void {
+      if (tune === self.current && session && !session.ended) done(error);
+    };
+    try {
+      if (!session || !session.player.seekTo) throw new Error('seekTo missing');
+      session.player.seekTo(Math.round(ms), function () { end(null); }, function (e: any) { end(describe(e)); });
+    } catch (e) {
+      end(describe(e));
+    }
+  }
+
+  pause(): boolean {
+    return this.attempt(function (av) { av.pause(); });
+  }
+
+  /** Plays on after [pause]. */
+  resume(): boolean {
+    return this.attempt(function (av) { av.play(); });
+  }
+
+  /** The film's length in ms; 0 while AVPlay does not know it, or for a live stream. */
+  duration(): number {
+    return this.figure(function (av) { return av.getDuration ? av.getDuration() : 0; });
+  }
+
+  /** Where the film is, in ms. */
+  position(): number {
+    return this.figure(function (av) { return av.getCurrentTime ? av.getCurrentTime() : 0; });
+  }
+
+  /** Plays the sound, or shows the subtitles, that trackInfo() lists at [index]. */
+  selectTrack(type: 'AUDIO' | 'TEXT', index: number): boolean {
+    return this.attempt(function (av) {
+      if (!av.setSelectTrack) throw new Error('setSelectTrack missing');
+      av.setSelectTrack(type, index);
+    });
+  }
+
+  private attempt(act: (av: AVPlay) => void): boolean {
+    if (!this.session) return false;
+    try {
+      act(this.session.player);
+      return true;
+    } catch (e) {
+      this.emit(this.current, 'warning', { step: 'film', detail: describe(e) });
+      return false;
+    }
+  }
+
+  private figure(read: (av: AVPlay) => number): number {
+    if (!this.session) return 0;
+    try {
+      var n = Number(read(this.session.player));
+      return isFinite(n) && n > 0 ? n : 0;
+    } catch (e) {
+      return 0;
+    }
   }
 
   /**

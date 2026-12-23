@@ -33,6 +33,28 @@ Not verified on the TV:
 
 Xtream's `JSON.parse` of the full channel list still runs in one go; removing that needs a Web Worker.
 
+## Update: Movies and Series, and a saved TV guide (2026-12-23)
+
+New in version 1.3.1. **Nothing of it has run on a TV:** it was checked with unit tests and in a desktop
+browser with a mock AVPlay only. What it does, and what to check on the TV, is in
+docs/parity/05-LIBRARY-AND-GUIDE.md.
+
+**Found by a review of 1.3.1 as published (`91cff7d`), and fixed after it.** Each has a test that fails
+without its fix; none has been checked on a TV:
+
+- a film that hung while AVPlay went on reporting the same place was never opened again;
+- a film that was playing, and failed for a reason AVPlay does not name, was given up at once. It now has six
+  tries; one that never played still has none;
+- a place chosen while a film was paused, which the TV never answered, left the waiting dots on for good;
+- ⏩ held ran a film to its end within seconds and counted it as watched. A key held is now one press;
+- a playlist given another provider's account kept what was watched, and Continue watching then played other
+  films. It goes now, unless the provider, or the account, is the same;
+- an answer with nothing in it, or a category the search index did not know, showed a category as empty;
+- a guide cut short, or cut down, was refused for as long as the one there had more channels, though it had
+  nothing left to show;
+- the next episode was opened from inside AVPlay's own callback, and the shape a film is shown in was never
+  given back to live TV. Whether a TV minds either is not known.
+
 ## Update: three ways a channel stayed lost (2026-12-23)
 
 Found by an audit of `d5fd7b9` (version 1.2.0) and fixed with unit tests that fail without the fix. None

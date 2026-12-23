@@ -10,6 +10,7 @@
     "test": "npm run build && node --test \"tests/*.test.js\"",
     "smoke": "npm run build:dev && node dev/smoke.js",
     "journeys": "npm run build && node dev/journeys.js",
+    "journeys:library": "npm run build && node dev/library-journeys.js",
     "lab": "python3 tools/probe-lab/lab.py",
     "package": "bash tools/package.sh",
     "summary": "python3 tools/probe-lab/summary.py"
