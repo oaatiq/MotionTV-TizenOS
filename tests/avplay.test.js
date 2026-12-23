@@ -18,6 +18,7 @@ function FakeAV(name, log) {
   this.pending = null;
   this.refuse = null;
   this.url = null;
+  this.shapes = [];
 }
 FakeAV.prototype.getState = function () { return this.state; };
 FakeAV.prototype.open = function (url) { this.log.push(this.name + ' open ' + url); this.url = url; this.state = 'IDLE'; this.props = {}; };
@@ -26,6 +27,10 @@ FakeAV.prototype.stop = function () { this.log.push(this.name + ' stop'); this.s
 FakeAV.prototype.play = function () { this.log.push(this.name + ' play'); this.state = 'PLAYING'; };
 FakeAV.prototype.setListener = function (l) { this.listener = l; };
 FakeAV.prototype.setDisplayRect = function () {};
+FakeAV.prototype.setDisplayMethod = function (m) {
+  if (m === this.refuse) throw new Error(m + ' refused');
+  this.shapes.push(m.replace('PLAYER_DISPLAY_MODE_', ''));
+};
 FakeAV.prototype.setStreamingProperty = function (k, v) {
   if (k === this.refuse) throw new Error(k + ' not supported');
   this.props[k] = v;
@@ -130,6 +135,34 @@ test('a play time or an end said before this channel is played is the channel be
     s.b.prepared();
     s.b.listener.oncurrentplaytime(0);
     assert.equal(names(s.signals, tune).pop(), 'playtime');
+  } finally { done(); }
+});
+
+test('a film is shown whole; the first live channel after it has the whole screen again, and no other is told anything', function () {
+  var s = setup();
+  try {
+    var film = { url: 'http://x/film.mp4', userAgent: null, buffer: null, film: { startAtMs: 0 } };
+    s.player.tune(settings('http://x/one.m3u8'), s.sink);
+    assert.deepEqual(s.a.shapes, [], 'live TV as it is');
+    s.player.stop();
+    s.player.tune(film, s.sink);
+    s.player.tune(film, s.sink);
+    assert.deepEqual(s.a.shapes, ['LETTER_BOX', 'LETTER_BOX']);
+    s.player.stop();
+    // Refused once: a warning, and the next channel asks again.
+    s.a.refuse = 'PLAYER_DISPLAY_MODE_FULL_SCREEN';
+    var tune = s.player.tune(settings('http://x/one.m3u8'), s.sink);
+    assert.ok(names(s.signals, tune).indexOf('warning') >= 0);
+    s.a.refuse = null;
+    s.player.tune(settings('http://x/two.m3u8'), s.sink);
+    s.a.prepared();
+    s.player.tune(settings('http://x/three.m3u8'), s.sink);
+    s.a.prepared();
+    s.player.preload(settings('http://x/four.m3u8'));
+    s.b.prepared();
+    s.player.tune(settings('http://x/four.m3u8'), s.sink);
+    assert.deepEqual(s.a.shapes, ['LETTER_BOX', 'LETTER_BOX', 'FULL_SCREEN'], 'once');
+    assert.deepEqual(s.b.shapes, [], 'the other player never showed a film');
   } finally { done(); }
 });
 

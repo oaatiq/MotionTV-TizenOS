@@ -25,7 +25,8 @@ catch-up or recording, so there are none here.
 ## The guide: what changed
 
 - Another playlist's guide is never shown during a switch (`guideFor`).
-- A guide read part-way, or cut down, does not replace a fuller one; one channel keeps 1,000 programmes at most.
+- A guide read part-way, or cut down, does not replace a fuller one for as long as that one has more to show at
+  the next hourly look. One cut down replaces another that was. One channel keeps 1,000 programmes at most.
 - A refresh stops when the playlist or its guide link changes.
 - The guide is saved on the TV and read back once a channel plays. Its links are kept only as a hash.
 
@@ -44,8 +45,10 @@ catch-up or recording, so there are none here.
 
 ## To check on the UA55AU7000UXMV
 
-1. MP4 and MKV films: they start, resume at their place (`seekTo` before `play`), seek, pause and end.
-2. A film that is not 16:9 has bars; the live channel after it still has its usual shape (`setDisplayMethod`).
+1. MP4 and MKV films: they start, resume at their place (`seekTo` before `play`), seek, also while paused,
+   pause and end; the next episode starts by itself.
+2. A film that is not 16:9 has bars; the live channel after it still has its usual shape (`setDisplayMethod`,
+   asked for the whole screen again on the first channel after a film).
 3. Sounds and subtitles: the languages shown, the switch, the text of subtitles.
 4. An account with one screen: live → film → live, with no refusal that stays.
 5. Which media keys the remote sends; the keyboard in Search.

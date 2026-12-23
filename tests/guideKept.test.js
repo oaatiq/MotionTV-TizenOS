@@ -26,11 +26,11 @@ tvStore.remove = function (p, keep) {
 
 function time(ms) { return new Date(ms).toISOString().replace(/[-:T]/g, '').substring(0, 14) + ' +0000'; }
 
-/** A guide of [ids], each with a show on now called after its channel and [word]. */
+/** A guide of [ids], each with a show of four hours on now, called after its channel and [word]. */
 function xml(ids, word, cut) {
   var from = Date.now() - HOUR / 2;
   var out = '<tv>' + ids.map(function (id) { return '<channel id="' + id + '"><display-name>' + id + '</display-name></channel>'; }).join('') +
-    ids.map(function (id) { return '<programme start="' + time(from) + '" stop="' + time(from + 2 * HOUR) + '" channel="' + id + '"><title>' + word + ' ' + id + '</title></programme>'; }).join('\n') + '</tv>';
+    ids.map(function (id) { return '<programme start="' + time(from) + '" stop="' + time(from + 4 * HOUR) + '" channel="' + id + '"><title>' + word + ' ' + id + '</title></programme>'; }).join('\n') + '</tv>';
   return cut ? out.substring(0, cut) : out;
 }
 
@@ -47,9 +47,9 @@ function serve(answer) {
   };
 }
 
-async function run(ms) {
-  for (var t = 0; t < ms; t += 100) {
-    page.advance(100);
+async function run(ms, step) {
+  for (var t = 0; t < ms; t += step || 100) {
+    page.advance(step || 100);
     for (var k = 0; k < 4; k++) await new Promise(function (r) { setImmediate(r); });
   }
 }
@@ -118,6 +118,65 @@ test('a guide read only part-way does not take the place of a fuller one', async
     assert.equal(asked.length, 2);
     assert.equal(guide.currentGuide().channelCount, 3);
     assert.equal(guide.guideProblem(), guide.PARTLY_READ);
+  } finally { end(); }
+});
+
+test('one read only part-way takes the place of a fuller one that has less left to show', async function () {
+  try {
+    kept = {};
+    var cut = 0;
+    serve(function () { var whole = xml(['one', 'two', 'three'], cut ? 'New' : 'Old'); return cut ? whole.substring(0, whole.indexOf('</programme>') + 14) : whole; });
+    start({ sources: ['http://g/'], playlistId: 'p1', channels: [entry('one'), entry('two'), entry('three')] });
+    await run(30000);
+    cut = 1;
+    guide.currentGuide().updatedAtMs -= 12 * HOUR;
+    await run(2 * HOUR, 1000);
+    assert.equal(onNow('p1', 'three'), 'Old three', 'it has hours left');
+    // Its shows end 3.5 h after it was read: at the look before that, the new one has more to come.
+    await run(HOUR + 60000, 1000);
+    assert.equal(onNow('p1', 'one'), 'New one', 'in time: nothing went blank meanwhile');
+    assert.equal(guide.guideProblem(), null);
+    var looks = asked.length;
+    await run(HOUR, 1000);
+    assert.equal(asked.length, looks, 'and it is not downloaded at every look any more');
+  } finally { end(); }
+});
+
+test('a guide with more than is kept: a whole one stays before it, one cut down as it was does not, after a restart too', async function () {
+  try {
+    kept = {};
+    /** [ids] with a show each, and a channel with more programmes than one may have. */
+    var big = function (ids, word) {
+      var from = Date.now() - HOUR / 2;
+      var crowd = '';
+      for (var i = 0; i <= xmltv.MAX_PER_CHANNEL; i++) crowd += '<programme start="' + time(from + i * 60000) + '" stop="' + time(from + (i + 1) * 60000) + '" channel="crowd"><title>x</title></programme>';
+      return xml(ids, word).replace('</tv>', '') + crowd + '</tv>';
+    };
+    var request = { sources: ['http://g/'], playlistId: 'p1', channels: [entry('one'), entry('two'), entry('three'), entry('crowd')] };
+    var answer = function () { return xml(['one', 'two', 'three', 'crowd'], 'Whole'); };
+    serve(function () { return answer(); });
+    start(request);
+    await run(30000);
+    answer = function () { return big(['one', 'two'], 'Second'); };
+    guide.currentGuide().updatedAtMs -= 12 * HOUR;
+    await run(HOUR, 1000);
+    assert.equal(onNow('p1', 'one'), 'Whole one');
+    assert.equal(guide.guideProblem(), guide.MORE_THAN_KEPT);
+
+    kept = {};
+    answer = function () { return big(['one', 'two', 'three'], 'First'); };
+    start(request);
+    await run(30000);
+    assert.equal(onNow('p1', 'three'), 'First three');
+    // Read back after a restart, half a day old: the next, a channel shorter, is as good and newer.
+    kept.guide.at -= 12 * HOUR;
+    answer = function () { return big(['one', 'two'], 'Second'); };
+    start({ sources: request.sources, playlistId: 'p1', channels: request.channels });
+    await run(3000);
+    assert.equal(onNow('p1', 'one'), 'First one');
+    await run(30000);
+    assert.equal(onNow('p1', 'one'), 'Second one');
+    assert.equal(guide.guideProblem(), null);
   } finally { end(); }
 });
 

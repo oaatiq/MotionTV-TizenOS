@@ -712,6 +712,8 @@ function entryKey(c: GuideEntry): string {
  * [playlistId] say what it was made for, so that a changed link or another playlist loads it again.
  */
 export class Guide {
+  /** It was cut at what is kept (XmltvResult.truncated). */
+  truncated = false;
   private found: { [key: string]: Programme[] | null } = {};
   private foundCount = 0;
   private covered: GuideEntry[] | null = null;
@@ -723,8 +725,15 @@ export class Guide {
     public playlistId: string | null,
     /** How many of the guide's channels are this playlist's. */
     public channelCount: number,
-    private wanted: KeySet
+    private wanted: KeySet,
+    /** When the last programme of each of them ends. */
+    private ends: number[] = []
   ) {}
+
+  /** How many of its channels still have something on after [ms]. */
+  channelsOnAfter(ms: number): number {
+    return this.ends.filter(function (end) { return end > ms; }).length;
+  }
 
   /**
    * Whether the guide was cut down for every channel of [channels]: one the playlist has gained since
@@ -812,5 +821,6 @@ export function guideOf(channels: GuideChannel[], updatedAtMs: number, sources: 
       if (!Object.prototype.hasOwnProperty.call(byKey, keys[k])) byKey[keys[k]] = channels[i].programmes;
     }
   }
-  return new Guide(byKey, updatedAtMs, sources, playlistId, channels.length, wanted);
+  var ends = channels.map(function (c) { return c.programmes.length ? c.programmes[c.programmes.length - 1].e : 0; });
+  return new Guide(byKey, updatedAtMs, sources, playlistId, channels.length, wanted, ends);
 }

@@ -10,6 +10,9 @@ var FilmPlayer = require('../build/app/filmPlayer').FilmPlayer;
 var AvPlayer = require('../build/platform/avplay').AvPlayer;
 var connection = require('../build/app/connection');
 var recovery = require('../build/core/recovery');
+var filmRecovery = require('../build/core/filmRecovery');
+var FilmView = require('../build/app/filmView').FilmView;
+var screen = require('../build/app/screen');
 page.fake(false);
 
 function invalid(what) { throw Object.assign(new Error(what), { name: 'InvalidStateError' }); }
@@ -60,8 +63,9 @@ function start(options) {
   return s;
 }
 
+var realNow = Date.now;
 function run(name, fn) {
-  test(name, function () { try { fn(); } finally { connection.tell(true); page.fake(false); } });
+  test(name, function () { try { fn(); } finally { connection.tell(true); page.fake(false); Date.now = realNow; } });
 }
 
 run('a film starts where it was stopped, shown whole, and says its length', function () {
@@ -123,12 +127,14 @@ run('played to its end: watched, and the next episode; after the last, out of th
   s.av.at = 5999000;
   s.av.run(500);
   s.av.l.onstreamcompleted();
+  page.advance(0);
   assert.deepEqual(s.lastSaved(), ['a', 6000000, 6000000]);
   assert.equal(s.av.opened[1], 'http://x/b');
   s.av.run(1000);
   s.av.at = 5999000;
   s.av.run(250);
   s.av.l.onstreamcompleted();
+  page.advance(0);
   assert.equal(s.finished, 1);
   assert.equal(s.av.opened.length, 2);
 });
@@ -139,6 +145,7 @@ run('cut off well before its end: not watched, and opened again where it stopped
   s.av.at = 1000000;
   s.av.run(250);
   s.av.l.onstreamcompleted();
+  page.advance(0);
   assert.equal(s.film.phase, 'waiting');
   assert.ok(s.lastSaved()[1] < 1100000);
   page.advance(2000);
@@ -146,6 +153,7 @@ run('cut off well before its end: not watched, and opened again where it stopped
   s.av.run(500);
   assert.ok(s.av.seeks[0] >= 1000000);
   s.av.l.onstreamcompleted();
+  page.advance(0);
   assert.equal(s.finished, 1);
 });
 
@@ -175,6 +183,7 @@ run('a stream with no length is not moved in, and its end is its end', function 
   s.film.seekBy(30000);
   assert.deepEqual(s.av.seeks, []);
   s.av.l.onstreamcompleted();
+  page.advance(0);
   assert.equal(s.finished, 1);
 });
 
@@ -245,6 +254,161 @@ run('stopped to load: said after 8 s, reconnected after 28 s with nothing more c
   assert.equal(s.av.state, 'NONE');
   page.advance(2000);
   assert.equal(s.av.opened.length, 2);
+});
+
+run('a film that hangs while AVPlay goes on telling of the same place is opened again there; so is one that loads', function () {
+  Date.now = function () { return page.clock.t; };
+  [false, true].forEach(function (loading) {
+    var s = start();
+    s.av.run(5000);
+    if (loading) s.av.l.onbufferingstart();
+    var at = s.av.at;
+    for (var ms = 500; ms <= 40000 && s.av.opened.length === 1; ms += 500) {
+      page.advance(500);
+      if (s.av.state === 'PLAYING') s.av.l.oncurrentplaytime(at);
+      if (ms === 6000) assert.equal(s.film.busy(), true, 'the dots meanwhile');
+    }
+    assert.equal(s.av.opened.length, 2, loading ? 'loading' : 'playing');
+    s.av.run(1000);
+    assert.deepEqual(s.av.seeks, [at]);
+    assert.equal(s.film.phase, 'playing');
+    s.film.leave();
+  });
+});
+
+run('a film that loads plays again as soon as its place moves, even should AVPlay not say that it is done loading', function () {
+  var s = start();
+  s.av.run(5000);
+  s.av.l.onbufferingstart();
+  page.advance(3000);
+  s.av.l.oncurrentplaytime(s.av.at);
+  assert.equal(s.film.phase, 'loading', 'the same place');
+  s.av.run(500);
+  assert.equal(s.film.phase, 'playing');
+  s.av.run(60000);
+  assert.equal(s.av.opened.length, 1);
+});
+
+run('an error AVPlay does not name: a film that was playing is started again where it stopped, six times; then it is said', function () {
+  var s = start({ av: function (av) { av.holdPrepare = true; } });
+  s.answer = recovery.readAnswer(200, '', '\u0000\u0000\u0000 ftypisom');
+  s.av.prepared();
+  s.av.run(60000);
+  s.av.l.onerror('PLAYER_ERROR_GENEREIC');
+  page.advance(20);
+  assert.equal(s.film.notice, filmRecovery.FILM_STARTING_AGAIN);
+  page.advance(2000);
+  assert.equal(s.av.opened.length, 2);
+  s.av.prepared();
+  s.av.run(31000);
+  assert.ok(s.av.seeks[0] >= 59000, 'where it stopped');
+  assert.equal(s.film.phase, 'playing');
+  // Now it fails each time, without playing at all.
+  s.av.l.onerror('PLAYER_ERROR_GENEREIC');
+  for (var i = 0; i < 6; i++) {
+    page.advance(16000);
+    assert.equal(s.av.opened.length, 3 + i);
+    s.av.refused({ message: 'PLAYER_ERROR_GENEREIC' });
+  }
+  page.advance(600000);
+  assert.equal(s.av.opened.length, 8);
+  assert.equal(s.film.error, 'This could not be played. Try again in a moment.');
+  assert.equal(s.film.healing, false);
+});
+
+run('an error AVPlay does not name, for one that never played: not tried again, nor for the next episode', function () {
+  var s = start({ queue: ['a', 'b'], av: function (av) { av.holdPrepare = true; } });
+  s.answer = recovery.readAnswer(200, '', '\u0000\u0000\u0000 ftypisom');
+  s.av.prepared();
+  s.av.run(5000);
+  s.film.next();
+  // Its first report only: that is not playing yet.
+  s.av.prepared();
+  s.av.l.oncurrentplaytime(0);
+  s.av.l.onerror('PLAYER_ERROR_GENEREIC');
+  page.advance(600000);
+  assert.equal(s.av.opened.length, 2);
+  assert.equal(s.film.error, 'This could not be played. Try again in a moment.');
+});
+
+run('moved in while paused, and the TV never answers: watched once it plays, and opened again where it was to go', function () {
+  var s = start();
+  s.av.run(5000);
+  s.film.pause();
+  var seekTo = s.av.seekTo;
+  s.av.seekTo = function () {};
+  s.film.seekBy(30000);
+  s.av.seekTo = seekTo;
+  page.advance(5000);
+  s.film.play();
+  s.av.run(27000);
+  assert.equal(s.film.busy() || s.film.notice !== null, true, 'said meanwhile');
+  assert.equal(s.av.opened.length, 1);
+  s.av.run(5000);
+  assert.equal(s.av.opened.length, 2);
+  assert.ok(Math.abs(s.av.seeks[0] - 35000) < 500, String(s.av.seeks));
+  s.av.run(3000);
+  assert.equal(s.film.phase, 'playing');
+  assert.equal(s.film.busy(), false);
+  assert.ok(Math.abs(s.film.position - s.av.at) < 500, 'where it is');
+});
+
+run('moved in while paused, answered: it plays on from there, with nothing opened again', function () {
+  var s = start();
+  s.av.run(5000);
+  s.film.pause();
+  s.film.seekBy(30000);
+  s.film.play();
+  s.av.run(60000);
+  assert.equal(s.av.opened.length, 1);
+  assert.equal(s.film.phase, 'playing');
+  assert.equal(s.film.notice, null);
+});
+
+run('its end: nothing is opened or closed from inside AVPlay\'s own callback; left at that moment, the next one does not start', function () {
+  var s = start({ queue: ['a', 'b'] });
+  s.av.run(1000);
+  s.av.at = 5999000;
+  s.av.run(250);
+  s.av.l.onstreamcompleted();
+  assert.equal(s.av.state, 'PLAYING');
+  assert.equal(s.av.opened.length, 1);
+  page.advance(0);
+  assert.equal(s.av.opened[1], 'http://x/b');
+
+  s = start({ queue: ['a', 'b'] });
+  s.av.run(1000);
+  s.av.at = 5999000;
+  s.av.run(250);
+  s.av.l.onstreamcompleted();
+  s.film.leave();
+  page.advance(60000);
+  assert.equal(s.av.opened.length, 1);
+  assert.equal(s.av.state, 'NONE');
+});
+
+run('⏩ or ⏪ held is one press: a film never runs to its end under the finger', function () {
+  var s = start({ queue: ['a', 'b'], av: function (av) { av.length = 1200000; } });
+  screen.start({ innerHTML: '', className: '', querySelectorAll: function () { return []; } }, {}, { render: function () { return ''; }, key: function () { return true; } });
+  s.av.run(60000);
+  var view = new FilmView(s.film, { back: function () {}, liveTv: function () {} });
+  var hold = function (k) {
+    for (var i = 0; i < 60; i++) {
+      assert.equal(view.key(k, 'down', i > 0), true);
+      page.advance(60);
+    }
+    view.key(k, 'up', false);
+  };
+  hold('ff');
+  assert.equal(s.film.current().id, 'a');
+  assert.ok(Math.abs(s.film.position - 90000) < 1000, String(s.film.position));
+  hold('rew');
+  assert.ok(Math.abs(s.film.position - 80000) < 1000, String(s.film.position));
+  // Pressed again and again, each press counts.
+  for (var i = 0; i < 3; i++) view.key('ff', 'down', false);
+  page.advance(200);
+  assert.ok(Math.abs(s.film.position - 170000) < 1000, String(s.film.position));
+  view.leave();
 });
 
 run('paused a minute, or MotionTV off the screen: its connection is let go; Play opens it at the same place', function () {

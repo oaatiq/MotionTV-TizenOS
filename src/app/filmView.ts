@@ -4,7 +4,7 @@
 //   away      any arrow or OK brings the controls, on Play / Pause, and does nothing else
 //   shown     ◀ ▶ from button to button, ▲ the time bar, where ◀ ▶ move the place by 10 s (the film goes
 //             there 0.7 s after the last press); they go 5 s after the last key while the film plays
-//   any time  play, pause, ⏪ ⏩ (10 s, 30 s) and ⏮ ⏭ (the episodes)
+//   any time  play, pause, ⏪ ⏩ (10 s, 30 s) and ⏮ ⏭ (the episodes), once for each press
 //   Back      closes the sound and subtitles, else leaves the film, at the first press
 
 import { Key } from '../platform/keys';
@@ -291,13 +291,12 @@ export class FilmView implements View {
 
   private mediaKey(k: Key, repeat: boolean): boolean {
     var p = this.player;
-    if (k === 'ff' || k === 'rew') {
-      p.seekBy(k === 'ff' ? SEEK_FORWARD_MS : -SEEK_BACK_MS);
-      return true;
-    }
-    if (k !== 'play' && k !== 'pause' && k !== 'playpause' && k !== 'next' && k !== 'prev') return false;
+    if (k !== 'ff' && k !== 'rew' && k !== 'play' && k !== 'pause' && k !== 'playpause' && k !== 'next' && k !== 'prev') return false;
+    // A key held is one press: ⏩ would run past the end within seconds, and the film count as watched.
     if (repeat) return true;
-    if (k === 'playpause') p.togglePlay();
+    if (k === 'ff') p.seekBy(SEEK_FORWARD_MS);
+    else if (k === 'rew') p.seekBy(-SEEK_BACK_MS);
+    else if (k === 'playpause') p.togglePlay();
     else if (k === 'play') { if (p.showsPlay()) p.play(); }
     else if (k === 'pause') p.pause();
     else if (k === 'next') p.next();

@@ -14,6 +14,7 @@ var shellModule = require('../build/app/shell');
 var settings = require('../build/app/settings');
 var store = require('../build/app/playlists');
 var flows = require('../build/app/playlistFlows');
+var progress = require('../build/app/watchProgress');
 page.fake(false);
 
 var M3U_A = '#EXTM3U\n#EXTINF:-1 tvg-id="one" group-title="News",News One\nhttp://media.a/1.ts\n' +
@@ -404,5 +405,46 @@ test('a login: what is missing is said; one that signs in is added; a wrong one 
     return settle(3);
   }).then(function () {
     assert.match(s.html(), /Already saved[\s\S]*as “panel\.example”/, 'the same account with another password is saved already');
+  });
+}));
+
+test('a playlist given another provider\'s account: what was watched of its films goes; a new account there, or the provider moved, keeps it', run(function (s) {
+  // Any panel, any account: the check of a new sign-in.
+  xhr.install(function (url) {
+    if (url.indexOf('player_api.php') < 0) return { status: 404, body: '' };
+    if (url.indexOf('get_live_categories') >= 0) return { status: 200, body: JSON.stringify([{ category_id: '1', category_name: 'News' }]) };
+    if (url.indexOf('get_live_streams') >= 0) return { status: 200, body: JSON.stringify([{ name: 'News 24', stream_id: 11, category_id: '1' }]) };
+    return { status: 200, body: JSON.stringify({ user_info: { auth: 1, status: 'Active', exp_date: null, max_connections: '1', active_cons: '0' }, server_info: {} }) };
+  });
+  var hooks = s.shell.admin.hooks.flow;
+  var id = null;
+  var watched = function () { return progress.watched().map(function (e) { return e.playlistId + ' ' + e.id; }); };
+  var film = function (playlistId) {
+    return {
+      playlistId: playlistId, kind: 'movie', id: '123', title: 'Heat', posterUrl: null, extension: 'mkv', seriesId: null, season: null, episode: null,
+      episodeTitle: null, positionMs: 600000, durationMs: 6000000, updatedAtMs: 1
+    };
+  };
+  var change = function (server, user, pass) {
+    assert.equal(flows.editSignIn(id, server, user, pass, hooks), true);
+    return settle();
+  };
+  delete page.storage['motiontv.watched'];
+  progress.reloadForTests();
+  flows.addSignIn('one.example', 'anna', 'secret11', '', hooks);
+  return settle().then(function () {
+    id = store.activePlaylist().id;
+    progress.record(film(id));
+    progress.record(film('another'));
+    return change('one.example', 'annie', 'secret22');
+  }).then(function () {
+    assert.deepEqual(watched(), [id + ' 123', 'another 123'], 'a new account with the same provider');
+    return change('moved.example', 'annie', 'secret22');
+  }).then(function () {
+    assert.deepEqual(watched(), [id + ' 123', 'another 123'], 'the same account at the provider\'s new address');
+    return change('two.example', 'bob', 'other333');
+  }).then(function () {
+    assert.match(store.activePlaylist().url, /two\.example/);
+    assert.deepEqual(watched(), ['another 123'], 'film 123 is another one there');
   });
 }));

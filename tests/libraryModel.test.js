@@ -183,6 +183,45 @@ run('no network: said at once, and asked again as soon as it is back', async fun
   assert.equal(s.api.count('anna categories movies'), 2);
 });
 
+run('a category the kept index does not know is read from the provider, never said to be empty', async function () {
+  var s = await open();
+  var scan = s.api.last('scan movies');
+  scan.take(film('a'), 1, ['1']);
+  scan.answer(ok(1));
+  await settle();
+  s.api.last('anna categories movies').answer(ok(CATEGORIES));
+  await settle();
+  assert.deepEqual(s.model.state.items.value.map(function (i) { return i.id; }), ['a'], 'the first is in it');
+  assert.equal(await s.model.peekCategory('2'), null);
+  s.model.selectCategory('2');
+  await settle();
+  assert.equal(s.model.state.items.s, 'loading');
+  assert.equal(s.api.count('items movies 2'), 1, 'asked, however new the index');
+  s.api.last('items movies 2').answer(ok([film('b')]));
+  await settle();
+  assert.deepEqual(s.model.state.items.value.map(function (i) { return i.id; }), ['b']);
+  assert.equal(s.model.state.updated, false, 'nothing was there before it');
+});
+
+run('a provider too busy for a category leaves what the TV has of it, and is asked again', async function () {
+  var s = await open();
+  s.api.last('anna categories movies').answer(ok(CATEGORIES));
+  await settle();
+  s.api.last('items movies 1').answer(ok([film('a')]));
+  await settle();
+  s.model.close();
+  Object.keys(s.store.kept).forEach(function (k) { if (s.store.kept[k].at) s.store.kept[k].at -= 11 * 60000; });
+  s = await open({ store: s.store });
+  s.api.last('items movies 1').answer(bad('busy'));
+  await settle();
+  assert.deepEqual(s.model.state.items.value.map(function (i) { return i.id; }), ['a']);
+  await after(2000);
+  assert.equal(s.api.count('items movies 1'), 2);
+  s.api.last('items movies 1').answer(ok([film('a'), film('b')]));
+  await settle();
+  assert.equal(s.model.state.items.value.length, 2);
+});
+
 run('a search waits for the whole list, read once, then looks there; a hidden language is left out', async function () {
   var s = await open({ hidden: ['FR'] });
   s.model.setQuery('lup');

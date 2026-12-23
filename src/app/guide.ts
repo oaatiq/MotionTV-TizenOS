@@ -433,20 +433,24 @@ function refreshGuide(sources: string[], playlistId: string | null, channels: Gu
       changed();
       return false;
     }
-    if ((brokenOff || truncated) && !failure && guide.playlistId === playlistId && guide.updatedAtMs > 0 && guide.channelCount > all.length) {
-      // Read only part-way, or more than is kept: real, but less than the guide there is, which stays.
+    var made = guideOf(all, exactNow(), sources, playlistId, wanted);
+    made.truncated = truncated;
+    // Read only part-way, or cut at what is kept: real, but less than the guide there is, which stays for as
+    // long as it has more to show at the next look. One cut as that one was takes its place: it is newer.
+    var then = exactNow() + GUIDE_CHECK_MS;
+    if ((brokenOff || (truncated && !guide.truncated)) && !failure && guide.playlistId === playlistId && guide.updatedAtMs > 0 &&
+      guide.channelsOnAfter(then) > made.channelsOnAfter(then)) {
       problem = truncated ? MORE_THAN_KEPT : PARTLY_READ;
       records.warn('Programme guide kept as it was: the new one was ' + (truncated ? 'more than is kept' : 'partly read'), { ms: ms, channels: all.length });
       changed();
       return false;
     }
-    var made = guideOf(all, exactNow(), sources, playlistId, wanted);
     made.madeFor(channels);
     guide = made;
     problem = null;
     records.info('Programme guide loaded: ' + channelsText(made.channelCount) + (brokenOff ? ' (the guide broke off part-way)' : truncated ? ' (more than is kept)' : ''), { ms: ms, sources: list.length });
     changed();
-    cache.save({ channels: all, at: made.updatedAtMs, sources: sources, playlistId: playlistId, wanted: wanted });
+    cache.save({ channels: all, at: made.updatedAtMs, sources: sources, playlistId: playlistId, wanted: wanted, truncated: truncated });
     return true;
   });
 }
@@ -481,6 +485,7 @@ function readSaved(request: GuideRequest): Promise<void> {
     // One downloaded meanwhile is newer.
     if (!saved || guide.playlistId === request.playlistId) return;
     guide = guideOf(saved.channels, saved.at, request.sources, request.playlistId, saved.covers ? wanted : {});
+    guide.truncated = saved.truncated;
     records.info('Programme guide: the one saved on the TV, ' + channelsText(guide.channelCount), { ageMin: Math.round((exactNow() - saved.at) / 60000) });
     changed();
   });

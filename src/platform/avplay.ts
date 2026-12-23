@@ -109,6 +109,8 @@ export class AvPlayer {
   private preloaded: Preload | null = null;
   private preloadTimer: any = null;
   private preloadOk = false;
+  /** The player a film was shown whole on, until a live channel on it has the whole screen again. */
+  private boxed: AVPlay | null = null;
   /** Why the last preload was let go, if it was let go before a tune asked for it. */
   private letGo: string | null = null;
   private setup = '';
@@ -254,10 +256,13 @@ export class AvPlayer {
     } catch (e) {
       warn('setDisplayRect', e);
     }
-    if (settings.film) {
+    // A film is shown whole, with bars where its shape is not the TV's (Android's RESIZE_MODE_FIT). Whether
+    // a player forgets that once closed is not said: the live channel after it asks for the whole screen,
+    // which is what AVPlay does when nothing is asked (Samsung's "Playback Using AVPlay").
+    if (settings.film || this.boxed === av) {
       try {
-        // A film is shown whole, with bars where its shape is not the TV's (Android's RESIZE_MODE_FIT).
-        if (av.setDisplayMethod) av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
+        if (av.setDisplayMethod) av.setDisplayMethod(settings.film ? 'PLAYER_DISPLAY_MODE_LETTER_BOX' : 'PLAYER_DISPLAY_MODE_FULL_SCREEN');
+        this.boxed = settings.film ? av : null;
       } catch (e) {
         warn('setDisplayMethod', e);
       }

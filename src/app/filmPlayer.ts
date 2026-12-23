@@ -18,7 +18,7 @@ import { askStream } from '../platform/streamAnswer';
 import { Answer } from '../core/recovery';
 import {
   filmFailure, endedEarly, stuckAfter, TRY_DELAYS_MS, STABLE_MS, FILM_SETTLE_MS, FILM_HEAL_ROUND_MS, REFUSED_HEAL_ROUND_MS, STALL_NOTICE_MS,
-  STALL_CHECK_MS, STALL_RECONNECT_MS, BUSY_DELAYS_MS, FILM_NO_NETWORK, FILM_RECONNECTING
+  STALL_CHECK_MS, STALL_RECONNECT_MS, BUSY_DELAYS_MS, FILM_NO_NETWORK, FILM_RECONNECTING, FILM_STARTING_AGAIN
 } from '../core/filmRecovery';
 import { formatClock } from '../core/library';
 import { Playable, PlayRequest, Job } from './libraryModel';
@@ -33,7 +33,7 @@ export var SEEK_BACK_MS = 10000;
 export var SEEK_FORWARD_MS = 30000;
 /** A seek this close to the end is the end: AVPlay does not take one to a film's very last moment. */
 var END_MARGIN_MS = 1000;
-/** Playing with no word from AVPlay on where it is, this long, is a stall it did not tell of. */
+/** Playing with no word from AVPlay of a new place, this long, is a stall it did not tell of. */
 var SILENT_MS = 4000;
 
 /** opening and loading: on its way; closed: its connection let go; waiting: until the next try. */
@@ -82,6 +82,10 @@ export class FilmPlayer {
   private seekNext: number | null = null;
   private percent = 0;
   private heardAt = 0;
+  /** The place AVPlay told of last, since the film was opened or moved in; null for none yet. */
+  private toldAt: number | null = null;
+  /** This one has been seen to play on: what AVPlay does not name may pass, and it is started again. */
+  private hasPlayed = false;
   private playedFor = 0;
   private sinceSave = 0;
   private earlyEnds: { [index: number]: number } = {};
@@ -148,6 +152,7 @@ export class FilmPlayer {
     this.notice = null;
     this.seeking = false;
     this.seekNext = null;
+    this.toldAt = null;
     this.playedFor = 0;
     this.percent = 0;
     this.setSubtitle('', 0);
@@ -160,6 +165,7 @@ export class FilmPlayer {
   }
 
   private heard(s: PlayerSignal): void {
+    var self = this;
     switch (s.name) {
       case 'play-called': {
         this.duration = this.player.duration() || this.duration;
@@ -169,10 +175,16 @@ export class FilmPlayer {
         break;
       }
       case 'playtime': {
-        this.heardAt = Date.now();
         if (this.phase === 'paused' || this.phase === 'closed' || this.seeking) return;
         var first = this.phase === 'opening';
-        this.position = Number(s.data) || this.position;
+        var told = Number(s.data) || 0;
+        // AVPlay can go on telling of the same place, of a film that hangs or still loads: that is not
+        // playing on, as for live TV (Playback.playtime), and it is found stopped (tick, watchStall).
+        if (!first && told === this.toldAt) return;
+        if (this.toldAt !== null) this.hasPlayed = true;
+        this.toldAt = told;
+        this.heardAt = Date.now();
+        this.position = told || this.position;
         if (this.phase !== 'playing') this.nowPlaying(first);
         return;
       }
@@ -194,9 +206,13 @@ export class FilmPlayer {
       case 'subtitle':
         if (this.text !== null && s.data) this.setSubtitle(String(s.data.text || ''), Number(s.data.ms) || 0);
         return;
-      case 'stream-completed':
-        this.ended(this.position);
+      case 'stream-completed': {
+        // On the next turn: the next one is opened then, or the player closed, which is not to be done from
+        // inside AVPlay's own callback.
+        var end = this.position;
+        this.open.later(function () { self.ended(end); }, 0);
         return;
+      }
       case 'warning':
         records.warn('Film: ' + s.data.step + ' failed', { detail: s.data.detail });
         return;
@@ -236,6 +252,8 @@ export class FilmPlayer {
     if (this.phase === 'paused' && this.player.resume()) {
       this.phase = 'playing';
       this.heardAt = Date.now();
+      // Moved in while it was paused, and the TV has not answered yet: watched from now, as seekTo() does.
+      if (this.seeking) this.watchStall();
       this.hooks.screensaver(false);
       this.hooks.changed();
     } else if (this.phase === 'paused' || this.phase === 'closed' || this.phase === 'waiting') {
@@ -326,6 +344,7 @@ export class FilmPlayer {
     this.player.seek(to, function (error) {
       if (job.over) return;
       self.seeking = false;
+      self.toldAt = null;
       self.heardAt = Date.now();
       if (error !== null) {
         records.warn(self.quoted() + ': the TV cannot move in it', { detail: error });
@@ -362,6 +381,7 @@ export class FilmPlayer {
     this.sound = this.text = null;
     this.tries = this.busyTries = this.healRounds = 0;
     this.healing = false;
+    this.hasPlayed = false;
     this.wants = true;
     this.start(0);
   }
@@ -467,7 +487,7 @@ export class FilmPlayer {
       var ask = self.hooks.ask || askStream;
       ask(self.current().url, function (answer) {
         if (job.over) return;
-        self.lost(code + (answer.kind === 'status' ? ', HTTP ' + answer.status : ''), filmFailure(code, answer, connection.online()));
+        self.lost(code + (answer.kind === 'status' ? ', HTTP ' + answer.status : ''), filmFailure(code, answer, connection.online(), self.hasPlayed));
       });
     }, 0);
     this.hooks.changed();
@@ -501,15 +521,15 @@ export class FilmPlayer {
       this.notice = null;
       this.phase = 'opening';
       job.later(again, BUSY_DELAYS_MS[this.busyTries++]);
-    } else if (f.kind === 'lost' && this.tries < TRY_DELAYS_MS.length) {
-      this.notice = FILM_RECONNECTING;
+    } else if ((f.kind === 'lost' || f.kind === 'again') && this.tries < TRY_DELAYS_MS.length) {
+      this.notice = f.kind === 'again' ? FILM_STARTING_AGAIN : FILM_RECONNECTING;
       records.info(this.quoted() + ': lost (' + reason + '); try ' + (this.tries + 1) + ' of ' + TRY_DELAYS_MS.length);
       job.later(again, TRY_DELAYS_MS[this.tries++]);
     } else {
       this.phase = 'error';
       this.notice = null;
       this.error = f.message;
-      this.healing = f.kind !== 'final';
+      this.healing = f.kind !== 'final' && f.kind !== 'again';
       if (this.healing) {
         if (!this.healRounds) records.info(this.quoted() + ': lost (' + reason + '); trying again by itself');
         this.healRounds++;

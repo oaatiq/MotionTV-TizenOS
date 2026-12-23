@@ -46,6 +46,14 @@ test('a series\' episodes come as an object of seasons, a list of seasons or one
   assert.equal(lib.readMovie({ info: { backdrop_path: ['', 'b.jpg'] } }).backdropUrl, 'b.jpg');
 });
 
+test('two accounts with the same films under the same numbers: one provider\'s, or one account at another address', function () {
+  var of = function (server, user, pass) { return xtream.loginFromParts(server, user, pass); };
+  var a = of('http://one.example:8080', 'anna', 'secret1');
+  assert.equal(xtream.sameCatalogue(a, of('https://ONE.example', 'bob', 'other22')), true, 'another account there');
+  assert.equal(xtream.sameCatalogue(a, of('http://moved.example', 'anna', 'secret1')), true, 'the provider moved');
+  assert.equal(xtream.sameCatalogue(a, of('http://two.example', 'anna', 'other22')), false, 'the same user name elsewhere is another account');
+});
+
 test('what a panel\'s refusal or failure is', function () {
   assert.equal(lib.refusesAccount({ user_info: { auth: 0 } }), true);
   assert.equal(lib.refusesAccount([{ name: 'x' }]), false);
@@ -189,7 +197,7 @@ test('an arrow goes where Compose\'s goes: in the beam first, then the nearest',
 
 test('a film that fails: tried again for what passes by itself, said for good for what does not', function () {
   var status = function (s, words) { return recovery.readAnswer(s, words || '', ''); };
-  var kind = function (code, answer, online) { return rec.filmFailure(code, answer, online !== false).kind; };
+  var kind = function (code, answer, online, played) { return rec.filmFailure(code, answer, online !== false, played).kind; };
   var lost = 'PLAYER_ERROR_CONNECTION_FAILED';
   assert.equal(kind(lost, status(0), false), 'offline');
   assert.equal(kind(lost, status(0)), 'lost');
@@ -200,6 +208,13 @@ test('a film that fails: tried again for what passes by itself, said for good fo
   assert.equal(kind(lost, status(401)), 'final');
   assert.equal(kind('PLAYER_ERROR_NOT_SUPPORTED_FORMAT', recovery.readAnswer(200, '', '\u0000\u0000ftyp')), 'final');
   assert.match(rec.filmFailure(lost, status(402, 'Max connections reached'), true).message, /screen limit is reached/);
+  // What is not named: tried again only for one that was playing. What is, whether it played or not.
+  var film = recovery.readAnswer(200, '', '\u0000\u0000ftyp');
+  assert.deepEqual([kind('PLAYER_ERROR_GENEREIC', film), kind('PLAYER_ERROR_GENEREIC', film, true, true)], ['final', 'again']);
+  assert.deepEqual([kind(lost, recovery.readAnswer(200, '', '')), kind(lost, recovery.readAnswer(200, '', ''), true, true)], ['final', 'again'], 'an answer with nothing in it');
+  assert.equal(kind('PLAYER_ERROR_NOT_SUPPORTED_FORMAT', film, true, true), 'final');
+  assert.equal(kind(lost, status(404), true, true), 'final');
+  assert.equal(kind(lost, film, true, true), 'lost');
 });
 
 test('an end well before the film\'s length is one cut off, unless it ends there again', function () {

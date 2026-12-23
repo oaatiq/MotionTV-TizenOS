@@ -4,7 +4,8 @@
 //
 // It starts again where it stopped, after pauses that grow, then in the background every 30 s behind
 // the error screen, and at once when the network is back. A film the provider does not have or will not
-// give, or one this TV cannot play, is not tried again.
+// give, or one this TV cannot play, is not tried again. One that was playing, and stops for a reason
+// AVPlay does not name, has the quick tries alone: it may pass, or be the film's own at that place.
 
 import { Answer, GONE_STATUSES, REFUSED_STATUSES, SCREEN_LIMIT_WORDS } from './recovery';
 
@@ -30,10 +31,15 @@ export var BUSY_DELAYS_MS = [1500, 3000, 5000, 8000];
 
 export var FILM_NO_NETWORK = 'No network connection. The film goes on once it is back.';
 export var FILM_RECONNECTING = 'The connection to the provider was lost. Reconnecting…';
+/** For what is not known to be the connection's fault. */
+export var FILM_STARTING_AGAIN = 'The film stopped. Starting it again…';
 
 export interface FilmFailure {
-  /** 'offline' waits for the network; 'busy' and 'lost' are tried again; 'final' is not. */
-  kind: 'offline' | 'busy' | 'lost' | 'final';
+  /**
+   * 'offline' waits for the network; 'busy' and 'lost' are tried again for as long as it takes; 'again'
+   * has the quick tries, then is final; 'final' is not tried again.
+   */
+  kind: 'offline' | 'busy' | 'lost' | 'again' | 'final';
   /** What the error screen says, once it shows. */
   message: string;
 }
@@ -41,9 +47,11 @@ export interface FilmFailure {
 /**
  * What a failure with AVPlay's [code] is, given the provider's [answer] to the film's address when it was
  * asked (null: it was not). AVPlay does not give the HTTP status that Android's rules go by.
+ * [played]: this film has been playing.
  */
-export function filmFailure(code: string, answer: Answer | null, online: boolean): FilmFailure {
+export function filmFailure(code: string, answer: Answer | null, online: boolean, played?: boolean): FilmFailure {
   var trying = ' MotionTV keeps trying by itself.';
+  var unnamed: FilmFailure = { kind: played ? 'again' : 'final', message: 'This could not be played. Try again in a moment.' };
   if (answer && answer.kind === 'status') {
     var s = answer.status;
     if (BUSY_STATUSES.indexOf(s) >= 0) {
@@ -63,11 +71,11 @@ export function filmFailure(code: string, answer: Answer | null, online: boolean
   }
   if (!online) return { kind: 'offline', message: FILM_NO_NETWORK };
   if (code === 'AVPLAY_UNAVAILABLE' || /NOT_SUPPORTED|DRM/.test(code)) return { kind: 'final', message: 'This device cannot play this format.' };
-  if (answer && (answer.kind === 'page' || answer.kind === 'empty')) return { kind: 'final', message: 'This could not be played. Try again in a moment.' };
+  if (answer && (answer.kind === 'page' || answer.kind === 'empty')) return unnamed;
   if (code === 'PLAYER_ERROR_CONNECTION_FAILED' || code === 'STALLED' || (answer && answer.kind === 'none')) {
     return { kind: 'lost', message: 'The connection to the provider was lost.' + trying };
   }
-  return { kind: 'final', message: 'This could not be played. Try again in a moment.' };
+  return unnamed;
 }
 
 /**

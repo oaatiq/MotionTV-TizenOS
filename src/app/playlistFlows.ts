@@ -274,6 +274,7 @@ export function editPlaylistLink(id: string, link: string, hooks: FlowHooks): vo
     }
   }
   var target = playlist;
+  var oldLink = playlist.url;
   var active = activePlaylist();
   var inUse = !!active && active.id === id;
   var account = isAccountLink(newLink, 'url');
@@ -296,6 +297,7 @@ export function editPlaylistLink(id: string, link: string, hooks: FlowHooks): vo
     state.step = '';
     if (outcome.ok) {
       setPlaylistLink(id, newLink, 'url', noteOf(outcome.account, null));
+      for (var k = 0; k < relinkedListeners.length; k++) relinkedListeners[k](id, oldLink, newLink);
       if (inUse) state.changed = true;
       records.info('New link for “' + target.name + '” (' + channelsText(outcome.count) + ')');
       state.lastRefreshMessage = (account ? 'Sign-in saved: ' : 'Link saved: ') + channelsText(outcome.count) + '.';
@@ -335,6 +337,13 @@ export function setGuideUrl(id: string, url: string): void {
   setSavedGuideUrl(id, url.trim());
   if (active && active.id === id) state.changed = true;
   changed();
+}
+
+var relinkedListeners: ((id: string, before: string, after: string) => void)[] = [];
+
+/** Hears of each playlist given another link or sign-in, for what else is kept of it (films watched). */
+export function onRelinked(listener: (id: string, before: string, after: string) => void): void {
+  relinkedListeners.push(listener);
 }
 
 var deletedListeners: ((p: SavedPlaylist) => void)[] = [];

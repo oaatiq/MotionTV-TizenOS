@@ -22,7 +22,7 @@ import { hasSource, guideUrlsOf, Channel } from './sources';
 import { playlists, adminPin, activePlaylist } from './playlists';
 import { LibraryScreen } from './libraryScreen';
 import { LibraryKind } from '../core/library';
-import { loginFromLink, serverLabel } from '../core/xtream';
+import { loginFromLink, serverLabel, sameCatalogue, XtreamLogin } from '../core/xtream';
 import * as flows from './playlistFlows';
 import { keepGuideCurrent } from './guide';
 import { GuideEntry } from '../core/xmltv';
@@ -97,13 +97,21 @@ export function makeShell(app: App, options: { backWithoutChannels?: () => void 
     if (login) library.model.prefetchAll(login, added.id);
   });
   library.onEarlyRead = function () { if (currentScreen() === welcome) refresh(); };
-  flows.onDeleted(function (deleted) {
-    var login = loginFromLink(deleted.url);
+  /** What was watched of [playlistId]'s films goes, and [login]'s catalogue, unless a saved playlist still has that account. */
+  function forgetFilms(playlistId: string, login: XtreamLogin | null): void {
     var same = login && playlists().some(function (p) {
       var other = loginFromLink(p.url);
       return !!other && serverLabel(other) === serverLabel(login!) && other.username === login!.username;
     });
-    library.model.forgetPlaylist(deleted.id, same ? null : login);
+    library.model.forgetPlaylist(playlistId, same ? null : login);
+  }
+  flows.onDeleted(function (deleted) { forgetFilms(deleted.id, loginFromLink(deleted.url)); });
+  // Another provider's account in the same playlist has other films under the same numbers: Continue
+  // watching would play one for another.
+  flows.onRelinked(function (id, before, after) {
+    var was = loginFromLink(before);
+    var is = loginFromLink(after);
+    if (was && !(is && sameCatalogue(was, is))) forgetFilms(id, was);
   });
   // The programme guide of the playlist in use: the link set for it in Settings, else the ones it names.
   var guideChannels: Channel[] | null = null;

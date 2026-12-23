@@ -154,7 +154,9 @@ function stream(url: string, kind: LibraryKind, timeoutMs: number, take: (item: 
     function ended(): void {
       if (refused) finish(failed<number>('refused', 'account not accepted'));
       else if (json.kind === 'bad') finish(failed<number>('not-offered', 'list is not JSON'));
-      else if (!enough && !json.closed && json.kind !== 'none') finish(failed<number>('unreachable', 'the list broke off'));
+      // Nothing at all is not an empty list ("[]"): a panel too busy to answer. What is kept of it stays.
+      else if (json.kind === 'none') finish(failed<number>('busy', 'empty answer'));
+      else if (!enough && !json.closed) finish(failed<number>('unreachable', 'the list broke off'));
       else finish({ ok: true, value: count });
     }
 

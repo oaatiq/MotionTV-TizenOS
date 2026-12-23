@@ -92,6 +92,14 @@ export function serverLabel(login: XtreamLogin): string {
   return text.charAt(text.length - 1) === '/' ? text.substring(0, text.length - 1) : text;
 }
 
+/**
+ * Whether two accounts have the same films under the same numbers: they are one provider's, or one
+ * account whose provider moved to another address.
+ */
+export function sameCatalogue(a: XtreamLogin, b: XtreamLogin): boolean {
+  return a.server.host === b.server.host || (a.username === b.username && a.password === b.password);
+}
+
 function file(login: XtreamLogin, name: string): string {
   return withPath(login.server, login.server.segments.concat([name]));
 }

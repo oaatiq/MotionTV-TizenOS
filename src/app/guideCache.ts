@@ -18,6 +18,8 @@ export interface GuideToSave {
   sources: string[];
   playlistId: string | null;
   wanted: KeySet;
+  /** It was cut at what is kept (Guide.truncated). */
+  truncated: boolean;
 }
 
 export interface SavedGuide {
@@ -25,6 +27,7 @@ export interface SavedGuide {
   at: number;
   /** It was cut down for the channels asked for now, and leaves none of them out. */
   covers: boolean;
+  truncated: boolean;
 }
 
 function sourcesKey(sources: string[]): string {
@@ -73,7 +76,8 @@ export function save(g: GuideToSave): Promise<void> {
     // Not whole: the one saved before stays.
     if (!ok) return tvStore.remove(prefix);
     return tvStore.put('guide', {
-      at: g.at, prefix: prefix, pieces: pieces.length, sources: sourcesKey(g.sources), playlistId: g.playlistId, keys: keysMark(g.wanted)
+      at: g.at, prefix: prefix, pieces: pieces.length, sources: sourcesKey(g.sources), playlistId: g.playlistId, keys: keysMark(g.wanted),
+      truncated: g.truncated
     }).then(function (written) { return written ? tvStore.remove('guide.', prefix) : tvStore.remove(prefix); });
   });
 }
@@ -85,7 +89,7 @@ export function read(playlistId: string | null, sources: string[], wanted: KeySe
     var channels: GuideChannel[] = [];
     var at = 0;
     function next(): Promise<SavedGuide | null> {
-      if (at >= head.pieces) return Promise.resolve(channels.length ? { channels: channels, at: head.at, covers: head.keys === keysMark(wanted) } : null);
+      if (at >= head.pieces) return Promise.resolve(channels.length ? { channels: channels, at: head.at, covers: head.keys === keysMark(wanted), truncated: head.truncated === true } : null);
       return quiet().then(function () { return tvStore.get(head.prefix + at); }).then(function (piece): any {
         if (!piece) return null;
         at++;

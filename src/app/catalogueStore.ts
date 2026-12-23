@@ -60,10 +60,12 @@ export class CatalogueIndex {
     });
   }
 
-  /** What the provider's list gave [categoryId], in its order. */
+  /** What the provider's list gave [categoryId], in its order; null when it named no such category: that is not an empty one. */
   category(categoryId: string): Promise<LibraryItem[] | null> {
     var self = this;
-    return itemsAt(this.head.categories['#' + categoryId] || [], function (n) { return self.chunk(n); }).then(function (kept) {
+    var places = this.head.categories['#' + categoryId];
+    if (!places) return Promise.resolve(null);
+    return itemsAt(places, function (n) { return self.chunk(n); }).then(function (kept) {
       if (!kept) return null;
       var ordered = kept.map(function (k, i) { return { k: k, i: i }; });
       ordered.sort(function (a, b) { return a.k.n - b.k.n || a.i - b.i; });
